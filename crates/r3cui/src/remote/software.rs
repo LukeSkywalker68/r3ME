@@ -3,7 +3,7 @@
 
 use crate::app::software::Access;
 use crate::remote::rest::Rest;
-use crate::remote::selfupdate::{self, Release};
+use crate::remote::selfupdate::{self, NoAnswer, Release};
 use crate::InstallPhase;
 use coreapi::{CheckSystemUpdate, Core, GetVersion, SystemUpdateInfo, UpdateRefusal, UpdateStart};
 use std::path::{Path, PathBuf};
@@ -57,9 +57,9 @@ pub(crate) async fn address(core: &Core) -> String {
 }
 
 /// The latest release if it is newer than this one.
-pub(crate) async fn latest_release() -> Result<Option<Release>, String> {
-    let fetched = tokio::task::spawn_blocking(selfupdate::fetch_latest).await.map_err(|e| e.to_string())?;
-    fetched.map(|r| selfupdate::newer(r, &selfupdate::current_version())).map_err(|e| format!("{e:#}"))
+pub(crate) async fn latest_release() -> Result<Option<Release>, NoAnswer> {
+    let fetched = tokio::task::spawn_blocking(selfupdate::fetch_latest).await.unwrap_or(Err(NoAnswer::Odd));
+    fetched.map(|r| selfupdate::newer(r, &selfupdate::current_version()))
 }
 
 fn folder(var: &str) -> Option<PathBuf> {

@@ -7,7 +7,7 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Where this build's own releases are. Not r3cui's: its next release would take the Silo integration away again.
 pub(crate) const REPO_PATH: &str = "github.com/LukeSkywalker68/r3ME";
@@ -15,10 +15,19 @@ pub(crate) const REPO_PATH: &str = "github.com/LukeSkywalker68/r3ME";
 pub(crate) fn asset_name(version: &Version) -> String {
     format!("r3cui-{version}.tar.gz")
 }
-/// Overrides `LATEST_URL`: a stand-in for GitHub's API in tests and on the desktop.
+/// Overrides `LATEST_URL`: a stand-in for it in tests and on the desktop.
 pub(crate) const LATEST_URL_ENV: &str = "UC_RELEASES_URL";
-const LATEST_URL: &str = "https://api.github.com/repos/LukeSkywalker68/r3ME/releases/latest";
+/// What the latest release says of itself (`packaging/latest.sh`), among its downloads: those are for anybody, as often
+/// as they like.
+const LATEST_URL: &str = "https://github.com/LukeSkywalker68/r3ME/releases/latest/download/latest.json";
+/// GitHub's API says the same, and of a release without that file too. But it answers only 60 questions an hour from one
+/// home network, whatever there asks them, so it comes second.
+const API_URL: &str = "https://api.github.com/repos/LukeSkywalker68/r3ME/releases/latest";
 const USER_AGENT: &str = "r3cui";
+/// The longest pause GitHub asks for is an hour; anything beyond is the remote's clock being off.
+const PAUSE_MOST: Duration = Duration::from_secs(3600);
+/// Asked again no sooner than this, however short a pause it wants.
+const PAUSE_LEAST: Duration = Duration::from_secs(60);
 const DIGEST_PREFIX: &str = "sha256:";
 const CHECK_TIMEOUT: Duration = Duration::from_secs(15);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
@@ -34,6 +43,43 @@ pub(crate) struct Release {
     pub(crate) download_url: String,
     /// Lower-case hex.
     pub(crate) sha256: String,
+}
+
+/// Why it is not known which release is the latest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NoAnswer {
+    /// GitHub is not to be reached from here.
+    Unreachable,
+    /// It got too many questions from this home network, and answers none for so long, if it says.
+    TooMany(Option<Duration>),
+    /// It answered, and not as it should.
+    Odd,
+}
+
+#[derive(Deserialize)]
+struct LatestJson {
+    version: String,
+    #[serde(default)]
+    published_at: String,
+    file: String,
+    #[serde(default)]
+    size: u64,
+    sha256: String,
+}
+
+/// Reads a release's own `latest.json`.
+fn parse_latest(json: &str) -> Result<Release> {
+    let r: LatestJson = serde_json::from_str(json).context("latest.json is not what packaging/latest.sh writes")?;
+    let version = tag_version(&r.version)?;
+    let name = asset_name(&version);
+    if r.file != name {
+        bail!("the release's archive is {:?}, not {name}", r.file);
+    }
+    if r.sha256.len() != 64 || !r.sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+        bail!("{name} has no checksum to check it against");
+    }
+    let page = |what: &str| format!("https://{REPO_PATH}/releases/{what}/v{version}");
+    Ok(Release { page_url: page("tag"), download_url: format!("{}/{name}", page("download")), published_at: r.published_at, size: r.size, sha256: r.sha256.to_ascii_lowercase(), version })
 }
 
 #[derive(Deserialize)]
@@ -96,24 +142,47 @@ pub(crate) fn newer(release: Release, running: &Version) -> Option<Release> {
     release.version.cmp_precedence(running).is_gt().then_some(release)
 }
 
-fn latest_url() -> String {
-    std::env::var(LATEST_URL_ENV).unwrap_or_else(|_| LATEST_URL.to_string())
-}
-
 /// Blocking: call from `spawn_blocking`.
-pub(crate) fn fetch_latest() -> Result<Release> {
-    fetch_latest_from(&latest_url())
+pub(crate) fn fetch_latest() -> Result<Release, NoAnswer> {
+    fetch_latest_from(&std::env::var(LATEST_URL_ENV).unwrap_or_else(|_| LATEST_URL.to_string()), API_URL)
 }
 
-fn fetch_latest_from(url: &str) -> Result<Release> {
-    let body = ureq::get(url)
-        .set("User-Agent", USER_AGENT)
-        .set("Accept", "application/vnd.github+json")
-        .timeout(CHECK_TIMEOUT)
-        .call()
-        .with_context(|| format!("asking {url} for the latest release"))?
-        .into_string()?;
-    parse_release(&body)
+fn fetch_latest_from(file: &str, api: &str) -> Result<Release, NoAnswer> {
+    let release = match ask(file)? {
+        Some(own_word) => parse_latest(&own_word),
+        None => ask(api)?.ok_or_else(|| anyhow!("there is no release")).and_then(|json| parse_release(&json)),
+    };
+    release.map_err(|e| {
+        tracing::warn!("the latest release: {e:#}");
+        NoAnswer::Odd
+    })
+}
+
+/// What is at `url`; `None` where there is nothing.
+fn ask(url: &str) -> Result<Option<String>, NoAnswer> {
+    let answer = ureq::get(url).set("User-Agent", USER_AGENT).timeout(CHECK_TIMEOUT).call();
+    let unreachable = |e: &dyn std::fmt::Display| {
+        tracing::warn!("asking {url}: {e}");
+        NoAnswer::Unreachable
+    };
+    match answer {
+        Ok(r) => r.into_string().map(Some).map_err(|e| unreachable(&e)),
+        Err(ureq::Error::Status(404, _)) => Ok(None),
+        Err(ureq::Error::Status(status, r)) => {
+            tracing::warn!("asking {url}: HTTP {status}");
+            let too_many = status == 429 || status == 403 && (r.header("x-ratelimit-remaining") == Some("0") || r.header("retry-after").is_some());
+            Err(if too_many { NoAnswer::TooMany(pause(&r)) } else { NoAnswer::Odd })
+        }
+        Err(e @ ureq::Error::Transport(_)) => Err(unreachable(&e)),
+    }
+}
+
+/// How long GitHub is to be left alone: it says for how long, or until when.
+fn pause(answer: &ureq::Response) -> Option<Duration> {
+    let number = |header: &str| answer.header(header)?.trim().parse::<u64>().ok();
+    let now = || SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let wait = number("retry-after").or_else(|| number("x-ratelimit-reset").map(|at| at.saturating_sub(now())))?;
+    Some(Duration::from_secs(wait)).filter(|wait| *wait <= PAUSE_MOST).map(|wait| wait.max(PAUSE_LEAST))
 }
 
 /// Writes the release's archive to `dest`, reporting (bytes so far, total) as it goes, and removes it again if its
@@ -230,14 +299,73 @@ mod tests {
         assert!(parse_release("not json").is_err());
     }
 
+    fn latest_json(version: &str, sha256: &str) -> String {
+        json!({ "version": version, "published_at": "2026-12-28T09:00:00Z", "file": format!("r3cui-{version}.tar.gz"), "size": 11, "sha256": sha256 }).to_string()
+    }
+
     #[test]
-    fn the_latest_release_is_fetched_with_a_user_agent() {
-        let http = FakeHttp::start(vec![Canned::ok("/latest", release_json("v0.3.0", Some("sha256:ab"), "u"))]);
-        let r = fetch_latest_from(&http.url("/latest")).unwrap();
-        assert_eq!(r.version, Version::new(0, 3, 0));
-        let seen = http.requests();
-        assert_eq!(seen[0].header("user-agent"), Some(USER_AGENT));
-        assert!(fetch_latest_from(&http.url("/missing")).is_err());
+    fn a_releases_own_file_says_all_there_is_to_know() {
+        let r = parse_latest(&latest_json("0.9.0", &HELLO_SHA.to_uppercase())).unwrap();
+        assert_eq!((r.version.clone(), r.size, r.sha256.as_str(), r.published_at.as_str()), (Version::new(0, 9, 0), 11, HELLO_SHA, "2026-12-28T09:00:00Z"));
+        assert_eq!(r.page_url, format!("https://{REPO_PATH}/releases/tag/v0.9.0"));
+        assert_eq!(r.download_url, format!("https://{REPO_PATH}/releases/download/v0.9.0/r3cui-0.9.0.tar.gz"));
+        for (broken, why) in [(latest_json("0.9.0", "ab"), "checksum"), (latest_json("nightly", HELLO_SHA), "not a version"), (latest_json("0.9.0", HELLO_SHA).replace("r3cui-", "../"), "archive"), ("<html>".into(), "latest.sh")] {
+            assert!(parse_latest(&broken).unwrap_err().to_string().contains(why), "{broken}");
+        }
+    }
+
+    /// The script that the release workflow runs, on an archive of eleven bytes.
+    #[cfg(unix)]
+    #[test]
+    fn the_file_is_the_one_the_release_workflow_writes() {
+        let dir = std::env::temp_dir().join(format!("r3cui-latest-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("r3cui-0.9.0.tar.gz"), "hello world").unwrap();
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/latest.sh");
+        let run = |version: &str| std::process::Command::new(&script).arg(&dir).arg(version).output().unwrap();
+        let written = run("0.9.0");
+        let r = parse_latest(&String::from_utf8(written.stdout).unwrap()).unwrap();
+        assert_eq!((r.size, r.sha256.as_str(), r.published_at.len()), (11, HELLO_SHA, "2026-12-28T09:00:00Z".len()));
+        assert!(!run("1.0.0").status.success(), "there is no such archive");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_api_is_asked_only_about_a_release_without_the_file() {
+        let http = FakeHttp::start(vec![
+            // Where GitHub's own address for the latest release leads.
+            Canned::answer("GET", "/latest.json", 302, "").with("Location", "/v0.9.0/latest.json"),
+            Canned::ok("/v0.9.0/latest.json", latest_json("0.9.0", HELLO_SHA)),
+            Canned::ok("/api", release_json("v0.3.0", Some("sha256:ab"), "u")),
+        ]);
+        assert_eq!(fetch_latest_from(&http.url("/latest.json"), &http.url("/api")).unwrap().version, Version::new(0, 9, 0));
+        assert_eq!(http.requests().iter().map(|r| r.target.as_str()).collect::<Vec<_>>(), ["/latest.json", "/v0.9.0/latest.json"]);
+        assert_eq!(http.requests()[1].header("user-agent"), Some(USER_AGENT));
+        assert_eq!(fetch_latest_from(&http.url("/none"), &http.url("/api")).unwrap().version, Version::new(0, 3, 0));
+        assert_eq!(fetch_latest_from(&http.url("/none"), &http.url("/none")), Err(NoAnswer::Odd));
+    }
+
+    #[test]
+    fn why_there_is_no_answer_and_for_how_long() {
+        let soon = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() + 540;
+        let limited = |name: &'static str| Canned::answer("GET", name, 403, "{}").with("X-RateLimit-Remaining", "0");
+        let http = FakeHttp::start(vec![
+            limited("/until").with("X-RateLimit-Reset", soon.to_string()),
+            limited("/clock-off").with("X-RateLimit-Reset", (soon + 90_000).to_string()),
+            limited("/over").with("X-RateLimit-Reset", (soon - 600).to_string()),
+            Canned::answer("GET", "/for", 429, "").with("Retry-After", "120"),
+            Canned::answer("GET", "/refused", 403, ""),
+            Canned::answer("GET", "/down", 502, ""),
+            Canned::ok("/page", "<html>"),
+        ]);
+        let why = |path: &str| fetch_latest_from(&http.url(path), &http.url("/none")).unwrap_err();
+        let NoAnswer::TooMany(Some(wait)) = why("/until") else { panic!("it says until when") };
+        assert!((530..=540).contains(&wait.as_secs()), "{wait:?}");
+        assert_eq!([why("/clock-off"), why("/over"), why("/for")], [NoAnswer::TooMany(None), NoAnswer::TooMany(Some(PAUSE_LEAST)), NoAnswer::TooMany(Some(Duration::from_secs(120)))]);
+        assert_eq!([why("/refused"), why("/down"), why("/page")], [NoAnswer::Odd; 3]);
+        let gone = http.url("/until");
+        drop(http);
+        assert_eq!(fetch_latest_from(&gone, &gone), Err(NoAnswer::Unreachable));
     }
 
     #[test]

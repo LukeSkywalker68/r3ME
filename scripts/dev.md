@@ -151,8 +151,8 @@ Settings, where a hold runs nothing (`Nav.holds-in-settings` in `ui/globals/nav.
 `scripts/system.steps` walks the System pages in the demo (Menu, System, Update r3cui and its install, Firmware and its install,
 Web configurator, Uninstall mid-hold); it also films with `--record <file.mp4> --frame <remote photo> --script steps:scripts/system.steps`.
 The demo's firmware 2.8.4 → 2.9.0 and r3cui 0.1.0 → 0.2.0 updates, their made-up installs and Unfolded Circle's web configurator PINs are in
-`crates/r3cui/src/app/demo/data.rs`; the demo never touches the network or the REST API. Outside the demo, `UC_RELEASES_URL` points
-the r3cui update check at a stand-in for GitHub's `releases/latest`.
+`crates/r3cui/src/app/demo/data.rs`; the demo never touches the network or the REST API. `UC_RELEASES_URL` points the r3cui
+update check, the demo's too, at a stand-in for the latest release's `latest.json`, which `packaging/latest.sh` writes.
 
 Other preview flags (the default desktop build has the `preview` feature): `--shots <dir>` saves a still per screen
 from the demo data, `--snap <png>` one picture of the running window, `--press <key>` a key before `--snap`,

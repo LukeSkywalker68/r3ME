@@ -10,8 +10,9 @@
 set -eu
 
 REPO=LukeSkywalker68/r3ME
-# The archive is named for its version, so the latest release is asked which one it has.
-LATEST="https://api.github.com/repos/$REPO/releases/latest"
+# The archive is named for its version, which the address of the latest release leads to. (GitHub's API says it too, but
+# answers only 60 questions an hour from one home network.)
+RELEASES="https://github.com/$REPO/releases"
 ip=${1:-${R3_IP:-}}
 pin=${2:-${R3_PIN:-}}
 file=${3:-}
@@ -118,8 +119,12 @@ if [ -z "$file" ]; then
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   echo "Finding the latest r3cui release..."
-  url=$(curl -fsSL "$LATEST" | grep -o '"browser_download_url": *"[^"]*/r3cui-[^"/]*\.tar\.gz"' | head -n 1 | sed 's/.*"\(https:[^"]*\)"$/\1/' || true)
-  [ -n "$url" ] || { echo "Couldn't find the latest r3cui release. Try again, or pass an r3cui-<version>.tar.gz you downloaded." >&2; exit 1; }
+  tag=$(curl -fsS -o /dev/null -w '%{redirect_url}' "$RELEASES/latest" || true)
+  case $tag in
+    "$RELEASES"/tag/v[0-9]*) version=${tag##*/v} ;;
+    *) echo "Couldn't find the latest r3cui release. Try again, or pass an r3cui-<version>.tar.gz you downloaded." >&2; exit 1 ;;
+  esac
+  url="$RELEASES/download/v$version/r3cui-$version.tar.gz"
   file="$tmp/${url##*/}"
   echo "Downloading ${url##*/}..."
   curl -fL --progress-bar -o "$file" "$url" || { echo "The download failed. Try again, or pass an r3cui-<version>.tar.gz you downloaded." >&2; exit 1; }

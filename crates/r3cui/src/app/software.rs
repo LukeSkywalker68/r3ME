@@ -4,7 +4,7 @@
 
 use crate::app::Later;
 use crate::remote::link::Link;
-use crate::remote::selfupdate::{Release, REPO_PATH};
+use crate::remote::selfupdate::{NoAnswer, Release, REPO_PATH};
 use crate::remote::software::Progress;
 use crate::view::format::{ago, release_date, size_label};
 use crate::view::screen::Screen;
@@ -47,7 +47,7 @@ pub(crate) enum Action {
 
 #[derive(Debug)]
 pub(crate) enum Event {
-    R3Checked(Result<Option<Release>, String>),
+    R3Checked(Result<Option<Release>, NoAnswer>),
     R3Progress { phase: InstallPhase, percent: u8 },
     R3Failed(String),
     UninstallFailed(String),
@@ -147,9 +147,34 @@ impl Check {
 
 struct R3 {
     check: Check,
+    /// Why the last check came to nothing, and when it is time for another, if GitHub said when that is.
+    no_answer: Option<NoAnswer>,
+    again: Option<Instant>,
     release: Option<Release>,
     error: Option<String>,
     install: Option<(InstallPhase, u8)>,
+}
+
+impl R3 {
+    /// Asks GitHub, and leaves behind what came of the last time.
+    fn look(&mut self) -> Command {
+        (self.check, self.no_answer, self.again) = (Check::Running, None, None);
+        Command::CheckR3
+    }
+
+    /// Why the last check came to nothing, and what helps.
+    fn trouble(&self, now: Instant) -> String {
+        match (self.no_answer, self.again) {
+            (None, _) => String::new(),
+            (Some(NoAnswer::Unreachable), _) => i18n::tr("GitHub can’t be reached. Check the Wi-Fi.").into(),
+            (Some(NoAnswer::TooMany(_)), Some(again)) => {
+                let minutes = again.saturating_duration_since(now).as_secs().div_ceil(60).max(1);
+                i18n::trf("GitHub got too many requests from your network. The remote checks again in {} min.", &[&minutes])
+            }
+            (Some(NoAnswer::TooMany(_)), None) => i18n::tr("GitHub got too many requests from your network. Try again later.").into(),
+            (Some(NoAnswer::Odd), _) => i18n::tr("GitHub’s answer made no sense. Try again later.").into(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -211,7 +236,7 @@ impl Software {
     pub(crate) fn new(running: Version, new_pin: impl FnMut() -> String + Send + 'static) -> Self {
         Self {
             running,
-            r3: R3 { check: Check::Never, release: None, error: None, install: None },
+            r3: R3 { check: Check::Never, no_answer: None, again: None, release: None, error: None, install: None },
             firmware: Firmware { installed: String::new(), check: Check::Never, offer: None, error: None, install: None },
             web: Web::default(),
             uninstall: (UninstallState::Idle, String::new()),
@@ -230,9 +255,10 @@ impl Software {
 
     /// Once a second: look for an r3cui update when it is time.
     pub(crate) fn tick(&mut self, now: Instant) -> Vec<Command> {
-        if self.r3.install.is_none() && self.r3.check.due(now, R3_CHECK_EVERY) && !matches!(self.r3.check, Check::Done { ok: false, .. }) {
-            self.r3.check = Check::Running;
-            return vec![Command::CheckR3];
+        // One that failed is the user's to try again, unless it is known when that is worth it.
+        let worth_it = !matches!(self.r3.check, Check::Done { ok: false, .. }) || self.r3.again.is_some_and(|t| t <= now);
+        if self.r3.install.is_none() && worth_it && self.r3.check.due(now, R3_CHECK_EVERY) {
+            return vec![self.r3.look()];
         }
         Vec::new()
     }
@@ -252,9 +278,9 @@ impl Software {
                 if self.web.address.is_empty() {
                     commands.push(Command::ReadAddress);
                 }
-                if self.r3.install.is_none() && self.r3.check.due(now, R3_CHECK_EVERY) {
-                    self.r3.check = Check::Running;
-                    commands.push(Command::CheckR3);
+                let paused = self.r3.again.is_some_and(|t| t > now);
+                if self.r3.install.is_none() && !paused && self.r3.check.due(now, R3_CHECK_EVERY) {
+                    commands.push(self.r3.look());
                 }
                 if self.firmware.install.is_none() && self.firmware.check.due(now, FIRMWARE_ASK_EVERY) {
                     self.firmware.check = Check::Running;
@@ -262,10 +288,7 @@ impl Software {
                 }
                 commands
             }
-            Action::CheckR3 if self.r3.install.is_none() && self.r3.check != Check::Running => {
-                self.r3.check = Check::Running;
-                vec![Command::CheckR3]
-            }
+            Action::CheckR3 if self.r3.install.is_none() && self.r3.check != Check::Running => vec![self.r3.look()],
             Action::InstallR3 => match self.r3.release.clone() {
                 Some(release) if self.r3.install.is_none() => {
                     self.r3.error = None;
@@ -341,9 +364,10 @@ impl Software {
                 self.r3.release = release;
                 Vec::new()
             }
-            Event::R3Checked(Err(e)) => {
-                tracing::warn!("r3cui update check: {e}");
+            Event::R3Checked(Err(why)) => {
                 self.r3.check = Check::Done { at: now, ok: false };
+                self.r3.again = if let NoAnswer::TooMany(Some(pause)) = why { Some(now + pause) } else { None };
+                self.r3.no_answer = Some(why);
                 Vec::new()
             }
             Event::R3Progress { phase, percent } => {
@@ -595,6 +619,7 @@ impl Software {
             r3_state: r3.check.state(has_r3),
             r3_status: r3.check.line(now, has_r3, &new_r3),
             r3_short: r3.check.short(now, r3.release.as_ref()),
+            r3_trouble: r3.trouble(now),
             r3_release_line: r3.release.as_ref().map(|r| release_line(&r.published_at, r.size)).unwrap_or_default(),
             r3_qr_text: r3.release.as_ref().map(|r| r.page_url.clone()).unwrap_or_default(),
             r3_new_version: new_r3,
@@ -666,6 +691,8 @@ pub(crate) struct View {
     pub(crate) r3_build: Build,
     /// Under the update tile's title: "6.8 MB", "2 min ago".
     pub(crate) r3_short: String,
+    /// Why the last check came to nothing; empty when it did not.
+    pub(crate) r3_trouble: String,
     pub(crate) r3_repo: String,
     pub(crate) r3_state: UpdateState,
     pub(crate) r3_status: String,
@@ -890,10 +917,32 @@ mod tests {
         assert_eq!((v.r3_state, v.r3_status.as_str()), (UpdateState::Current, "Up to date · checked 2 min ago"));
         let mut s = software();
         s.tick(now);
-        s.on_event(Event::R3Checked(Err("offline".into())), now);
-        assert_eq!(s.view(now, 80).r3_state, UpdateState::Failed);
+        s.on_event(Event::R3Checked(Err(NoAnswer::Unreachable)), now);
+        let v = s.view(now, 80);
+        assert_eq!((v.r3_state, v.r3_short.as_str(), v.r3_trouble.as_str()), (UpdateState::Failed, "Couldn’t check", "GitHub can’t be reached. Check the Wi-Fi."));
         assert_eq!(s.tick(now + Duration::from_secs(5)), [], "a failed check waits for the System page or the user");
         assert!(s.act(Action::Opened, now).contains(&Command::CheckR3));
+        assert_eq!(s.view(now, 80).r3_trouble, "", "a new one is under way");
+    }
+
+    #[test]
+    fn github_asked_too_often_is_left_alone_for_as_long_as_it_wants_and_then_asked_again() {
+        let (mut s, now) = (software(), Instant::now());
+        let minutes = |n: u64| now + Duration::from_secs(n * 60);
+        s.tick(now);
+        s.on_event(Event::R3Checked(Err(NoAnswer::TooMany(Some(Duration::from_secs(540))))), now);
+        assert_eq!(s.view(now, 80).r3_trouble, "GitHub got too many requests from your network. The remote checks again in 9 min.");
+        assert!(s.view(minutes(8), 80).r3_trouble.ends_with("in 1 min."));
+        assert_eq!(s.tick(minutes(8)), []);
+        assert!(!s.act(Action::Opened, minutes(8)).contains(&Command::CheckR3), "opening the page does not ask");
+        assert_eq!(s.tick(minutes(9)), [Command::CheckR3], "the user need not come back for it");
+        assert_eq!(s.tick(minutes(9)), []);
+        s.on_event(Event::R3Checked(Err(NoAnswer::TooMany(None))), minutes(9));
+        assert!(s.view(minutes(9), 80).r3_trouble.ends_with("Try again later."));
+        assert_eq!(s.tick(minutes(90)), []);
+        assert_eq!(s.act(Action::CheckR3, minutes(90)), [Command::CheckR3]);
+        s.on_event(Event::R3Checked(Ok(Some(release("0.2.0")))), minutes(90));
+        assert_eq!((s.view(minutes(90), 80).r3_state, s.view(minutes(90), 80).r3_trouble.as_str()), (UpdateState::Available, ""));
     }
 
     #[test]

@@ -8,8 +8,9 @@ rem Installing a custom UI voids the remote's warranty (the remote keeps a perma
 setlocal EnableExtensions
 
 set "REPO=LukeSkywalker68/r3ME"
-rem The archive is named for its version, so the latest release is asked which one it has.
-set "LATEST=https://api.github.com/repos/%REPO%/releases/latest"
+rem The archive is named for its version, which the address of the latest release leads to. (GitHub's API says it too,
+rem but answers only 60 questions an hour from one home network.)
+set "RELEASES=https://github.com/%REPO%/releases"
 set "PAUSE="
 if "%~1"=="" set "PAUSE=1"
 set "IP=%~1"
@@ -42,9 +43,12 @@ if /i not "%ANSWER%"=="yes" (echo Nothing was installed. & goto fail)
 
 if not "%FILE%"=="" goto have_file
 echo Finding the latest r3cui release...
-set "URL="
-for /f "usebackq delims=" %%u in (`powershell -NoProfile -Command "(Invoke-RestMethod '%LATEST%').assets | Where-Object name -like 'r3cui-*.tar.gz' | Select-Object -First 1 -ExpandProperty browser_download_url"`) do set "URL=%%u"
-if "%URL%"=="" (echo Couldn't find the latest r3cui release. Try again, or pass an r3cui-version.tar.gz you downloaded. & goto fail)
+set "TAG="
+for /f %%u in ('curl.exe -fsS -o nul -w "%%{redirect_url}" "%RELEASES%/latest" 2^>nul') do set "TAG=%%u"
+if "%TAG%"=="" (echo Couldn't find the latest r3cui release. Try again, or pass an r3cui-version.tar.gz you downloaded. & goto fail)
+set "VERSION=%TAG:*/tag/v=%"
+if "%VERSION%"=="%TAG%" (echo Couldn't find the latest r3cui release. Try again, or pass an r3cui-version.tar.gz you downloaded. & goto fail)
+set "URL=%RELEASES%/download/v%VERSION%/r3cui-%VERSION%.tar.gz"
 set "FILE=%TEMP%\r3cui-latest.tar.gz"
 echo Downloading %URL%...
 curl.exe -fL --progress-bar -o "%FILE%" "%URL%" || (echo The download failed. Try again, or pass an r3cui-version.tar.gz you downloaded. & goto fail)

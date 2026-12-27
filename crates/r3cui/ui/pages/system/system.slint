@@ -42,7 +42,20 @@ export component SystemPage inherits Layer {
                 vertical-alignment: center;
             }
         }
-        if Software.r3-commit != "" || Software.r3-features != "": HorizontalLayout {
+        // The page is full: why there is no telling of an update stands in the build's place for as long as that lasts.
+        if Software.r3-trouble != "": Inset {
+            VerticalLayout {
+                padding-top: Layout.gap-s;
+                Text {
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                    text: Software.r3-trouble;
+                    font-size: Type.small;
+                    color: Theme.text-dim;
+                }
+            }
+        }
+        if Software.r3-trouble == "" && (Software.r3-commit != "" || Software.r3-features != ""): HorizontalLayout {
             alignment: center;
             padding-top: Layout.gap-m;
             BuildBadge {

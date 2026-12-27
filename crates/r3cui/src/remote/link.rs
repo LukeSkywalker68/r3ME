@@ -3,7 +3,7 @@
 use crate::app::software::Access;
 use crate::app::Later;
 use crate::hardware::backlight::Backlight;
-use crate::remote::selfupdate::Release;
+use crate::remote::selfupdate::{NoAnswer, Release};
 use crate::remote::software::{self, Progress};
 use crate::remote::system;
 use crate::remote::voice;
@@ -187,9 +187,12 @@ impl Link {
     }
 
     /// The newest r3cui release, if it is newer than the one running.
-    pub(crate) async fn latest_release(&self) -> Result<Option<Release>, String> {
+    pub(crate) async fn latest_release(&self) -> Result<Option<Release>, NoAnswer> {
         match self {
             Self::Core(_) => software::latest_release().await,
+            // With a stand-in for GitHub it is asked in earnest.
+            #[cfg(feature = "demo")]
+            Self::Demo(_) if std::env::var_os(crate::remote::selfupdate::LATEST_URL_ENV).is_some() => software::latest_release().await,
             #[cfg(feature = "demo")]
             Self::Demo(_) => Ok(Some(crate::app::demo::software::release())),
         }

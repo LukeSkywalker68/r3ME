@@ -12,6 +12,7 @@ pub(crate) struct Canned {
     path: &'static str,
     status: u16,
     body: Vec<u8>,
+    headers: Vec<(&'static str, String)>,
 }
 
 impl Canned {
@@ -20,7 +21,12 @@ impl Canned {
     }
 
     pub(crate) fn answer(method: &'static str, path: &'static str, status: u16, body: impl Into<Vec<u8>>) -> Self {
-        Self { method, path, status, body: body.into() }
+        Self { method, path, status, body: body.into(), headers: Vec::new() }
+    }
+
+    pub(crate) fn with(mut self, header: &'static str, value: impl Into<String>) -> Self {
+        self.headers.push((header, value.into()));
+        self
     }
 }
 
@@ -121,6 +127,7 @@ fn serve(mut stream: TcpStream, routes: &[Canned], seen: &Mutex<Vec<Seen>>) {
     let route = matching.clone().find(|r| r.path == target).or_else(|| matching.find(|r| r.path == path));
     seen.lock().unwrap().push(Seen { method, target: target.clone(), headers, body });
     let (status, body) = route.map_or((404, Vec::new()), |r| (r.status, r.body.clone()));
-    let _ = write!(stream, "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+    let more: String = route.iter().flat_map(|r| &r.headers).map(|(k, v)| format!("{k}: {v}\r\n")).collect();
+    let _ = write!(stream, "HTTP/1.1 {status} X\r\nContent-Length: {}\r\n{more}Connection: close\r\n\r\n", body.len());
     let _ = stream.write_all(&body);
 }

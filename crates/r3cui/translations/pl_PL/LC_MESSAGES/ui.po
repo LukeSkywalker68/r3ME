@@ -1272,6 +1272,22 @@ msgid "Up to date · checked {}"
 msgstr "Aktualne · sprawdzono {}"
 
 #: src/app/software.rs
+msgid "GitHub can’t be reached. Check the Wi-Fi."
+msgstr "Nie można połączyć się z GitHubem. Sprawdź Wi-Fi."
+
+#: src/app/software.rs
+msgid "GitHub got too many requests from your network. The remote checks again in {} min."
+msgstr "GitHub otrzymał zbyt wiele zapytań z twojej sieci. Pilot sprawdzi ponownie za {} min."
+
+#: src/app/software.rs
+msgid "GitHub got too many requests from your network. Try again later."
+msgstr "GitHub otrzymał zbyt wiele zapytań z twojej sieci. Spróbuj ponownie później."
+
+#: src/app/software.rs
+msgid "GitHub’s answer made no sense. Try again later."
+msgstr "Odpowiedź GitHuba była niezrozumiała. Spróbuj ponownie później."
+
+#: src/app/software.rs
 msgid "The download failed"
 msgstr "Pobieranie nie powiodło się"
 
