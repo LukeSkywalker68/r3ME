@@ -187,7 +187,7 @@ Inputs and activities can wear any logo you like.
   <img alt="The icons to pick from on the remote: your own logos come first" src="docs/images/devices/logo-picker.png" width="23%">
 </p>
 
-1. On the remote, open **System**, **Configurator**, and turn it on. Open the address it shows in a browser on the same Wi-Fi, or
+1. On the remote, open **System**, **Configure**, and turn it on. Open the address it shows in a browser on the same Wi-Fi, or
    scan the code with your phone.
 2. Under **Inputs**, press **Upload a logo** at the input or activity, and choose a PNG, JPG, WebP or SVG file.
 3. See how it looks on the remote's black screen. **Remove the background** takes the white sheet off, and **Make it white** helps a
