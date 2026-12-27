@@ -647,6 +647,10 @@ msgstr "Impostazioni"
 msgid "Band"
 msgstr "Banda"
 
+#: ui/stage/library.slint
+msgid "Now playing"
+msgstr "In riproduzione"
+
 #: ui/stage/playing-screen.slint
 msgid "{}  ·  paused"
 msgstr "{}  ·  in pausa"
@@ -738,6 +742,10 @@ msgstr ""
 #: marks/src/lib.rs
 msgid "Media"
 msgstr ""
+
+#: src/app/demo/activities.rs src/remote/activities.rs
+msgid "{} does not answer"
+msgstr "{} non risponde"
 
 #: src/app/integrations.rs
 msgid "Pairing code"
@@ -940,8 +948,8 @@ msgid "Add Home Assistant first"
 msgstr "Aggiungi prima Home Assistant"
 
 #: src/app/integrations.rs
-msgid "Home Assistant, a receiver, a player or infrared"
-msgstr "Home Assistant, un ricevitore, un lettore o gli infrarossi"
+msgid "Home Assistant, a receiver, a player, infrared or your activities"
+msgstr "Home Assistant, un ricevitore, un lettore, gli infrarossi o le tue attività"
 
 #: src/app/integrations.rs
 msgid "Add a device for it first"
@@ -1002,6 +1010,10 @@ msgstr "Associa"
 #: src/app/integrations.rs
 msgid "Learned from another remote"
 msgstr "Appresi da un altro telecomando"
+
+#: src/app/integrations.rs
+msgid "Pick it there for the inputs and power"
+msgstr "Sceglila lì per ingressi e accensione"
 
 #: src/app/integrations.rs
 msgid "Remove {}"
@@ -1094,6 +1106,10 @@ msgstr "Dagli prima un nome"
 #: src/app/integrations.rs
 msgid "Delete {}?"
 msgstr "Eliminare {}?"
+
+#: src/app/integrations.rs
+msgid "Its own buttons"
+msgstr "I suoi pulsanti"
 
 #: src/app/integrations.rs
 msgid "Holding {} keeps changing channel. An action takes that hold; a tap still does what it always did."
@@ -1415,6 +1431,30 @@ msgstr "Disconnesso, nuovo tentativo…"
 msgid "Could not erase everything: {}"
 msgstr "Impossibile cancellare tutto: {}"
 
+#: src/remote/activities.rs
+msgid "It is no longer there"
+msgstr "Non c'è più"
+
+#: src/remote/activities.rs src/remote/infrared.rs
+msgid "The remote refused it: {}"
+msgstr "Il telecomando ha rifiutato: {}"
+
+#: src/remote/activities.rs src/remote/infrared.rs
+msgid "The remote did not answer"
+msgstr "Il telecomando non ha risposto"
+
+#: src/remote/activities.rs
+msgid "It took too long"
+msgstr "Ci ha messo troppo"
+
+#: src/remote/activities.rs
+msgid "{} is no longer there"
+msgstr "{} non c'è più"
+
+#: src/remote/activities.rs
+msgid "One of its steps failed"
+msgstr "Uno dei suoi passi non è riuscito"
+
 #: src/remote/health.rs
 msgid "Wi-Fi disconnected"
 msgstr "Wi-Fi disconnesso"
@@ -1434,14 +1474,6 @@ msgstr "La base non risponde"
 #: src/remote/infrared.rs
 msgid "The dock is no longer there"
 msgstr "La base non c'è più"
-
-#: src/remote/infrared.rs
-msgid "The remote refused it: {}"
-msgstr "Il telecomando ha rifiutato: {}"
-
-#: src/remote/infrared.rs
-msgid "The remote did not answer"
-msgstr "Il telecomando non ha risposto"
 
 #: src/remote/infrared.rs
 msgid "Infrared needs firmware 2.10.2 or newer; this remote has {}"
@@ -1534,6 +1566,34 @@ msgstr "Server DNS"
 #: src/remote/wifi.rs
 msgid "MAC address"
 msgstr "Indirizzo MAC"
+
+#: src/view/activity.rs
+msgid "Stopped at step {} of {}"
+msgstr "Interrotta al passo {} di {}"
+
+#: src/view/activity.rs
+msgid "Did not start"
+msgstr "Non avviata"
+
+#: src/view/activity.rs
+msgid "Did not turn off"
+msgstr "Non spenta"
+
+#: src/view/activity.rs
+msgid "Starting, step {} of {}"
+msgstr "Avvio, passo {} di {}"
+
+#: src/view/activity.rs
+msgid "Turning off, step {} of {}"
+msgstr "Spegnimento, passo {} di {}"
+
+#: src/view/activity.rs
+msgid "Starting"
+msgstr "Avvio"
+
+#: src/view/activity.rs
+msgid "Turning off"
+msgstr "Spegnimento"
 
 #: src/view/clock.rs
 msgid "Set by hand"

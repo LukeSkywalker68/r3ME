@@ -94,7 +94,7 @@ export component MarkView inherits Rectangle {
         y: Layout.centring + 300px;
         width: 200px;
         height: 200px;
-        clicked => { Nav.go(PageId.inputs, Control.input-index); }
+        clicked => { Nav.go(PageId.inputs, max(0, Control.input-index)); }
     }
     // Under the no-inputs notice, which is as tall as its words, the warning comes after it rather than over it.
     if Health.warning != "": WarningRow {

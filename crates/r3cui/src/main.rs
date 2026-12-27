@@ -195,6 +195,8 @@ fn main() -> anyhow::Result<()> {
         wall.on_touch_open(move || drop(tx.send(UiAction::Library(UiIntent::Select))));
         let tx = act_tx.clone();
         wall.on_touch_back(move || drop(tx.send(UiAction::Library(UiIntent::Back))));
+        let tx = act_tx.clone();
+        wall.on_touch_playing(move || drop(tx.send(UiAction::Library(UiIntent::NowPlaying))));
     }
     app.global::<Control>().on_key({
         let tx = act_tx.clone();
@@ -441,6 +443,10 @@ fn main() -> anyhow::Result<()> {
     app.global::<Voice>().on_dismiss({
         let tx = act_tx.clone();
         move || drop(tx.send(UiAction::VoiceDismiss))
+    });
+    app.global::<Activity>().on_dismiss({
+        let tx = act_tx.clone();
+        move || drop(tx.send(UiAction::ActivityDismiss))
     });
 
     std::thread::spawn(move || {

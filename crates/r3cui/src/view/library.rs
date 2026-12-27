@@ -282,6 +282,77 @@ mod tests {
         assert_eq!(window(0, 0), 0..0);
     }
 
+    /// A finger on the window: where it goes down, how long it rests, and where it is let go.
+    fn finger(app: &AppWindow, from: (f32, f32), rests: u64, to: (f32, f32)) {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        let at = |(x, y)| slint::LogicalPosition::new(x, y);
+        let button = PointerEventButton::Left;
+        app.window().dispatch_event(WindowEvent::PointerPressed { position: at(from), button });
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(rests));
+        if from != to {
+            app.window().dispatch_event(WindowEvent::PointerMoved { position: at(to) });
+        }
+        app.window().dispatch_event(WindowEvent::PointerReleased { position: at(to), button });
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(600));
+    }
+
+    #[test]
+    fn a_tap_opens_a_title_and_a_longer_touch_only_highlights_it() {
+        use std::cell::RefCell;
+        use std::rc::Rc;
+        i_slint_backend_testing::init_no_event_loop();
+        let app = AppWindow::new().unwrap();
+        app.window().set_size(slint::PhysicalSize::new(480, 800));
+        app.show().unwrap();
+        app.global::<crate::Sys>().set_awake(true);
+        let wall = app.global::<Lib>();
+        let title = |i: usize| LibItem { title: format!("{i}").into(), ..Default::default() };
+        wall.set_items(Rc::new(VecModel::from((0..12).map(title).collect::<Vec<_>>())).into());
+        wall.set_total(12);
+        wall.set_mode(LibMode::Wall);
+        let done: Rc<RefCell<Vec<String>>> = Rc::default();
+        let note = |what: &str| {
+            let (done, what) = (done.clone(), what.to_string());
+            move || done.borrow_mut().push(what.clone())
+        };
+        wall.on_touch_title({
+            let (done, weak) = (done.clone(), app.as_weak());
+            move |i| {
+                weak.unwrap().global::<Lib>().set_focus(i);
+                done.borrow_mut().push(format!("title {i}"));
+            }
+        });
+        wall.on_touch_open(note("open"));
+        wall.on_touch_playing(note("now playing"));
+        app.global::<crate::Control>().on_play_pause(note("pause"));
+        let did = || std::mem::take(&mut *done.borrow_mut());
+
+        // The first row, highlighted, is at 110; the second at 332; the words are from 564 on.
+        finger(&app, (240.0, 434.0), 60, (240.0, 434.0));
+        assert_eq!(did(), ["title 4", "open"], "one tap");
+        wall.set_focus(0);
+        finger(&app, (92.0, 212.0), 60, (92.0, 212.0));
+        assert_eq!(did(), ["open"], "it was highlighted already");
+        finger(&app, (388.0, 434.0), 700, (388.0, 434.0));
+        assert_eq!(did(), ["title 5"], "held, it is only to be read about");
+        wall.set_focus(1);
+        finger(&app, (240.0, 500.0), 60, (240.0, 420.0));
+        assert_eq!(did(), ["title 4"], "a drag scrolls by a row");
+        wall.set_focus(1);
+        finger(&app, (240.0, 700.0), 60, (240.0, 700.0));
+        assert_eq!(did(), ["open"], "the words are about the highlighted one, whatever is under them");
+        wall.set_focus(4);
+        finger(&app, (240.0, 90.0), 60, (240.0, 90.0));
+        assert_eq!(did(), Vec::<String>::new(), "nor does the heading play what is behind it");
+
+        wall.set_playing(true);
+        finger(&app, (200.0, 750.0), 60, (200.0, 750.0));
+        finger(&app, (430.0, 750.0), 60, (430.0, 750.0));
+        assert_eq!(did(), ["now playing", "pause"]);
+        finger(&app, (240.0, 500.0), 60, (240.0, 500.0));
+        assert_eq!(did(), ["open"], "the words have moved up for it");
+    }
+
     #[test]
     fn posters_are_fetched_nearest_first_and_once() {
         let poster = |i: usize| LibraryItem { poster: if i == 4 { String::new() } else { format!("https://x/{i}.webp?sig=a") }, ..Default::default() };

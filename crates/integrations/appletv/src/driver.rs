@@ -3,10 +3,12 @@
 
 use crate::{connect, AppleTvHandle, Credentials, Endpoint, HidCommand, Link, MediaCommand, TvState, CODE_LEN};
 use r3cui_sdk::api::*;
+use r3cui_sdk::infrared::Answer;
 use r3cui_sdk::run::follow;
 use r3cui_sdk::DriverEntry;
 use std::future::Future;
 use std::pin::Pin;
+use std::time::Duration;
 use tokio::sync::{mpsc, watch};
 
 pub mod field {
@@ -30,7 +32,7 @@ pub static SPEC: Spec = Spec {
         Field { key: field::CREDENTIALS, label: "Credentials", kind: FieldKind::Credential, required: false, default: None },
         Field { key: field::PORT, label: "Port", kind: FieldKind::Credential, required: false, default: None },
     ],
-    provides: Provides { remote: true, ui: true, power: true, ..Provides::NOTHING },
+    provides: Provides { remote: true, ui: true, power: true, links: true, ..Provides::NOTHING },
     address: Some(field::HOST),
     pairing: Some(r3cui_sdk::api::Pairing::Typed { code_len: CODE_LEN }),
     many: false,
@@ -40,7 +42,13 @@ pub static SPEC: Spec = Spec {
 /// What the app lists to carry this integration.
 pub const INTEGRATION: r3cui_sdk::Integration = r3cui_sdk::Integration { spec: &SPEC, start: |e| std::sync::Arc::new(AppleTv::start(e)) };
 
+/// How long the box gets to wake up for a link, and how long its screen needs from there until it opens one.
+const WAKE_WITHIN: Duration = Duration::from_secs(8);
+const WAKE_SETTLE: Duration = Duration::from_millis(1200);
+
 pub struct AppleTv {
+    /// The box, once it can be spoken to.
+    tv: Option<AppleTvHandle>,
     status: watch::Receiver<Status>,
     remote: mpsc::UnboundedSender<RemoteKey>,
     ui: UiPort,
@@ -59,7 +67,7 @@ impl AppleTv {
         let (remote, mut keys) = mpsc::unbounded_channel();
         let (stage, mut ui_intents, ui) = port(Stage::default());
         let (power_view, mut power_intents, power) = port(None);
-        let this = |status| Self { status, remote: remote.clone(), ui: ui.clone(), power: power.clone(), endpoint: endpoint.clone() };
+        let this = |status| Self { tv: None, status, remote: remote.clone(), ui: ui.clone(), power: power.clone(), endpoint: endpoint.clone() };
         let Some(at) = endpoint.clone() else { return this(watch::channel(Status::with(Health::NotSetUp, "Address missing")).1) };
         let Some(stored) = credentials else { return this(watch::channel(Status::new(Health::NotPaired)).1) };
         let credentials: Credentials = match stored.parse() {
@@ -92,18 +100,21 @@ impl AppleTv {
                         UiIntent::PlayPause => act(&tv, Action::Press(HidCommand::PlayPause)),
                         UiIntent::Seek(by) => act(&tv, Action::Skip(by)),
                         // The box picks its own audio and subtitles, and plays on whether or not it is watched.
-                        UiIntent::Audio(_) | UiIntent::Subtitle(_) | UiIntent::Shown(_) | UiIntent::Focus(_) | UiIntent::Select | UiIntent::Back => {}
+                        UiIntent::Audio(_) | UiIntent::Subtitle(_) | UiIntent::Shown(_) | UiIntent::Focus(_) | UiIntent::Select | UiIntent::Back | UiIntent::NowPlaying => {}
                     }
                 }
             }
         });
-        tokio::spawn(async move {
-            // Sleep and wake are each their own command, so there is no state to compare before sending one.
-            while let Some(PowerIntent::Set(on)) = power_intents.recv().await {
-                act(&tv, Action::Press(if on { HidCommand::Wake } else { HidCommand::Sleep }));
+        tokio::spawn({
+            let tv = tv.clone();
+            async move {
+                // Sleep and wake are each their own command, so there is no state to compare before sending one.
+                while let Some(PowerIntent::Set(on)) = power_intents.recv().await {
+                    act(&tv, Action::Press(if on { HidCommand::Wake } else { HidCommand::Sleep }));
+                }
             }
         });
-        this(status)
+        Self { tv: Some(tv), ..this(status) }
     }
 }
 
@@ -126,6 +137,25 @@ impl Driver for AppleTv {
 
     fn power(&self, _target: &str) -> Option<PowerPort> {
         Some(self.power.clone())
+    }
+
+    fn open_link(&self, link: &str) -> Option<Answer<()>> {
+        let (tv, link) = (self.tv.clone()?, link.to_string());
+        Some(Box::pin(async move {
+            let away = |e| {
+                tracing::warn!("appletv {link}: {e}");
+                "Apple TV does not answer".to_string()
+            };
+            let asleep = |s: &TvState| s.on() == Some(false);
+            let mut state = tv.watch();
+            if asleep(&tv.state()) {
+                tv.press(HidCommand::Wake).map_err(away)?;
+                if tokio::time::timeout(WAKE_WITHIN, state.wait_for(|s| !asleep(s))).await.is_ok() {
+                    tokio::time::sleep(WAKE_SETTLE).await;
+                }
+            }
+            tv.launch(&link).map_err(away)
+        }))
     }
 
     fn pair(&self) -> Option<PairStart> {
@@ -403,6 +433,23 @@ mod tests {
         ui.send(UiIntent::Seek(-15));
         ui.send(UiIntent::Shown(true));
         eventually("the screen's commands", || tv.presses() == [HidCommand::PlayPause] && tv.skips() == [-15.0]).await;
+    }
+
+    #[tokio::test]
+    async fn a_link_wakes_the_box_and_opens_in_the_app_that_takes_it() {
+        let (tv, credentials) = paired().await;
+        let d = driver(&tv, &credentials).await;
+        let mut power = d.power("").unwrap().view;
+        until(&mut power, |p| *p == Some(Power { on: true })).await;
+        assert_eq!(d.open_link("silo://home").unwrap().await, Ok(()));
+        eventually("the link", || tv.launches() == ["silo://home"]).await;
+        assert_eq!(tv.presses(), []);
+        tv.set_attention(Attention::Asleep);
+        until(&mut power, |p| *p == Some(Power { on: false })).await;
+        assert_eq!(d.open_link("silo://play/film-3?type=movie").unwrap().await, Ok(()));
+        eventually("the title", || tv.launches().len() == 2).await;
+        assert_eq!((tv.presses(), tv.launches()[1].as_str()), (vec![HidCommand::Wake], "silo://play/film-3?type=movie"));
+        assert!(AppleTv::at(None, None).open_link("silo://home").is_none(), "there is no box yet");
     }
 
     #[tokio::test]

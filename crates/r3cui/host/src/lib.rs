@@ -2,6 +2,7 @@
 //! list), the host that runs them, and the targets they last offered. The drivers themselves are integrations, each
 //! its own crate on `r3cui-sdk`, listed by the app; nothing here names one. See `docs/drivers.md`.
 
+mod boxes;
 pub mod config;
 #[allow(clippy::module_inception)]
 pub mod host;

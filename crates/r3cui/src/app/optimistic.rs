@@ -22,6 +22,19 @@ impl<T: PartialEq + Clone> Optimistic<T> {
         self.want = Some((value, Instant::now()));
     }
 
+    /// Takes in what the device reports: once that is what was asked for, the asking is over, and what the device does
+    /// after that shows at once.
+    pub(crate) fn settle(&mut self, reported: &T) {
+        if !self.pending(reported) {
+            self.want = None;
+        }
+    }
+
+    /// The device said that it could not.
+    pub(crate) fn give_up(&mut self) {
+        self.want = None;
+    }
+
     /// What to show, given what the device reports.
     pub(crate) fn resolve(&self, reported: T) -> T {
         match &self.want {
@@ -55,6 +68,23 @@ mod tests {
         let mut gone = Optimistic::new(Duration::ZERO, Duration::ZERO);
         gone.ask(7);
         assert_eq!(gone.resolve(3), 3);
+    }
+
+    #[test]
+    fn once_reported_or_given_up_the_devices_own_changes_show() {
+        let mut o = Optimistic::new(Duration::ZERO, Duration::from_secs(60));
+        o.ask(7);
+        o.settle(&3);
+        assert_eq!(o.resolve(3), 7, "not there yet");
+        o.settle(&7);
+        assert_eq!(o.resolve(3), 3, "it was, and has gone back by itself");
+        o.ask(7);
+        o.give_up();
+        assert_eq!(o.resolve(3), 3);
+        let mut held = Optimistic::new(Duration::from_secs(60), Duration::from_secs(60));
+        held.ask(7);
+        held.settle(&7);
+        assert_eq!(held.resolve(3), 7, "a report on the way there is not it");
     }
 
     #[test]

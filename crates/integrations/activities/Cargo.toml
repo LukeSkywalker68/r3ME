@@ -1,0 +1,20 @@
+[package]
+name = "activities"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Activities for r3cui: the ones set up in the Remote 3's own web configurator, started and turned off from r3cui with the buttons they have there."
+
+[dependencies]
+r3cui-sdk = { path = "../../sdk" }
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+activities = { path = ".", features = ["testing"] }
+r3cui-sdk = { path = "../../sdk", features = ["testing"] }
+tokio = { workspace = true, features = ["test-util"] }
+
+[features]
+# FakeActivities (the remote's own), for tests.
+testing = []

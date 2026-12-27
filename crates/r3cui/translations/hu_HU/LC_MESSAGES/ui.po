@@ -647,6 +647,10 @@ msgstr "Beállítások"
 msgid "Band"
 msgstr "Sáv"
 
+#: ui/stage/library.slint
+msgid "Now playing"
+msgstr "Most játszott"
+
 #: ui/stage/playing-screen.slint
 msgid "{}  ·  paused"
 msgstr "{}  ·  szüneteltetve"
@@ -738,6 +742,10 @@ msgstr ""
 #: marks/src/lib.rs
 msgid "Media"
 msgstr ""
+
+#: src/app/demo/activities.rs src/remote/activities.rs
+msgid "{} does not answer"
+msgstr "{} nem válaszol"
 
 #: src/app/integrations.rs
 msgid "Pairing code"
@@ -940,8 +948,8 @@ msgid "Add Home Assistant first"
 msgstr "Előbb add hozzá a Home Assistantot"
 
 #: src/app/integrations.rs
-msgid "Home Assistant, a receiver, a player or infrared"
-msgstr "Home Assistant, erősítő, lejátszó vagy infravörös"
+msgid "Home Assistant, a receiver, a player, infrared or your activities"
+msgstr "Home Assistant, erősítő, lejátszó, infravörös vagy a saját tevékenységeid"
 
 #: src/app/integrations.rs
 msgid "Add a device for it first"
@@ -1002,6 +1010,10 @@ msgstr "Párosítás"
 #: src/app/integrations.rs
 msgid "Learned from another remote"
 msgstr "Másik távirányítóról tanulva"
+
+#: src/app/integrations.rs
+msgid "Pick it there for the inputs and power"
+msgstr "Ott válaszd ki a bemenetekhez és a be/kikapcsoláshoz"
 
 #: src/app/integrations.rs
 msgid "Remove {}"
@@ -1094,6 +1106,10 @@ msgstr "Előbb adj neki nevet"
 #: src/app/integrations.rs
 msgid "Delete {}?"
 msgstr "Törlöd: {}?"
+
+#: src/app/integrations.rs
+msgid "Its own buttons"
+msgstr "A saját gombjai"
 
 #: src/app/integrations.rs
 msgid "Holding {} keeps changing channel. An action takes that hold; a tap still does what it always did."
@@ -1415,6 +1431,30 @@ msgstr "Nincs kapcsolat, újrapróbálkozás…"
 msgid "Could not erase everything: {}"
 msgstr "Nem sikerült mindent törölni: {}"
 
+#: src/remote/activities.rs
+msgid "It is no longer there"
+msgstr "Már nincs ott"
+
+#: src/remote/activities.rs src/remote/infrared.rs
+msgid "The remote refused it: {}"
+msgstr "A távirányító elutasította: {}"
+
+#: src/remote/activities.rs src/remote/infrared.rs
+msgid "The remote did not answer"
+msgstr "A távirányító nem válaszolt"
+
+#: src/remote/activities.rs
+msgid "It took too long"
+msgstr "Túl sokáig tartott"
+
+#: src/remote/activities.rs
+msgid "{} is no longer there"
+msgstr "{} már nincs ott"
+
+#: src/remote/activities.rs
+msgid "One of its steps failed"
+msgstr "Az egyik lépése nem sikerült"
+
 #: src/remote/health.rs
 msgid "Wi-Fi disconnected"
 msgstr "A Wi-Fi nincs csatlakoztatva"
@@ -1434,14 +1474,6 @@ msgstr "A dokk nem válaszol"
 #: src/remote/infrared.rs
 msgid "The dock is no longer there"
 msgstr "A dokk már nincs ott"
-
-#: src/remote/infrared.rs
-msgid "The remote refused it: {}"
-msgstr "A távirányító elutasította: {}"
-
-#: src/remote/infrared.rs
-msgid "The remote did not answer"
-msgstr "A távirányító nem válaszolt"
 
 #: src/remote/infrared.rs
 msgid "Infrared needs firmware 2.10.2 or newer; this remote has {}"
@@ -1534,6 +1566,34 @@ msgstr "DNS-kiszolgáló"
 #: src/remote/wifi.rs
 msgid "MAC address"
 msgstr "MAC-cím"
+
+#: src/view/activity.rs
+msgid "Stopped at step {} of {}"
+msgstr "Megállt: {}. lépés / {}"
+
+#: src/view/activity.rs
+msgid "Did not start"
+msgstr "Nem indult el"
+
+#: src/view/activity.rs
+msgid "Did not turn off"
+msgstr "Nem kapcsolt ki"
+
+#: src/view/activity.rs
+msgid "Starting, step {} of {}"
+msgstr "Indítás, {}. lépés / {}"
+
+#: src/view/activity.rs
+msgid "Turning off, step {} of {}"
+msgstr "Kikapcsolás, {}. lépés / {}"
+
+#: src/view/activity.rs
+msgid "Starting"
+msgstr "Indítás"
+
+#: src/view/activity.rs
+msgid "Turning off"
+msgstr "Kikapcsolás"
 
 #: src/view/clock.rs
 msgid "Set by hand"

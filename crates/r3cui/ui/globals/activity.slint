@@ -1,0 +1,13 @@
+// An activity started or turned off from here: how far its steps are, or why they ended early.
+export global Activity {
+    in property <bool> shown;
+    in property <string> name;
+    in property <string> status;
+    // What the step under way is for; or what went wrong.
+    in property <string> detail;
+    // How far along, 0 to 1.
+    in property <float> progress;
+    in property <bool> failed;
+    // Put away by the user; the steps go on.
+    callback dismiss();
+}

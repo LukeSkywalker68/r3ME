@@ -1,5 +1,5 @@
 //! The Silo driver: the server's library on the remote's own wall, with Silo's posters, and what the TV's Silo app
-//! plays as Now Playing. OK on a title plays it on the TV.
+//! plays as Now Playing. OK or a touch on a title plays it on the TV.
 //!
 //! One task (`Brain`) owns what is on the screen. Requests run beside it and come back as `Done`.
 
@@ -8,14 +8,14 @@ use crate::browser::{Browser, Card, Contents, Open, Place, Want};
 use crate::follow::{Follower, Link};
 use crate::lan::link::{Command, Who as Me};
 use crate::lan::{self, Find, Lan, Linked, Wanted};
-use crate::player::{Player, Start, Tracks};
+use crate::player::{Player, Start, Started, Tracks};
 use crate::roster::{Choice, Roster};
 use crate::signin::SignIn;
 use crate::wire::{Device, Identity, Item, Page, PinCheck, Profile, Version};
 use crate::{catalog, entry, labels};
 use r3cui_sdk::api::*;
 use r3cui_sdk::DriverEntry;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, watch};
 
@@ -82,6 +82,7 @@ pub struct Silo {
     ui: UiPort,
     base: Option<String>,
     running: Option<(Api, Follower)>,
+    links: Arc<Mutex<Option<Arc<dyn Links>>>>,
 }
 
 impl Silo {
@@ -94,7 +95,8 @@ impl Silo {
         let (remote, keys) = mpsc::unbounded_channel();
         let (stage, intents, ui) = port(Stage::default());
         let base = setup.text(field::SERVER).map(|s| base_url(&s));
-        let idle = |status, base| Self { status: watch::channel(status).1, remote: remote.clone(), ui: ui.clone(), base, running: None };
+        let links = Arc::default();
+        let idle = |status, base| Self { status: watch::channel(status).1, remote: remote.clone(), ui: ui.clone(), base, running: None, links: Arc::default() };
         let Some(server) = base.clone() else { return idle(Status::with(Health::NotSetUp, "Address missing"), None) };
         let Some(session) = setup.text(field::SESSION) else { return idle(Status::new(Health::NotPaired), base) };
         let api = Api::new(server, setup.text(field::DEVICE).unwrap_or_else(crate::api::uuid), session);
@@ -103,7 +105,7 @@ impl Silo {
         let who = Arc::new(Who { profile: setup.text(field::PROFILE), pin: setup.text(field::PIN) });
         let (done, results) = mpsc::unbounded_channel();
         let brain = Brain {
-            player: Player { api: api.clone(), follower: follower.clone() },
+            player: Player { api: api.clone(), follower: follower.clone(), links: Arc::clone(&links) },
             choice: Choice { set: setup.text(field::TV), last: None },
             who,
             signing_on: false,
@@ -123,12 +125,13 @@ impl Silo {
             seek: None,
             notice: None,
             starting: None,
+            asked: None,
             home_at: None,
             links_at: Instant::now(),
             keys_until: None,
         };
         tokio::spawn(brain.run(keys, intents, results));
-        Self { status, remote, ui, base, running: Some((api, follower)) }
+        Self { status, remote, ui, base, running: Some((api, follower)), links }
     }
 }
 
@@ -152,6 +155,10 @@ impl Driver for Silo {
     fn pair(&self) -> Option<PairStart> {
         let base = self.base.clone()?;
         Some(Box::pin(async move { Ok(Box::new(SignIn::start(base).await?) as Box<dyn Pairer>) }))
+    }
+
+    fn links(&self, tv: Arc<dyn Links>) {
+        *self.links.lock().unwrap() = Some(tv);
     }
 
     fn renewed(&self) -> Option<watch::Receiver<Paired>> {
@@ -202,7 +209,9 @@ enum Done {
     Opened(u64, crate::Result<(Place, Contents)>),
     Part(Want, crate::Result<Vec<Card>>),
     Details(String, crate::Result<Box<Item>>),
-    Started(u64, Result<String, String>),
+    /// What starting a title has got to.
+    Starting(u64, String),
+    Started(u64, Result<Started, String>),
     Told(Result<(), String>),
     /// What the server offers was asked again.
     Looked(crate::Result<()>),
@@ -248,6 +257,8 @@ struct Brain {
     notice: Option<Notice>,
     /// The title being started, by a number like `opening`.
     starting: Option<u64>,
+    /// The title that a touch would put in the place of what plays, and until when a second one does.
+    asked: Option<(String, Instant)>,
     home_at: Option<Instant>,
     links_at: Instant,
     keys_until: Option<(Instant, crate::follow::Busy)>,
@@ -416,7 +427,8 @@ impl Brain {
             UiIntent::Audio(i) => self.pick_audio(i),
             UiIntent::Subtitle(i) => self.pick_subtitle(i),
             UiIntent::Focus(at) => self.browser.focus(at),
-            UiIntent::Select => self.open_focused(),
+            UiIntent::Select => self.touched(),
+            UiIntent::NowPlaying => self.browsing = false,
             UiIntent::Back if self.playing().is_some() && !self.browsing => self.browsing = true,
             UiIntent::Back => self.back(),
         }
@@ -514,10 +526,15 @@ impl Brain {
                     self.details = Some((id.clone(), Some(Arc::new(item.map_or_else(|| Item { content_id: id, title: "Playing".into(), ..Default::default() }, |i| *i)))));
                 }
             }
-            Done::Started(ticket, _) if self.starting != Some(ticket) => {}
-            Done::Started(_, Ok(device)) => {
+            Done::Starting(ticket, _) | Done::Started(ticket, _) if self.starting != Some(ticket) => {}
+            Done::Starting(_, what) => self.say(what, true),
+            Done::Started(_, Ok(Started::On(device))) => {
                 (self.starting, self.notice, self.browsing) = (None, None, false);
                 self.choice.last = Some(device);
+            }
+            Done::Started(_, Ok(Started::Told(tv))) => {
+                self.starting = None;
+                self.say(format!("{tv} was told to play it"), false);
             }
             Done::Started(_, Err(why)) => {
                 (self.starting, self.notice) = (None, None);
@@ -590,10 +607,30 @@ impl Brain {
         }
     }
 
+    /// A touch opens a list and plays a title at once. While the TV plays another, the first one only asks: a finger on
+    /// the wall is not to end a film.
+    fn touched(&mut self) {
+        let replaces = || self.roster().is_some_and(|r| r.target(&self.choice).is_some_and(Device::plays));
+        match self.browser.focused() {
+            Open::Play(content) if !self.plays(&content) && replaces() && !self.asked.as_ref().is_some_and(|(asked, until)| *asked == content && *until > Instant::now()) => {
+                self.say("Tap again to play this instead", false);
+                self.asked = Some((content, Instant::now() + NOTICE));
+            }
+            _ => self.open_focused(),
+        }
+    }
+
+    fn plays(&self, content: &str) -> bool {
+        self.playing().is_some_and(|(d, _)| d.content_id == content)
+    }
+
     fn open_focused(&mut self) {
+        self.asked = None;
         match self.browser.focused() {
             Open::Nothing => {}
             Open::Place(place) => self.open(place),
+            // On to it, rather than from the start.
+            Open::Play(content) if self.plays(&content) => self.browsing = false,
             Open::Play(content) => {
                 let title = self.browser.focused_title();
                 self.start(Start { content, position: None, tracks: None }, &title);
@@ -615,8 +652,14 @@ impl Brain {
         let id = ticket();
         self.starting = Some(id);
         self.say(if title.is_empty() { "Starting…".into() } else { format!("Starting {title}…") }, true);
-        let (player, choice) = (self.player.clone(), self.choice.clone());
-        self.beside(async move { Done::Started(id, player.start(&start, &choice).await) });
+        let (player, choice, say) = (self.player.clone(), self.choice.clone(), self.saying(id));
+        self.beside(async move { Done::Started(id, player.start(&start, &choice, say).await) });
+    }
+
+    /// Shows what starting the title `id` has got to.
+    fn saying(&self, id: u64) -> impl Fn(String) + Send + 'static {
+        let done = self.done.clone();
+        move |what| drop(done.send(Done::Starting(id, what)))
     }
 
     /// Tells the TV at home, or else through the server. Each of these says where to end up, so one that got through
@@ -702,11 +745,11 @@ impl Brain {
         }
         let id = ticket();
         self.starting = Some(id);
-        let (player, choice) = (self.player.clone(), self.choice.clone());
+        let (player, choice, say) = (self.player.clone(), self.choice.clone(), self.saying(id));
         self.beside(async move {
             let next = catalog::next_episode(&player.api, &item).await.map_err(|e| e.to_string());
             Done::Started(id, match next {
-                Ok(Some(content)) => player.start(&Start { content, position: None, tracks: None }, &choice).await,
+                Ok(Some(content)) => player.start(&Start { content, position: None, tracks: None }, &choice, say).await,
                 Ok(None) => Err("No next episode".into()),
                 Err(why) => Err(why),
             })
@@ -774,9 +817,9 @@ impl Brain {
         if self.seek.as_ref().is_some_and(|s| s.until <= now || reached(s)) {
             self.seek = None;
         }
-        let media = device.as_ref().filter(|_| !self.browsing).and_then(|(d, at)| self.media(d, *at));
+        let media = device.as_ref().and_then(|(d, at)| self.media(d, *at));
         // Playing, but the title's page is still on its way: the wall stays until then.
-        let library = (media.is_none() && self.shown).then(|| self.browser.library(self.notice.as_ref().map_or("", |n| n.text.as_str()), self.browsing)).flatten();
+        let library = ((media.is_none() || self.browsing) && self.shown).then(|| self.browser.library(self.notice.as_ref().map_or("", |n| n.text.as_str()), self.browsing)).flatten();
         if library.is_some() {
             for want in self.browser.wants() {
                 let api = self.player.api.clone();

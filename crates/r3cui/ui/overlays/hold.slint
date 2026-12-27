@@ -158,7 +158,7 @@ export component HoldOverlay inherits Overlay {
             } else if (root.key-held == HoldKind.menu) {
                 Nav.go(PageId.menu, 0);
             } else {
-                Nav.go(PageId.inputs, Control.input-index);
+                Nav.go(PageId.inputs, max(0, Control.input-index));
             }
         }
     }

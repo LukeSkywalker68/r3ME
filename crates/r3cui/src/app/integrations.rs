@@ -421,6 +421,14 @@ pub(crate) fn slot_drivers(host: &Host, slot: Slot) -> Vec<String> {
         .collect()
 }
 
+/// What an input's slot can be: what it is when nothing is picked (a driver, for an input that brings its own
+/// buttons), and the drivers to pick.
+pub(crate) fn slot_choices(host: &Host, input: Option<&Input>, slot: Slot) -> (Option<String>, Vec<String>) {
+    let own = input.filter(|_| slot == Slot::Remote).and_then(|i| host.own_keys(i)).map(str::to_string);
+    let others = slot_drivers(host, slot).into_iter().filter(|d| own.as_ref() != Some(d)).collect();
+    (own, others)
+}
+
 /// What a global role is bound to: voice to a pipeline, the rest to a media player.
 pub(crate) fn role_kind(role: Role) -> TargetKind {
     if role == Role::Voice { TargetKind::Pipeline } else { TargetKind::MediaPlayer }
@@ -453,8 +461,13 @@ pub(crate) fn providers(host: &Host, role: Role) -> Vec<String> {
 fn nothing_for(role: Option<Role>) -> Row {
     match role {
         Some(Role::Voice) => row(i18n::tr("Add Home Assistant first")),
-        _ => Row { detail: i18n::tr("Home Assistant, a receiver, a player or infrared").into(), ..row(i18n::tr("Add a device for it first")) },
+        _ => Row { detail: i18n::tr("Home Assistant, a receiver, a player, infrared or your activities").into(), ..row(i18n::tr("Add a device for it first")) },
     }
+}
+
+/// It works as it is added: there is nothing to type in, to pair or to teach.
+fn nothing_to_set(spec: Option<&Spec>) -> bool {
+    spec.is_some_and(|s| s.visible_fields().next().is_none() && s.pairing.is_none() && s.taught.is_none())
 }
 
 /// The keys the driver `id` is taught, if it is taught any.
@@ -648,6 +661,9 @@ impl Integrations {
                 if spec.is_some_and(|s| s.taught.is_some()) {
                     rows.push(Row { value: teaching::count(entry), chevron: true, detail: i18n::tr("Learned from another remote").into(), ..row(learned_keys()) });
                 }
+                if nothing_to_set(spec) {
+                    rows.push(Row { chevron: true, detail: i18n::tr("Pick it there for the inputs and power").into(), ..row(i18n::tr("Global control")) });
+                }
                 rows.push(row(i18n::trf("Remove {}", &[&name_of(host, id)])));
                 (name_of(host, id), rows)
             }
@@ -747,8 +763,12 @@ impl Integrations {
                     Slotted::Input(id) => input_of(host, id).and_then(|i| if *slot == Slot::Remote { i.remote } else { i.ui }),
                     Slotted::New => if *slot == Slot::Remote { self.draft.remote.clone() } else { self.draft.ui.clone() },
                 };
-                let mut rows = vec![Row { checked: current.is_none(), ..row(i18n::tr("Nothing")) }];
-                for id in self.slot_drivers(host, *slot) {
+                let (own, drivers) = self.slot_choices(host, input, *slot);
+                let mut rows = vec![match own {
+                    Some(own) => Row { icon: icon_of(host, &own), checked: current.as_ref() == Some(&own), detail: i18n::tr("Its own buttons").into(), ..row(name_of(host, &own)) },
+                    None => Row { checked: current.is_none(), ..row(i18n::tr("Nothing")) },
+                }];
+                for id in drivers {
                     rows.push(Row { icon: icon_of(host, &id), checked: current.as_deref() == Some(id.as_str()), ..row(name_of(host, &id)) });
                 }
                 (if *slot == Slot::Remote { i18n::tr("Remote") } else { i18n::tr("Screen") }.to_string(), rows)
@@ -907,8 +927,12 @@ impl Integrations {
         addable(host)
     }
 
-    fn slot_drivers(&self, host: &Host, slot: Slot) -> Vec<String> {
-        slot_drivers(host, slot)
+    fn slot_choices(&self, host: &Host, input: &Slotted, slot: Slot) -> (Option<String>, Vec<String>) {
+        let input = match input {
+            Slotted::Input(id) => input_of(host, id),
+            Slotted::New => None,
+        };
+        slot_choices(host, input.as_ref(), slot)
     }
 
     /// The target a picker row stands for: `None` for the first row, the row's target after; nothing while loading.
@@ -1065,6 +1089,10 @@ impl Integrations {
                 let keyed = fields.len() + usize::from(spec.is_some_and(|s| s.pairing.is_some()));
                 if spec.is_some_and(|s| s.taught.is_some()) && at == keyed {
                     self.push(Screen::Keyed(id));
+                    return Effect::Stay;
+                }
+                if nothing_to_set(spec) && at == 0 {
+                    self.push(Screen::Global);
                     return Effect::Stay;
                 }
                 match fields.get(at).copied() {
@@ -1225,7 +1253,7 @@ impl Integrations {
             Screen::PickSlot { input, slot } => {
                 let driver = match at {
                     0 => None,
-                    n => match self.slot_drivers(host, slot).get(n - 1) {
+                    n => match self.slot_choices(host, &input, slot).1.get(n - 1) {
                         Some(d) => Some(d.clone()),
                         None => return Effect::Stay,
                     },
@@ -1481,7 +1509,7 @@ mod tests {
     use super::*;
     use r3cui_sdk::api::Sources;
     use r3cui_sdk::api::PairError;
-    use host::testing::{Fakes, FAKE_DEVICE, FAKE_PAIRABLE, FAKE_PAIRABLE_CREDENTIAL};
+    use host::testing::{Fakes, FAKE_DEVICE, FAKE_OWN_KEYS, FAKE_PAIRABLE, FAKE_PAIRABLE_CREDENTIAL, FAKE_PLAYER};
 
     fn setup() -> (Host, Fakes, Integrations) {
         let fakes = Fakes::default();
@@ -1522,6 +1550,44 @@ mod tests {
             host.apply(m.clone());
         }
         effect
+    }
+
+    #[tokio::test]
+    async fn one_with_nothing_to_set_leads_to_where_it_is_used_and_brings_its_buttons() {
+        let (mut host, fakes, mut ui) = setup();
+        tap(&mut ui, &mut host, manage_row());
+        tap(&mut ui, &mut host, add_row());
+        tap(&mut ui, &mut host, FAKE_OWN_KEYS.name);
+        assert_eq!(labels(&ui.page(&host)), ["Global control", "Remove Own keys"], "nothing to type in");
+        assert_eq!(tap(&mut ui, &mut host, "Global control"), Effect::Stay);
+        tap(&mut ui, &mut host, "Inputs");
+        tap(&mut ui, &mut host, FAKE_OWN_KEYS.name);
+        assert_eq!(host.modules().global.source.as_ref().unwrap().driver, FAKE_OWN_KEYS.id);
+        fakes.get(FAKE_OWN_KEYS.id).set_sources(Sources { current: "Film".into(), list: vec!["Film".into()] });
+
+        let mut m = host.modules().clone();
+        m.add_driver(FAKE_PLAYER.id, Default::default());
+        let made = m.add_input("Shield", None, None).unwrap();
+        host.apply(m);
+        ui.open();
+        tap(&mut ui, &mut host, "Inputs");
+        tap(&mut ui, &mut host, "Film");
+        assert_eq!(ui.page(&host).rows[6].value, FAKE_OWN_KEYS.name, "its buttons are there without being asked for");
+        tap(&mut ui, &mut host, "Remote");
+        let choices = |ui: &Integrations, host: &Host| ui.page(host).rows.iter().map(|r| (r.label.clone(), r.checked)).collect::<Vec<_>>();
+        assert_eq!(choices(&ui, &host), [("Own keys".into(), true), ("Fake".into(), false)], "in the place of Nothing, and only there");
+        let Effect::Apply(m) = ui.pick(1, &host) else { panic!("a slot was filled") };
+        host.apply(m);
+        assert_eq!(host.current("Film").unwrap().remote.as_deref(), Some(FAKE_PLAYER.id));
+        ui.push(Screen::PickSlot { input: Slotted::Input("Film".into()), slot: Slot::Remote });
+        assert_eq!(choices(&ui, &host), [("Own keys".into(), false), ("Fake".into(), true)]);
+        let Effect::Apply(m) = ui.pick(0, &host) else { panic!("back to its own") };
+        host.apply(m);
+        assert_eq!((host.current("Film").unwrap().remote.as_deref(), host.modules().input("Film")), (Some(FAKE_OWN_KEYS.id), None));
+        ui.push(Screen::PickSlot { input: Slotted::Input(made), slot: Slot::Remote });
+        assert_eq!(choices(&ui, &host)[0], ("Nothing".into(), true), "one made by hand has none of its own");
+        ui.push(Screen::PickSlot { input: Slotted::Input("Film".into()), slot: Slot::Ui });
+        assert_eq!(choices(&ui, &host)[0], ("Nothing".into(), true), "nor does the screen");
     }
 
     #[tokio::test]

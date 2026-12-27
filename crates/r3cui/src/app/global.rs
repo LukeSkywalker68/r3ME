@@ -24,6 +24,8 @@ pub(crate) struct Global {
     power: Optimistic<bool>,
     /// So a second double tap undoes the first even before the device reports.
     mute: Optimistic<bool>,
+    /// The activity that was last heard to have failed.
+    failed: Option<u32>,
 }
 
 /// What the screen shows of global control.
@@ -51,6 +53,7 @@ impl Default for Global {
             seen: None,
             power: Optimistic::new(Duration::ZERO, POWER_TIMEOUT),
             mute: Optimistic::new(Duration::ZERO, SLIDER_SETTLE),
+            failed: None,
         }
     }
 }
@@ -73,6 +76,23 @@ impl Global {
             // switch off.
             on: self.power.resolve(host.power().is_none_or(|p| p.on)),
         }
+    }
+
+    /// Takes in what the devices say now. An input or power asked for here is waited for until they have it, or until
+    /// the activity that was to bring it has failed; what they do after that shows at once.
+    pub(crate) fn heard(&mut self, host: &Host) {
+        if let Some(p) = host.power() {
+            self.power.settle(&p.on);
+        }
+        if let Some(s) = host.sources() {
+            self.input.settle(&s.current);
+        }
+        let failed = host.progress().filter(|p| p.failed.is_some()).map(|p| p.run);
+        if failed.is_some() && failed != self.failed {
+            self.power.give_up();
+            self.input.give_up();
+        }
+        self.failed = failed;
     }
 
     /// Whether the device has moved to another input since it was last asked, as when someone uses its own remote.
@@ -279,6 +299,52 @@ mod tests {
         set("B");
         assert!(global.device_moved(&host));
         assert!(!global.device_moved(&host));
+    }
+
+    #[tokio::test]
+    async fn what_was_asked_for_is_waited_for_and_no_longer() {
+        use host::testing::{Fakes, FAKE_OWN_KEYS};
+        use host::{Binding, Modules};
+        use r3cui_sdk::api::{Power, Progress};
+        let fakes = Fakes::default();
+        let mut m = Modules::default();
+        m.add_driver(FAKE_OWN_KEYS.id, Default::default());
+        m.bind(Role::Source, Some(Binding { driver: FAKE_OWN_KEYS.id.into(), target: FAKE_OWN_KEYS.id.into() }));
+        let host = Host::new(fakes.registry(), m);
+        let fake = fakes.get(FAKE_OWN_KEYS.id);
+        let report = |current: &str, on| {
+            fake.set_sources(Sources { current: current.into(), list: vec!["Film".into(), "TV".into()] });
+            fake.set_power(Power { on });
+        };
+        let mut global = Global::default();
+        let now = |global: &mut Global| {
+            global.heard(&host);
+            let v = global.view(&host);
+            (v.input, v.on, v.switching)
+        };
+        report("TV", true);
+        global.toggle_power(&host, true);
+        assert_eq!(now(&mut global), ("TV".into(), false, false), "off as asked, before the device is");
+        report("TV", false);
+        assert!(!now(&mut global).1);
+        global.select_input(&host, "Film".into());
+        assert_eq!(now(&mut global), ("Film".into(), false, true));
+        report("Film", true);
+        assert_eq!(now(&mut global), ("Film".into(), true, false), "picking one brought it on: the off is over");
+        report("TV", true);
+        assert_eq!(now(&mut global).0, "TV", "gone back by itself");
+
+        global.toggle_power(&host, true);
+        assert!(!now(&mut global).1);
+        let failed = |run| Some(Progress { run, failed: Some("The TV does not answer".into()), ..Default::default() });
+        fake.set_progress(failed(1));
+        assert!(now(&mut global).1, "it could not: still on, for power to turn off once more");
+        global.toggle_power(&host, true);
+        assert!(!now(&mut global).1, "the old failure is not the new try's");
+        fake.set_progress(None);
+        now(&mut global);
+        fake.set_progress(failed(2));
+        assert!(now(&mut global).1);
     }
 
     #[test]

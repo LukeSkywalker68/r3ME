@@ -1,6 +1,7 @@
 //! The demo: the real session, with the Demo driver (`integration`) in every slot and a made-up remote in place of
 //! the core, so there is nothing to connect to. The made-up data itself is `data`.
 
+pub(crate) mod activities;
 pub(crate) mod data;
 pub(crate) mod infrared;
 pub(crate) mod integration;

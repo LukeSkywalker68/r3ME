@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::system::SoftwareUpdate;
 use crate::voice::EntityId;
-use crate::{messages, Event};
+use crate::{messages, EntityChange, Event};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum CoreEvent {
@@ -15,6 +15,8 @@ pub enum CoreEvent {
     WifiChange(WifiChange),
     SoftwareUpdate(SoftwareUpdate),
     Assistant(AssistantEvent),
+    /// An activity has changed, or maybe one: `EntityChange::entity_type` is not always said.
+    ActivityChange(EntityChange),
     /// Any other event, or one whose payload didn't match.
     Other,
 }
@@ -149,6 +151,7 @@ impl Event {
             messages::WIFI_CHANGE => parse(&self.data, CoreEvent::WifiChange),
             messages::SOFTWARE_UPDATE => parse(&self.data, CoreEvent::SoftwareUpdate),
             messages::ASSISTANT_EVENT => parse(&self.data, CoreEvent::Assistant),
+            messages::ENTITY_CHANGE if EntityChange::may_be_an_activitys(&self.data) => parse(&self.data, CoreEvent::ActivityChange),
             _ => CoreEvent::Other,
         }
     }
@@ -217,6 +220,14 @@ mod tests {
     fn a_malformed_or_unknown_assistant_event_is_other() {
         assert_eq!(event("assistant_event", json!({ "type": "stt_response", "entity_id": "a.b", "session_id": 1 })).typed(), CoreEvent::Other);
         assert_eq!(event("assistant_event", json!({ "type": "dance", "entity_id": "a.b", "session_id": 1 })).typed(), CoreEvent::Other);
+    }
+
+    #[test]
+    fn of_the_entities_only_activities_are_followed() {
+        let change = |kind: &str| event("entity_change", json!({ "event_type": "CHANGE", "entity_type": kind, "entity_id": "x", "new_state": { "attributes": { "state": "ON" } } })).typed();
+        assert!(matches!(change("activity"), CoreEvent::ActivityChange(c) if c.new_state.as_ref().unwrap().attributes.state == Some(crate::SequenceState::On)));
+        assert_eq!(change("media_player"), CoreEvent::Other);
+        assert!(matches!(event("entity_change", json!({ "event_type": "DELETE", "entity_id": "x" })).typed(), CoreEvent::ActivityChange(c) if c.entity_type.is_none()));
     }
 
     #[test]

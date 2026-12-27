@@ -75,6 +75,6 @@ export component NavBar inherits Rectangle {
         mark-enabled: Nav.page != PageId.inputs && !Software.blocking;
         menu => { Nav.go(PageId.menu, 0); }
         close => { Nav.go(PageId.home, 0); }
-        inputs => { Nav.go(PageId.inputs, Control.input-index); }
+        inputs => { Nav.go(PageId.inputs, max(0, Control.input-index)); }
     }
 }

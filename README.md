@@ -20,19 +20,20 @@
 <p align="center">
   <img alt="A film library: a wall of posters, with what the highlighted film is about" src="docs/images/silo/movies.png" width="23%">
   <img alt="Now playing: the poster, the time left and the controls" src="docs/images/silo/now-playing.png" width="23%">
+  <img alt="The library while something plays: what it is stands at the foot, with a pause button" src="docs/images/silo/while-playing.png" width="23%">
   <img alt="A season: each episode with its picture" src="docs/images/silo/episodes.png" width="23%">
-  <img alt="Signing in: a code to approve in Silo" src="docs/images/silo/sign-in.png" width="23%">
 </p>
 
 This is a modified version of [r3cui](https://github.com/jackhric/r3cui) by Jack Hric, changed from December 2026 on:
-Silo takes the place of Kodi, and Denon receivers, Eversolo streamers, the Nvidia Shield and infrared were added. On the
-remote it still calls itself r3cui.
+Silo takes the place of Kodi, and the activities of the original UI, Denon receivers, Eversolo streamers, the Nvidia Shield and
+infrared were added. On the remote it still calls itself r3cui.
 
 ## Features
 
 - Browse your Silo library on the remote: Continue Watching, your libraries, seasons and episodes
-- Press OK on a title and it plays on your TV
-- Now playing with posters and covers: time left, pause, skip, audio tracks and subtitles
+- Tap a title, or press OK on it, and it plays on your TV, even with Silo still closed there
+- Now playing with posters and covers: time left, pause, skip, audio tracks and subtitles. It stays in view while you browse
+- Runs the activities you made for the original UI, with their buttons, and shows how far each one is
 - Learns the keys of any infrared remote, and learns them again when one does not take
 - Hold a key to open an app, switch an output or send a command
 - Easy input switching for receivers and TVs: hold Home and pick one
@@ -45,6 +46,7 @@ remote it still calls itself r3cui.
 | | On the remote | You need |
 |---|---|---|
 | [**Silo**](#silo) | The library, starting titles on the TV, now playing | A Silo Server, and Silo's app on the TV |
+| [**Activities**](#activities) | The ones from the original UI: starting them, turning them off, their buttons | Activities in the remote's web configurator |
 | [**Denon AVR**](#denon-avr) (and Marantz) | Volume, inputs, power, its menus, what its network player plays | The receiver on your network |
 | [**Eversolo**](#eversolo) | Volume, inputs, outputs, power, now playing with its cover | The streamer on your network |
 | [**Nvidia Shield**](#nvidia-shield), Android TV | The keys, power, apps, now playing | Pairing once with a code |
@@ -90,6 +92,10 @@ Silo's app on your TV (Apple TV, Android TV or Roku), signed in to the same acco
    keys browse the library on the remote, or your TV box to have them move around on the TV; the library is then used by
    touch.
 
+<p align="center">
+  <img alt="Signing in: a code to approve in Silo" src="docs/images/silo/sign-in.png" width="23%">
+</p>
+
 Three settings can stay as they are:
 
 | Setting | Left empty |
@@ -110,17 +116,56 @@ With the keys on Silo:
 | Previous | | From the start |
 | Next | | Skips the intro or the credits when the TV offers it, or goes to the next episode |
 
-By touch: tap a title to highlight it and again to open it, drag to scroll, tap the heading to go back, and tap the
-poster on Now Playing to open the library.
+By touch:
+
+- **Tap** a film or an episode to play it, or a series or a library to open it. While something else plays, it takes a second
+  tap, so that a stray finger does not end your film.
+- **Hold** a title to only read about it, and **drag** to scroll.
+- Tap the heading to go back, and the poster on Now Playing to open the library.
+- What plays stands at the foot of the library: tap it to go back to it, or pause it there.
 
 Good to know:
 
-- **Silo has to be open on the TV** for a title to start there. The remote says so when it is not.
+- **Silo can be closed on the TV** if the remote also has its box, an Nvidia Shield, another Android TV or an Apple TV, among its
+  integrations. The remote then wakes the box and has it open Silo on your title. With more than one box it takes the one that
+  is the input's **Remote**, or that the input is named after. When Silo on the TV asks who is watching, choose there.
+- Without such a box, open Silo on the TV first. The remote says so when it is not.
 - **On the same network as the TV**, the remote talks to Silo's app directly, as Silo's own phone apps do: audio and subtitles
   switch while the title plays on, and Next skips an intro. Where it cannot, on a guest network or with a Roku that only
   takes paired phones, it goes through the server; another track then restarts the title at the same spot.
-- What your server does not offer, the remote leaves out. One without Redis has a library, but cannot control TVs.
+- What your server does not offer, the remote leaves out. One without Redis has a library, and your box can still be told to
+  play a title, but the remote does not see or control what plays.
 - In Silo's lists of devices and sessions the remote is called "r3ME remote". It cannot play anything itself.
+
+## Activities
+
+The activities you made for the original UI are still on the remote, and r3ME can run them: nothing has to be set up again.
+
+<p align="center">
+  <img alt="Holding Home: the activities to pick from" src="docs/images/devices/activities.png" width="23%">
+  <img alt="An activity starting: which step it is at, and for which device" src="docs/images/devices/activity-starting.png" width="23%">
+  <img alt="An activity that stopped: at which step, and which device did not answer" src="docs/images/devices/activity-failed.png" width="23%">
+</p>
+
+1. Add **Activities**. There is nothing to enter.
+2. Under **Global control**, pick it for **Inputs**. **Power** goes along unless you pick something else there.
+
+Then:
+
+- **Hold Home and pick one** to start it. The screen shows each step; any key puts that away, and the activity goes on. If a
+  device does not answer, the screen says which one. Pick the activity again to try once more.
+- **Hold Power** to turn off everything that is on. Held again, it starts the activity you used last.
+- **The buttons** do what they do in the activity. Under **Integrations**, **Inputs** you can send them elsewhere, and give the
+  activity a **Screen**: Silo, for example, for the library and what plays.
+- **Volume** can stay with your receiver, which also shows how loud it is. Pick Activities for it to use the activity's own
+  volume buttons.
+- **Held keys** can start or stop an activity too.
+
+Good to know:
+
+- Activities still run through the integrations you set up in the original UI, so leave those as they are.
+- You make and change activities in the remote's web configurator, as before. r3ME notices by itself.
+- A long press set up in an activity, and its own pages with buttons, are not shown in r3ME.
 
 ## Denon AVR
 
@@ -180,7 +225,7 @@ You can add inputs such as "HDMI 1", which become the input list, and keys of yo
 
 This is beta software. Things may break, and things are 100% bound to change.
 
-Silo, Denon AVR, Eversolo, infrared and the Shield's extras were built from the makers' and the community's documentation and
+Silo, activities, Denon AVR, Eversolo, infrared and the Shield's extras were built from the makers' and the community's documentation and
 source code, and tested against stand-ins on a computer. They have not yet run against the real devices. If something does
 not work with yours, please open an [issue](https://github.com/LukeSkywalker68/r3ME/issues).
 

@@ -23,8 +23,12 @@ pub struct FakeState {
     pub update_requests: u32,
     pub voice_cfg: Value,
     pub voice_assistants: Vec<Value>,
+    /// The entities set up, whole, as `get_entity` gives them.
+    pub entities: Vec<Value>,
     /// Each `execute_entity_command` received, in order.
     pub entity_commands: Vec<EntityCommand>,
+    /// Every `execute_entity_command` is refused, with this code and message.
+    pub commands_refused: Option<(i64, &'static str)>,
     /// Each `system_cmd`'s command, in order.
     pub system_commands: Vec<String>,
     /// The saved Wi-Fi networks, as (id, ssid).
@@ -73,7 +77,9 @@ impl FakeState {
             update_requests: 0,
             voice_cfg: json!({"microphone": true, "voice_assistant": {"active": voice_assistant(), "profile_id": "p1", "speech_response": false}}),
             voice_assistants: vec![voice_assistant()],
+            entities: Vec::new(),
             entity_commands: Vec::new(),
+            commands_refused: None,
             system_commands: Vec::new(),
             wifi_saved: Vec::new(),
             wifi_status: json!({"wpa_state": "DISCONNECTED"}),
@@ -110,6 +116,20 @@ impl FakeState {
             _ => return (200, status(self)),
         }
         (200, json!({}))
+    }
+
+    /// One page of the entities of the types asked for, without their features and options, as the core lists them.
+    fn page_of_entities(&self, asked: &Value) -> Value {
+        let types = asked["filter"]["entity_types"].as_array().cloned();
+        let (page, limit) = (asked["paging"]["page"].as_u64().unwrap_or(1) as usize, asked["paging"]["limit"].as_u64().unwrap_or(10) as usize);
+        let found: Vec<&Value> = self.entities.iter().filter(|e| types.as_ref().is_none_or(|t| t.contains(&e["entity_type"]))).collect();
+        let brief = |e: &Value| {
+            let mut e = e.clone();
+            e.as_object_mut().unwrap().retain(|key, _| key != "options" && key != "features");
+            e
+        };
+        let entities: Vec<Value> = found.iter().skip((page - 1) * limit).take(limit).map(|e| brief(e)).collect();
+        json!({"paging": {"page": page, "limit": entities.len(), "count": found.len()}, "entities": entities})
     }
 
     fn update_info(&self) -> Value {
@@ -160,8 +180,12 @@ impl Peer<Value> for FakeCore {
         Reply::say(json!({"kind": "event", "msg": messages::AUTH_REQUIRED}).to_string())
     }
 
-    /// A test's `FakeServer::broadcast(msg_data)` reaches the client as an `assistant_event`.
+    /// A test's `FakeServer::broadcast` of a `msg` with its `msg_data` reaches the client as that event, and anything
+    /// else as the data of an `assistant_event`.
     fn broadcast(&mut self, data: &Value) -> Reply {
+        if let (Some(msg), Some(data)) = (data.get("msg"), data.get("msg_data")) {
+            return Reply::say(json!({"kind": "event", "msg": msg, "cat": "ENTITY", "msg_data": data}).to_string());
+        }
         Reply::say(json!({"kind": "event", "msg": messages::ASSISTANT_EVENT, "cat": "ENTITY", "msg_data": data}).to_string())
     }
 
@@ -228,13 +252,21 @@ impl Peer<Value> for FakeCore {
                 Reply::say(answer(200, state.voice_cfg.clone()))
             }
             Some(messages::GET_VOICE_ASSISTANTS) => Reply::say(answer(200, json!({"entities": state.voice_assistants}))),
+            Some(messages::GET_ENTITIES) => Reply::say(answer(200, state.page_of_entities(data))),
+            Some(messages::GET_ENTITY) => match state.entities.iter().find(|e| e["entity_id"] == data["entity_id"]) {
+                Some(entity) => Reply::say(answer(200, entity.clone())),
+                None => Reply::say(answer(404, json!({"code": "NOT_FOUND", "message": "entity not found"}))),
+            },
             Some(messages::EXECUTE_ENTITY_COMMAND) => {
                 state.entity_commands.push(EntityCommand {
                     entity_id: data["entity_id"].as_str().unwrap_or_default().to_string(),
                     cmd_id: data["cmd_id"].as_str().unwrap_or_default().to_string(),
                     params: data.get("params").cloned(),
                 });
-                Reply::say(answer(200, json!({})))
+                match state.commands_refused {
+                    Some((code, why)) => Reply::say(answer(code, json!({"code": "ERROR", "message": why}))),
+                    None => Reply::say(answer(200, json!({}))),
+                }
             }
             Some(messages::GET_ALL_WIFI_NETWORKS) => {
                 let wifi_state = if state.wifi_disabled { "DISABLED" } else { "OUT_OF_RANGE" };

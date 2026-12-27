@@ -647,6 +647,10 @@ msgstr "Indstillinger"
 msgid "Band"
 msgstr "Bånd"
 
+#: ui/stage/library.slint
+msgid "Now playing"
+msgstr "Afspilles nu"
+
 #: ui/stage/playing-screen.slint
 msgid "{}  ·  paused"
 msgstr "{}  ·  sat på pause"
@@ -738,6 +742,10 @@ msgstr ""
 #: marks/src/lib.rs
 msgid "Media"
 msgstr ""
+
+#: src/app/demo/activities.rs src/remote/activities.rs
+msgid "{} does not answer"
+msgstr "{} svarer ikke"
 
 #: src/app/integrations.rs
 msgid "Pairing code"
@@ -940,8 +948,8 @@ msgid "Add Home Assistant first"
 msgstr "Tilføj først Home Assistant"
 
 #: src/app/integrations.rs
-msgid "Home Assistant, a receiver, a player or infrared"
-msgstr "Home Assistant, en receiver, en afspiller eller infrarød"
+msgid "Home Assistant, a receiver, a player, infrared or your activities"
+msgstr "Home Assistant, en receiver, en afspiller, infrarød eller dine aktiviteter"
 
 #: src/app/integrations.rs
 msgid "Add a device for it first"
@@ -1002,6 +1010,10 @@ msgstr "Parre"
 #: src/app/integrations.rs
 msgid "Learned from another remote"
 msgstr "Lært af en anden fjernbetjening"
+
+#: src/app/integrations.rs
+msgid "Pick it there for the inputs and power"
+msgstr "Vælg den dér til indgange og strøm"
 
 #: src/app/integrations.rs
 msgid "Remove {}"
@@ -1094,6 +1106,10 @@ msgstr "Giv den først et navn"
 #: src/app/integrations.rs
 msgid "Delete {}?"
 msgstr "Slet {}?"
+
+#: src/app/integrations.rs
+msgid "Its own buttons"
+msgstr "Dens egne knapper"
 
 #: src/app/integrations.rs
 msgid "Holding {} keeps changing channel. An action takes that hold; a tap still does what it always did."
@@ -1415,6 +1431,30 @@ msgstr "Afbrudt, prøver igen…"
 msgid "Could not erase everything: {}"
 msgstr "Kunne ikke slette alt: {}"
 
+#: src/remote/activities.rs
+msgid "It is no longer there"
+msgstr "Den er der ikke længere"
+
+#: src/remote/activities.rs src/remote/infrared.rs
+msgid "The remote refused it: {}"
+msgstr "Fjernbetjeningen afviste det: {}"
+
+#: src/remote/activities.rs src/remote/infrared.rs
+msgid "The remote did not answer"
+msgstr "Fjernbetjeningen svarede ikke"
+
+#: src/remote/activities.rs
+msgid "It took too long"
+msgstr "Det tog for lang tid"
+
+#: src/remote/activities.rs
+msgid "{} is no longer there"
+msgstr "{} er der ikke længere"
+
+#: src/remote/activities.rs
+msgid "One of its steps failed"
+msgstr "Et af trinnene mislykkedes"
+
 #: src/remote/health.rs
 msgid "Wi-Fi disconnected"
 msgstr "Wi-Fi afbrudt"
@@ -1434,14 +1474,6 @@ msgstr "Docken svarer ikke"
 #: src/remote/infrared.rs
 msgid "The dock is no longer there"
 msgstr "Docken er der ikke længere"
-
-#: src/remote/infrared.rs
-msgid "The remote refused it: {}"
-msgstr "Fjernbetjeningen afviste det: {}"
-
-#: src/remote/infrared.rs
-msgid "The remote did not answer"
-msgstr "Fjernbetjeningen svarede ikke"
 
 #: src/remote/infrared.rs
 msgid "Infrared needs firmware 2.10.2 or newer; this remote has {}"
@@ -1534,6 +1566,34 @@ msgstr "DNS-server"
 #: src/remote/wifi.rs
 msgid "MAC address"
 msgstr "MAC-adresse"
+
+#: src/view/activity.rs
+msgid "Stopped at step {} of {}"
+msgstr "Stoppede ved trin {} af {}"
+
+#: src/view/activity.rs
+msgid "Did not start"
+msgstr "Startede ikke"
+
+#: src/view/activity.rs
+msgid "Did not turn off"
+msgstr "Slukkede ikke"
+
+#: src/view/activity.rs
+msgid "Starting, step {} of {}"
+msgstr "Starter, trin {} af {}"
+
+#: src/view/activity.rs
+msgid "Turning off, step {} of {}"
+msgstr "Slukker, trin {} af {}"
+
+#: src/view/activity.rs
+msgid "Starting"
+msgstr "Starter"
+
+#: src/view/activity.rs
+msgid "Turning off"
+msgstr "Slukker"
 
 #: src/view/clock.rs
 msgid "Set by hand"

@@ -31,8 +31,12 @@ pub(crate) struct Model {
     pub holds: Vec<KeyHold>,
     /// The voice session on screen.
     pub voice: Option<r3cui_sdk::api::Voice>,
+    /// An activity started or turned off from here, until it is done or put away.
+    pub progress: Option<r3cui_sdk::api::Progress>,
     /// The input on now has something in its UI slot: the home page is its stage.
     pub staged: bool,
+    /// That stage is a library, whatever plays under it.
+    pub library: bool,
     /// The input was just picked here and the source has not confirmed it yet.
     pub switching: bool,
     pub title: String,

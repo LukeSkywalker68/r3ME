@@ -4,7 +4,7 @@
 
 use crate::app::global::own_mark;
 use crate::app::swatch::{self, SWATCHES};
-use crate::app::integrations::{add_one, addable, global_driver, name_of, providers, role_kind, set_field, short, slot_drivers, spec_of, GLOBAL_ROLES};
+use crate::app::integrations::{add_one, addable, global_driver, name_of, providers, role_kind, set_field, short, slot_choices, slot_drivers, spec_of, GLOBAL_ROLES};
 use host::config::{Binding, Modules, Role, Slot};
 use host::known::KnownTargets;
 use host::Host;
@@ -186,6 +186,8 @@ struct InputView {
     custom: bool,
     remote: Option<String>,
     ui: Option<String>,
+    /// What has its buttons when nothing is picked, by name; `null` for nothing.
+    own_keys: Option<String>,
     /// The ids of the mark and colour it was given; `null` for the ones it has by itself.
     icon: Option<String>,
     colour: Option<String>,
@@ -360,7 +362,10 @@ pub(crate) fn config(host: &Host, known: &KnownTargets, version: &str) -> Config
     let inputs = host
         .inputs()
         .into_iter()
-        .map(|i| InputView { own_mark: own_mark(host, &i), id: i.id, name: i.name, hidden: i.hidden, custom: i.custom, remote: i.remote, ui: i.ui, icon: i.icon, colour: i.colour, remote_choices: choices(slot_drivers(host, Slot::Remote)), ui_choices: choices(slot_drivers(host, Slot::Ui)) })
+        .map(|i| {
+            let (own, remotes) = slot_choices(host, Some(&i), Slot::Remote);
+            InputView { own_mark: own_mark(host, &i), own_keys: own.as_ref().map(|d| name_of(host, d)), remote: i.remote.filter(|r| own.as_ref() != Some(r)), id: i.id, name: i.name, hidden: i.hidden, custom: i.custom, ui: i.ui, icon: i.icon, colour: i.colour, remote_choices: choices(remotes), ui_choices: choices(slot_drivers(host, Slot::Ui)) }
+        })
         .collect();
     Config {
         remote: Remote { model: crate::remote::model::get().name(), version: version.to_string() },
@@ -550,11 +555,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_input_that_brings_its_own_buttons_says_whose_they_are() {
+        use host::testing::FAKE_OWN_KEYS;
+        let (mut host, fakes) = host();
+        host.apply(add(&host, FAKE_OWN_KEYS.id).unwrap());
+        host.apply(bind(&host, RoleName::Source, Some(FAKE_OWN_KEYS.id.into()), String::new()).unwrap());
+        fakes.get(FAKE_OWN_KEYS.id).set_sources(r3cui_sdk::api::Sources { current: "Film".into(), list: vec!["Film".into()] });
+        let film = |host: &Host| json_of(host)["inputs"].as_array().unwrap().iter().find(|i| i["id"] == "Film").unwrap().clone();
+        assert_eq!((&film(&host)["remote"], &film(&host)["own_keys"]), (&Value::Null, &json!("Own keys")));
+        let others: Vec<String> = film(&host)["remote_choices"].as_array().unwrap().iter().map(|c| c["driver"].as_str().unwrap().into()).collect();
+        assert!(!others.is_empty() && !others.contains(&FAKE_OWN_KEYS.id.to_string()), "{others:?}");
+        host.apply(input(&host, "Film", &InputPatch { remote: Some(Some(others[0].clone())), ..Default::default() }).unwrap());
+        assert_eq!(film(&host)["remote"], json!(others[0]));
+    }
+
+    #[tokio::test]
     async fn adding_and_removing_an_integration() {
         let (mut host, _fakes) = host();
         host.apply(add(&host, "fake-player").unwrap());
         assert!(add(&host, "fake-player").is_err(), "one of each");
-        assert_eq!(json_of(&host)["addable"].as_array().unwrap().iter().map(|k| &k["kind"]).collect::<Vec<_>>(), [&json!("fake-device")], "but there can be several of this one");
+        assert_eq!(json_of(&host)["addable"].as_array().unwrap().iter().map(|k| &k["kind"]).collect::<Vec<_>>(), [&json!("fake-device"), &json!("fake-own-keys")], "but there can be several of a fake-device");
         host.apply(remove(&host, "fake-player").unwrap());
         assert!(!host.modules().drivers.contains_key("fake-player"));
         for id in ["fake-device", "fake-device-2"] {

@@ -5,6 +5,7 @@ use host::Registry;
 use r3cui_sdk::Integration;
 
 const CARRIED: &[Integration] = &[
+    activities::driver::INTEGRATION,
     homeassistant::driver::INTEGRATION,
     silo::driver::INTEGRATION,
     androidtv::driver::SHIELD_INTEGRATION,

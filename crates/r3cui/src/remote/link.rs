@@ -40,6 +40,17 @@ impl Link {
         }
     }
 
+    /// The activities of the remote's original screen, and where the core's news of them goes; the demo makes some up,
+    /// and needs no news.
+    pub(crate) fn activities(&self) -> (std::sync::Arc<dyn r3cui_sdk::activities::Activities>, UnboundedSender<coreapi::EntityChange>) {
+        let (news, changes) = tokio::sync::mpsc::unbounded_channel();
+        match self {
+            Self::Core(core) => (std::sync::Arc::new(crate::remote::activities::CoreActivities::follow(core.clone(), changes)), news),
+            #[cfg(feature = "demo")]
+            Self::Demo(_) => (std::sync::Arc::new(crate::app::demo::activities::Room::default()), news),
+        }
+    }
+
     /// How long to wait before looking again at the Wi-Fi: the core's `wait`, or less in the demo.
     pub(crate) fn settle(&self, wait: Duration) -> Duration {
         match self {

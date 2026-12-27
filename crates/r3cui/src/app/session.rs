@@ -62,6 +62,9 @@ pub(crate) struct Frontend {
     waiting: Option<tokio::task::AbortHandle>,
     /// The artwork on show, so it is fetched once per item.
     poster_url: String,
+    /// The activity last put away while it was under way, and whether it had failed by then: it is not shown again, but
+    /// that it failed since is.
+    put_away: Option<(u32, bool)>,
     /// r3cui's and the firmware's updates, and the web configurator.
     software: Software,
 }
@@ -73,7 +76,7 @@ impl Frontend {
         let modules = first_modules(&store);
         tracing::info!(drivers = ?modules.drivers.keys().collect::<Vec<_>>(), "modules from {}", store.path.display());
         let known = KnownTargets::load(&store.known_path());
-        Self { host: Host::new(crate::app::registry::registry(), modules), store: Some(store), global: Global::default(), wall: Wall::new(weak), settings: Integrations::with_known(known), pairer: None, waiting: None, poster_url: String::new(), software: Software::new(crate::remote::selfupdate::current_version(), move || software::kept_pin(&data_dir())) }
+        Self { host: Host::new(crate::app::registry::registry(), modules), store: Some(store), global: Global::default(), wall: Wall::new(weak), settings: Integrations::with_known(known), pairer: None, waiting: None, poster_url: String::new(), put_away: None, software: Software::new(crate::remote::selfupdate::current_version(), move || software::kept_pin(&data_dir())) }
     }
 
     /// Back to a first run after the data folder was wiped: the drivers are stopped and set up again as a first launch
@@ -95,7 +98,7 @@ impl Frontend {
             text.and_then(|t| Modules::parse(&t)).unwrap_or_else(|e| panic!("{}: {e}", path.to_string_lossy()))
         });
         let modules = own.unwrap_or_else(crate::app::demo::integration::modules);
-        Self { host: Host::new(crate::app::registry::registry(), modules), store: None, global: Global::default(), wall: Wall::new(weak), settings: Integrations::default(), pairer: None, waiting: None, poster_url: String::new(), software: Software::new(crate::remote::selfupdate::current_version(), demo_pins()) }
+        Self { host: Host::new(crate::app::registry::registry(), modules), store: None, global: Global::default(), wall: Wall::new(weak), settings: Integrations::default(), pairer: None, waiting: None, poster_url: String::new(), put_away: None, software: Software::new(crate::remote::selfupdate::current_version(), demo_pins()) }
     }
 
     /// A browser's request to the web configurator.
@@ -286,7 +289,6 @@ impl Session<'_> {
         }
         let m = self.model(current.as_ref(), &stage);
         self.front.host.show(current.as_ref(), m.awake && m.power_on);
-        self.front.wall.show(stage.library.as_ref());
         self.sync_poster(weak, stage.media.as_ref());
         show_settings(weak, self.front.settings.page(&self.front.host));
         show_software(weak, self.front.software.view(Instant::now(), self.system.battery));
@@ -294,6 +296,8 @@ impl Session<'_> {
         crate::view::clock::show(weak);
         crate::remote::power_saving::show(weak, self.system.power_saving);
         render(weak, &m);
+        // After the rest, so that what plays is there as the wall goes, and one gives way to the other.
+        self.front.wall.show(stage.library.as_ref());
     }
 
     fn voice_do(&mut self, link: &Link, later: &mpsc::UnboundedSender<Later>, todo: Vec<voice_key::Do>) {
@@ -519,9 +523,11 @@ impl Session<'_> {
             has_voice: host.has_voice(),
             holds: host.holds(),
             voice: self.voice.shown(host.voice().as_ref()).cloned(),
+            progress: host.progress().filter(|p| self.front.put_away != Some((p.run, p.failed.is_some()))),
             input: current.map_or(g.input, |i| i.id.clone()),
             switching: g.switching,
             staged: current.is_some_and(|i| i.ui.is_some()),
+            library: stage.library.is_some(),
             title: media.map(|m| m.title.clone()).unwrap_or_default(),
             paused: media.is_none_or(|m| m.paused),
             duration,
@@ -604,6 +610,8 @@ pub(crate) async fn serve(
     let mut bridge = link.bridge();
     let mut session = Session { front, system, wifi, voice: VoiceKey::default(), bridge: bridge.as_ref().map(|r| r.handle.clone()), links_down: false };
     session.front.host.set_infrared(Some(link.infrared()));
+    let (activities, activity_news) = link.activities();
+    session.front.host.set_activities(Some(activities));
     session.show(weak);
     set_status(weak, true, String::new());
 
@@ -673,6 +681,7 @@ pub(crate) async fn serve(
             }
             Ok(()) = changes.changed() => {
                 session.front.keep_renewed();
+                session.front.global.heard(&session.front.host);
                 session.front.follow_device();
                 let level = session.front.host.volume().map(|v| v.level);
                 if level != reported_volume {
@@ -804,6 +813,7 @@ pub(crate) async fn serve(
                         software::run(commands, &link, &later_tx, weak);
                         session.show(weak);
                     }
+                    CoreEvent::ActivityChange(change) => drop(activity_news.send(change)),
                     CoreEvent::Assistant(_) | CoreEvent::Other => {}
                 }
             }
@@ -876,6 +886,7 @@ pub(crate) async fn serve(
                     }
                     UiAction::Wake => link.wake(),
                     UiAction::VoiceDismiss => session.voice.dismiss(session.front.host.voice().as_ref()),
+                    UiAction::ActivityDismiss => front.put_away = front.host.progress().map(|p| (p.run, p.failed.is_some())),
                     UiAction::Slider(gesture) if crate::app::onboarding::strip_goes(crate::app::onboarding::on_screen(), &gesture) == crate::app::onboarding::Strip::Tour => {
                         let weak = weak.clone();
                         let _ = slint::invoke_from_event_loop(move || {
@@ -1000,6 +1011,7 @@ pub(crate) async fn serve(
         }
     }
     session.front.host.set_infrared(None);
+    session.front.host.set_activities(None);
     Ok(())
 }
 

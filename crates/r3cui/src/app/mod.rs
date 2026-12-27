@@ -72,6 +72,8 @@ pub(crate) enum UiAction {
     /// The voice key, down or up, while something takes voice.
     VoiceKey { down: bool },
     VoiceDismiss,
+    /// How far an activity is was put away.
+    ActivityDismiss,
     Software(software::Action),
     /// A row of the Language page: the language to speak, by its place in `i18n::LANGUAGES`.
     Language(usize),

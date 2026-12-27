@@ -36,7 +36,7 @@ impl std::fmt::Display for EntityId {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ExecuteEntityCommand {
     pub entity_id: EntityId,
-    pub cmd_id: &'static str,
+    pub cmd_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub params: Option<Value>,
 }
@@ -189,14 +189,14 @@ impl Core {
 
     pub async fn voice_start(&self, entity_id: &EntityId, start: &VoiceStart) -> Result<(), CallError> {
         let params = serde_json::to_value(start).map_err(|e| CallError::Lost(e.to_string()))?;
-        let command = ExecuteEntityCommand { entity_id: entity_id.clone(), cmd_id: messages::VOICE_START, params: Some(params) };
+        let command = ExecuteEntityCommand { entity_id: entity_id.clone(), cmd_id: messages::VOICE_START.into(), params: Some(params) };
         self.call(&command).await.map(drop)
     }
 
     /// The stock UI sends `voice_end` with no parameters, so `session_id` is only sent when given.
     pub async fn voice_end(&self, entity_id: &EntityId, session_id: Option<u32>) -> Result<(), CallError> {
         let params = session_id.map(|id| json!({"session_id": id}));
-        let command = ExecuteEntityCommand { entity_id: entity_id.clone(), cmd_id: messages::VOICE_END, params };
+        let command = ExecuteEntityCommand { entity_id: entity_id.clone(), cmd_id: messages::VOICE_END.into(), params };
         self.call(&command).await.map(drop)
     }
 }
@@ -225,12 +225,12 @@ mod tests {
     fn voice_commands_serialize_as_execute_entity_command() {
         let id = EntityId::new("r3cui.voice");
         let start = VoiceStart { profile_id: Some("p1".into()), speech_response: true, ..VoiceStart::new(7) };
-        let command = ExecuteEntityCommand { entity_id: id.clone(), cmd_id: messages::VOICE_START, params: Some(serde_json::to_value(&start).unwrap()) };
+        let command = ExecuteEntityCommand { entity_id: id.clone(), cmd_id: messages::VOICE_START.into(), params: Some(serde_json::to_value(&start).unwrap()) };
         assert_eq!(
             serde_json::to_value(command).unwrap(),
             json!({"entity_id": "r3cui.voice", "cmd_id": "voice_start", "params": {"session_id": 7, "timeout": 15, "speech_response": true, "profile_id": "p1"}})
         );
-        let end = ExecuteEntityCommand { entity_id: id, cmd_id: messages::VOICE_END, params: None };
+        let end = ExecuteEntityCommand { entity_id: id, cmd_id: messages::VOICE_END.into(), params: None };
         assert_eq!(serde_json::to_value(end).unwrap(), json!({"entity_id": "r3cui.voice", "cmd_id": "voice_end"}));
     }
 

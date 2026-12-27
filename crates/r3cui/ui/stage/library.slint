@@ -1,7 +1,8 @@
-import { Theme, Layout, Type } from "../theme.slint";
-import { Glyph, Icons } from "../marks/icons.slint";
+import { Fx } from "../globals/fx.slint";
+import { Theme, Layout, Motion, Type } from "../theme.slint";
+import { Glyph, Icons, Marks } from "../marks/icons.slint";
 
-import { LibItem, LibMode, WallStyle } from "../types.slint";
+import { Haptic, LibItem, LibMode, WallStyle } from "../types.slint";
 
 // Prototype library views for the Movies and TV menus, fed by a driver's library. Exploration only:
 // `mode` picks the variation.
@@ -271,6 +272,62 @@ component Details inherits Rectangle {
     }
 }
 
+// What plays while the library is looked at: a touch leads to it, and its button pauses it.
+component PlayingBar inherits Rectangle {
+    in property <string> title;
+    in property <string> sub;
+    in property <image> poster;
+    in property <float> progress;
+    in property <bool> paused;
+    in property <color> accent;
+    callback tapped();
+    callback play-pause();
+    height: Layout.playing-bar;
+    border-radius: Layout.card-radius;
+    background: Theme.raised-hi;
+    clip: true;
+    TouchArea { mouse-cursor: Theme.cursor; clicked => { root.tapped(); } }
+    Rectangle {
+        x: 10px;
+        y: 8px;
+        width: 40px;
+        height: 60px;
+        clip: true;
+        background: Theme.raised-on;
+        Image { width: 100%; height: 100%; image-fit: cover; source: root.poster; }
+    }
+    VerticalLayout {
+        x: 64px;
+        width: root.width - self.x - toggle.width;
+        height: 100%;
+        alignment: center;
+        spacing: 2px;
+        Text { text: @tr("Now playing"); font-size: 13px; color: root.accent; }
+        Text { text: root.title; font-size: 19px; font-weight: 500; color: Theme.text; overflow: elide; }
+        Text { text: root.sub; font-size: 14px; color: Theme.t2; overflow: elide; }
+    }
+    toggle := Rectangle {
+        x: root.width - self.width;
+        width: 72px;
+        height: 100%;
+        Path {
+            width: 26px;
+            height: 26px;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: root.paused ? Marks.play : Marks.pause;
+            fill: Theme.text;
+        }
+        TouchArea { mouse-cursor: Theme.cursor; clicked => { root.play-pause(); } }
+    }
+    Rectangle {
+        y: parent.height - self.height;
+        height: 3px;
+        background: Theme.track;
+        Rectangle { x: 0; width: parent.width * clamp(root.progress, 0, 1); background: root.accent; }
+    }
+}
+
 export component Library inherits Rectangle {
     in property <LibMode> mode;
     in property <string> heading;
@@ -286,6 +343,17 @@ export component Library inherits Rectangle {
     callback touch-title(int);
     callback touch-open();
     callback touch-back();
+    // What plays meanwhile: a line at the foot of the wall.
+    in property <bool> playing;
+    in property <string> playing-title;
+    in property <string> playing-sub;
+    in property <image> playing-poster;
+    in property <float> playing-progress;
+    in property <bool> playing-paused;
+    callback touch-playing();
+    callback play-pause();
+    // How much of the foot that takes.
+    property <length> foot: root.playing ? Layout.playing-bar + 12px : 0px;
     in property <WallStyle> wall-style: WallStyle.fade;
     in property <color> accent: Theme.accent;
     property <float> pos: root.at;
@@ -439,12 +507,19 @@ export component Library inherits Rectangle {
                 border-color: root.accent;
             }
         }
-        // A finger on the grid: a drag moves the highlight by rows, a tap on a title highlights it, and a tap on the
-        // highlighted one opens it.
+        // A finger on the grid: a tap on a title opens or plays it, a longer touch only highlights it, to be read about,
+        // and a drag moves the highlight by rows.
         grid-touch := TouchArea {
             property <int> from;
             property <bool> dragged;
+            property <bool> held;
             pure function title-at(x: length, y: length) -> int {
+                // Behind the heading there may be a title, but none to see.
+                if (y < 104px) { return -1; }
+                // The words about the highlighted title stand for it, not for the faded posters under them.
+                let words = root.wall-style == WallStyle.inline ? y >= (grid.first + 222) * 1px && y < (grid.first + 522) * 1px
+                    : y >= root.height - (root.wall-style == WallStyle.sheet ? 434px : 236px + root.foot);
+                if (words) { return root.at; }
                 let row = floor((y / 1px - grid.first) / 222);
                 let under = root.wall-style == WallStyle.inline && row > 0 ? floor((y / 1px - grid.first - 300) / 222) : row;
                 let column = clamp(floor((x / 1px - 24) / 148), 0, 2);
@@ -456,6 +531,7 @@ export component Library inherits Rectangle {
                 if (e.kind == PointerEventKind.down) {
                     self.from = root.at;
                     self.dragged = false;
+                    self.held = false;
                 }
             }
             moved => {
@@ -468,8 +544,21 @@ export component Library inherits Rectangle {
             }
             clicked => {
                 let to = self.title-at(self.mouse-x, self.mouse-y);
-                if (!self.dragged && to >= 0 && to < root.total) {
-                    if (to == root.at) { root.touch-open(); } else { root.touch-title(to); }
+                if (!self.dragged && !self.held && to >= 0 && to < root.total) {
+                    if (to != root.at) { root.touch-title(to); }
+                    root.touch-open();
+                }
+            }
+        }
+        Timer {
+            interval: Motion.touch-hold;
+            running: grid-touch.pressed && !grid-touch.dragged && !grid-touch.held;
+            triggered => {
+                let to = grid-touch.title-at(grid-touch.pressed-x, grid-touch.pressed-y);
+                if (to >= 0 && to < root.total) {
+                    grid-touch.held = true;
+                    Fx.haptic(Haptic.select);
+                    if (to != root.at) { root.touch-title(to); }
                 }
             }
         }
@@ -502,14 +591,14 @@ export component Library inherits Rectangle {
             background: #000000;
             Rectangle { y: -36px; height: 36px; background: @linear-gradient(180deg, #00000000 0%, #000000 100%); }
             Rectangle { x: 24px; y: 0; width: parent.width - 48px; height: Layout.hairline; background: Theme.hair; }
-            Details { x: 24px; y: parent.height - 24px - self.height; width: parent.width - 48px; item: root.current; accent: root.accent; lines: 5; }
+            Details { x: 24px; y: parent.height - 24px - root.foot - self.height; width: parent.width - 48px; item: root.current; accent: root.accent; lines: 5; }
         }
         // 2: the grid carries on underneath, fading out behind the words.
         if root.wall-style == WallStyle.fade: Rectangle {
-            height: 420px;
+            height: 420px + root.foot;
             y: root.height - self.height;
             background: @linear-gradient(180deg, #00000000 0%, #000000D0 30%, #000000F5 60%, #000000 100%);
-            Details { x: 24px; y: parent.height - 24px - self.height; width: parent.width - 48px; item: root.current; accent: root.accent; lines: 4; }
+            Details { x: 24px; y: parent.height - 24px - root.foot - self.height; width: parent.width - 48px; item: root.current; accent: root.accent; lines: 4; }
         }
         // 3: the details open up right under the highlighted row.
         if root.wall-style == WallStyle.inline: Details {
@@ -521,8 +610,21 @@ export component Library inherits Rectangle {
             lines: 5;
         }
         Rectangle { y: root.height - 40px; height: 40px; background: @linear-gradient(180deg, #00000000 0%, #000000 100%); visible: root.wall-style == WallStyle.inline; }
+        if root.playing: PlayingBar {
+            x: 12px;
+            y: root.height - self.height - 12px;
+            width: root.width - 24px;
+            title: root.playing-title;
+            sub: root.playing-sub;
+            poster: root.playing-poster;
+            progress: root.playing-progress;
+            paused: root.playing-paused;
+            accent: root.accent;
+            tapped => { root.touch-playing(); }
+            play-pause => { root.play-pause(); }
+        }
         if root.notice != "": Rectangle {
-            y: root.height - (root.wall-style == WallStyle.inline ? 84px : root.wall-style == WallStyle.sheet ? 520px : 300px);
+            y: root.height - root.foot - (root.wall-style == WallStyle.inline ? 84px : root.wall-style == WallStyle.sheet ? 520px : 300px);
             width: min(root.width - 48px, notice-text.preferred-width + 40px);
             x: (root.width - self.width) / 2;
             height: 48px;

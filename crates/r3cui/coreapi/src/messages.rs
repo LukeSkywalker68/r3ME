@@ -9,6 +9,8 @@ pub const VERSION: &str = "version";
 pub const SET_UI_INFO: &str = "set_ui_info";
 pub const CHECK_SYSTEM_UPDATE: &str = "check_system_update";
 pub const UPDATE_SYSTEM: &str = "update_system";
+pub const GET_ENTITIES: &str = "get_entities";
+pub const GET_ENTITY: &str = "get_entity";
 pub const EXECUTE_ENTITY_COMMAND: &str = "execute_entity_command";
 pub const GET_VOICE_CONTROL_CFG: &str = "get_voice_control_cfg";
 pub const GET_LOCALIZATION_CFG: &str = "get_localization_cfg";
@@ -45,6 +47,7 @@ pub const BATTERY_STATUS: &str = "battery_status";
 pub const WIFI_CHANGE: &str = "wifi_change";
 pub const SOFTWARE_UPDATE: &str = "software_update";
 pub const ASSISTANT_EVENT: &str = "assistant_event";
+pub const ENTITY_CHANGE: &str = "entity_change";
 
 /// `cmd`s of `wifi_command` and `wifi_network_command`.
 pub mod wifi_cmd {
@@ -52,6 +55,12 @@ pub mod wifi_cmd {
     pub const ENABLE_ALL_NETWORKS: &str = "ENABLE_ALL_NETWORKS";
     pub const JOIN: &str = "JOIN";
 }
+
+/// `cmd_id`s of an `activity` entity.
+pub const ACTIVITY_ON: &str = "activity.on";
+pub const ACTIVITY_OFF: &str = "activity.off";
+/// Ends the steps under way.
+pub const ACTIVITY_STOP: &str = "activity.stop";
 
 /// `cmd_id`s of a `voice_assistant` entity.
 pub const VOICE_START: &str = "voice_start";

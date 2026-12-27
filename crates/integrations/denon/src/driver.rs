@@ -91,7 +91,7 @@ impl Denon {
                         UiIntent::Shown(shown) => receiver.look(shown),
                         UiIntent::PlayPause => receiver.order(Order::Key(RemoteKey::PlayPause)),
                         // The receiver tells no position, and its player has nothing to choose from or to browse here.
-                        UiIntent::Seek(_) | UiIntent::Audio(_) | UiIntent::Subtitle(_) | UiIntent::Focus(_) | UiIntent::Select | UiIntent::Back => {}
+                        UiIntent::Seek(_) | UiIntent::Audio(_) | UiIntent::Subtitle(_) | UiIntent::Focus(_) | UiIntent::Select | UiIntent::Back | UiIntent::NowPlaying => {}
                     }
                 }
             }

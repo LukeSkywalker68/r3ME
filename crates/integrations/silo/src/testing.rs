@@ -48,6 +48,8 @@ struct State {
     access: u32,
     /// Files the TV cannot play.
     unsupported: Vec<String>,
+    /// The TV is on the list, and takes no title.
+    asleep: bool,
     pin: Option<String>,
     profile: String,
     parts_fail: bool,
@@ -83,7 +85,7 @@ impl FakeSilo {
         let made_up = (0..if films.is_empty() { FILMS } else { 0 }).map(|i| Film { title: format!("{}{:03}", (b'A' + (i * 26 / FILMS) as u8) as char, i), year: 1970 + (i % 50) as i64, minutes: 90 + (i % 60) as i64, rating: 7.5, certificate: "PG-13".into(), ..Default::default() });
         let mut all: Vec<Film> = films.into_iter().chain(made_up).collect();
         all.sort_by_key(|f| f.title.to_lowercase());
-        let state = State { films: all, pictures, devices: vec![json!({ "id": "tv", "name": TV, "platform": "tvos" })], since: BTreeMap::new(), operations: vec![], commands: vec![], calls: vec![], approved: false, signed_out: false, access: 0, unsupported: vec![], pin: None, profile: String::new(), parts_fail: false, redis: true, code_sign_in: true, watchlist: 0, busy: None, proof: "proof".into(), heads: vec![] };
+        let state = State { films: all, pictures, devices: vec![json!({ "id": "tv", "name": TV, "platform": "tvos" })], since: BTreeMap::new(), operations: vec![], commands: vec![], calls: vec![], approved: false, signed_out: false, access: 0, unsupported: vec![], asleep: false, pin: None, profile: String::new(), parts_fail: false, redis: true, code_sign_in: true, watchlist: 0, busy: None, proof: "proof".into(), heads: vec![] };
         let this = Self { addr: listener.local_addr()?, state: Arc::new(Mutex::new(state)), revision: Arc::new(watch::channel(1).0) };
         tokio::spawn({
             let this = this.clone();
@@ -130,6 +132,11 @@ impl FakeSilo {
 
     pub fn acted_as(&self) -> String {
         self.state().profile.clone()
+    }
+
+    /// The TV's Silo is not in front any more, which the server does not know yet.
+    pub fn tv_asleep(&self) {
+        self.state().asleep = true;
     }
 
     pub fn cannot_play(&self, file: &str) {
@@ -403,10 +410,11 @@ impl FakeSilo {
             let body = body.clone();
             self.later(move |s| {
                 let file = body["file_id"].as_str().unwrap_or_default().to_string();
-                let failed = s.unsupported.contains(&file);
+                let why = if s.asleep { "timeout" } else { "version_unsupported" };
+                let failed = s.asleep || s.unsupported.contains(&file);
                 if let Some(op) = s.operations.iter_mut().find(|o| o["id"] == id.as_str()) {
                     op["status"] = json!(if failed { "failed" } else { "completed" });
-                    op["reason"] = json!(if failed { "version_unsupported" } else { "" });
+                    op["reason"] = json!(if failed { why } else { "" });
                 }
                 if !failed {
                     play(s, &target, body["content_id"].as_str().unwrap_or_default(), &file, body["position"].as_f64().unwrap_or(0.0), body.clone());

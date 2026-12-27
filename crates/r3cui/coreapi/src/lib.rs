@@ -1,9 +1,10 @@
 //! Client for the UCR3 `remote-core` WebSocket API, for the remote's own state: connect, authenticate with the
 //! token file, receive its events (typed in `events`) and make requests. Other programs are r3cui's drivers, not the
-//! core's integrations, so entities and their commands aren't here. See `docs/core-ws-protocol.md`.
+//! core's integrations, so of its entities only the activities are here. See `docs/core-ws-protocol.md`.
 
 #![allow(dead_code)] // the whole client surface, not only what the app calls today
 
+mod entities;
 mod events;
 mod infrared;
 pub mod messages;
@@ -12,6 +13,7 @@ mod voice;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 
+pub use entities::*;
 pub use events::*;
 pub use infrared::*;
 pub use system::*;

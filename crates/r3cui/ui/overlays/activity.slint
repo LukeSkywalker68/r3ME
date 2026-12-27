@@ -1,0 +1,80 @@
+import { Activity } from "../globals/activity.slint";
+import { Control } from "../globals/control.slint";
+import { Logo } from "../marks/icons.slint";
+import { Theme, Layout, Motion, Type } from "../theme.slint";
+import { Overlay } from "../widgets/overlay.slint";
+import { Ring } from "../widgets/ring.slint";
+
+// An activity's steps being run: a ring fills round the input's mark, which stands where the home screen has it, with
+// what each step is for underneath. It goes once they are done; one that failed stays, and says why, until a key or a
+// touch puts it away.
+export component ActivityOverlay inherits Overlay {
+    // What is done in no time needs no overlay.
+    property <bool> due;
+    property <bool> under-way: Activity.shown;
+    changed under-way => {
+        if (!root.under-way) {
+            root.due = false;
+        }
+    }
+    Timer {
+        interval: Motion.activity-lag;
+        running: root.under-way && !root.due;
+        triggered => { root.due = true; }
+    }
+    shown: Activity.shown && (root.due || Activity.failed);
+
+    property <float> filled: Activity.progress;
+    animate filled { duration: Motion.lift; easing: ease-out; }
+    Ring {
+        x: 120px;
+        y: Layout.centring + 280px;
+        width: 240px;
+        height: 240px;
+        inset: 15px;
+        progress: root.filled;
+        tint: Activity.failed ? Theme.off : Theme.accent;
+    }
+    Logo {
+        y: Layout.centring + 330px;
+        size: 140px;
+        alone: true;
+        commands: Control.input-icon;
+        tint: Theme.text;
+    }
+    VerticalLayout {
+        x: Layout.margin;
+        y: Layout.centring + 548px;
+        width: Layout.content-w;
+        alignment: start;
+        spacing: Layout.gap-s;
+        Text {
+            horizontal-alignment: center;
+            overflow: elide;
+            text: Activity.name;
+            font-size: Type.headline;
+            font-weight: 300;
+            color: Theme.text;
+        }
+        Text {
+            horizontal-alignment: center;
+            overflow: elide;
+            text: Activity.status;
+            font-size: Type.value;
+            font-weight: 300;
+            color: Activity.failed ? Theme.off : Theme.t2;
+        }
+        Text {
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            text: Activity.detail;
+            font-size: Type.value;
+            font-weight: 300;
+            color: Activity.failed ? Theme.text : Theme.t2;
+        }
+    }
+    TouchArea {
+        mouse-cursor: Theme.cursor;
+        clicked => { Activity.dismiss(); }
+    }
+}

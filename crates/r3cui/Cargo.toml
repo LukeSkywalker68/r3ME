@@ -23,6 +23,7 @@ buttons = { path = "buttons" }
 host = { path = "host" }
 statistics = { path = "statistics" }
 # The integrations this build carries: each is listed once, in src/app/registry.rs.
+activities = { path = "../integrations/activities" }
 homeassistant = { path = "../integrations/homeassistant" }
 denon = { path = "../integrations/denon" }
 eversolo = { path = "../integrations/eversolo" }

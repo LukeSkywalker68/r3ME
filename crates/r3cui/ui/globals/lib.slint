@@ -13,11 +13,14 @@ export global Lib {
     in property <int> focus;
     // A line over the wall, such as why a title did not start.
     in property <string> notice;
+    // Something plays while this is looked at, and stays under it.
+    in property <bool> playing;
     // The heading leads back.
     in property <bool> can-go-back;
     in property <WallStyle> wall-style: WallStyle.fade;
-    // Touches on the wall: a title to highlight, the highlighted one to open, and the heading.
+    // Touches on the wall: a title to highlight, the highlighted one to open, the heading, and the line of what plays.
     callback touch-title(int);
     callback touch-open();
     callback touch-back();
+    callback touch-playing();
 }

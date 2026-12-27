@@ -2,6 +2,7 @@
 //! is and what it offers, and a `Driver` that the frontend talks to through ports. It exports an `Integration`, and
 //! the app lists it once. See `docs/drivers.md`.
 
+pub mod activities;
 pub mod api;
 mod entry;
 pub mod infrared;

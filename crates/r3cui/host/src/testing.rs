@@ -17,7 +17,7 @@ pub static FAKE_PLAYER: Spec = Spec {
     trademark: Trademark::None,
     icon: "",
     fields: &[Field { key: FAKE_HOST, label: "Host", kind: FieldKind::Text, required: true, default: None }],
-    provides: Provides { remote: true, ui: true, ..Provides::NOTHING },
+    provides: Provides { remote: true, ui: true, links: true, ..Provides::NOTHING },
     address: Some(FAKE_HOST),
     pairing: None,
     many: false,
@@ -34,7 +34,7 @@ pub static FAKE_PAIRABLE: Spec = Spec {
         Field { key: FAKE_HOST, label: "Host", kind: FieldKind::Text, required: true, default: None },
         Field { key: FAKE_PAIRABLE_CREDENTIAL, label: "Credential", kind: FieldKind::Credential, required: false, default: None },
     ],
-    provides: Provides { remote: true, ui: true, power: true, ..Provides::NOTHING },
+    provides: Provides { remote: true, ui: true, power: true, links: true, ..Provides::NOTHING },
     address: None,
     pairing: Some(Pairing::Typed { code_len: 6 }),
     many: false,
@@ -55,6 +55,9 @@ pub static FAKE_DEVICE: Spec = Spec {
     taught: Some(Taught { keys: &[TaughtKey { id: "up", label: "Up", section: "Arrows" }, TaughtKey { id: "down", label: "Down", section: "" }] }),
 };
 
+/// A device whose inputs bring their own buttons, as activities do.
+pub static FAKE_OWN_KEYS: Spec = Spec { id: "fake-own-keys", name: "Own keys", trademark: Trademark::None, icon: "", fields: &[], address: None, provides: Provides { remote: true, source: true, power: true, own_keys: true, ..Provides::NOTHING }, pairing: None, many: false, taught: None };
+
 #[derive(Clone)]
 pub struct FakeDriver(Arc<Inner>);
 
@@ -73,6 +76,10 @@ struct Inner {
     lessons: Mutex<Vec<Result<String, String>>>,
     tried: Mutex<Vec<String>>,
     infrared: Mutex<Option<Arc<dyn r3cui_sdk::infrared::Infrared>>>,
+    activities: Mutex<Option<Arc<dyn r3cui_sdk::activities::Activities>>>,
+    progress: watch::Sender<Option<Progress>>,
+    links: Mutex<Option<Arc<dyn Links>>>,
+    opened: Mutex<Vec<String>>,
 }
 
 fn drain<T>(rx: &Mutex<mpsc::UnboundedReceiver<T>>) -> Vec<T> {
@@ -101,6 +108,10 @@ impl FakeDriver {
             lessons: Mutex::default(),
             tried: Mutex::default(),
             infrared: Mutex::default(),
+            activities: Mutex::default(),
+            progress: watch::channel(None).0,
+            links: Mutex::default(),
+            opened: Mutex::default(),
         }))
     }
 
@@ -141,6 +152,24 @@ impl FakeDriver {
 
     pub fn has_infrared(&self) -> bool {
         self.0.infrared.lock().unwrap().is_some()
+    }
+
+    pub fn has_activities(&self) -> bool {
+        self.0.activities.lock().unwrap().is_some()
+    }
+
+    /// What opens links on the box the user watches, as the host handed it over.
+    pub fn handed_links(&self) -> Option<Arc<dyn Links>> {
+        self.0.links.lock().unwrap().clone()
+    }
+
+    /// The links this one was told to open.
+    pub fn links_opened(&self) -> Vec<String> {
+        self.0.opened.lock().unwrap().clone()
+    }
+
+    pub fn set_progress(&self, p: Option<Progress>) {
+        self.0.progress.send_replace(p);
     }
 
     pub fn keys(&self) -> Vec<RemoteKey> {
@@ -242,6 +271,23 @@ impl Driver for FakeDriver {
     fn infrared(&self, remote: Option<Arc<dyn r3cui_sdk::infrared::Infrared>>) {
         *self.0.infrared.lock().unwrap() = remote;
     }
+
+    fn activities(&self, remote: Option<Arc<dyn r3cui_sdk::activities::Activities>>) {
+        *self.0.activities.lock().unwrap() = remote;
+    }
+
+    fn links(&self, tv: Arc<dyn Links>) {
+        *self.0.links.lock().unwrap() = Some(tv);
+    }
+
+    fn open_link(&self, link: &str) -> Option<r3cui_sdk::infrared::Answer<()>> {
+        self.0.opened.lock().unwrap().push(link.to_string());
+        Some(Box::pin(async { Ok(()) }))
+    }
+
+    fn progress(&self) -> Option<watch::Receiver<Option<Progress>>> {
+        Some(self.0.progress.subscribe())
+    }
 }
 
 /// The fakes a registry started, by driver type, and how often each was started.
@@ -256,6 +302,7 @@ impl Fakes {
                     k if k == FAKE_GLOBAL.id => &FAKE_GLOBAL,
                     k if k == FAKE_PAIRABLE.id => &FAKE_PAIRABLE,
                     k if k == FAKE_DEVICE.id => &FAKE_DEVICE,
+                    k if k == FAKE_OWN_KEYS.id => &FAKE_OWN_KEYS,
                     _ => &FAKE_PLAYER,
                 };
                 let fake = FakeDriver::new(spec);
@@ -265,7 +312,7 @@ impl Fakes {
                 Arc::new(fake)
             })
         };
-        Registry::new().with(&FAKE_GLOBAL, start(self.clone())).with(&FAKE_PLAYER, start(self.clone())).with(&FAKE_PAIRABLE, start(self.clone())).with(&FAKE_DEVICE, start(self.clone()))
+        Registry::new().with(&FAKE_GLOBAL, start(self.clone())).with(&FAKE_PLAYER, start(self.clone())).with(&FAKE_PAIRABLE, start(self.clone())).with(&FAKE_DEVICE, start(self.clone())).with(&FAKE_OWN_KEYS, start(self.clone()))
     }
 
     pub fn get(&self, kind: &str) -> FakeDriver {

@@ -84,7 +84,8 @@ To try a real integration without the simulator, give the demo a `modules.json` 
 The simulator's own demo Home Assistant (`127.0.0.1:8123`, token `HASS_TOKEN` in the simulator's `docker/.env`) has
 a `media_player.receiver` that works as global control too.
 
-Infrared needs no fake: the demo (`--demo`) has a made-up dock, which hears a key a moment after it starts to listen.
+Infrared and activities need no fake: the demo (`--demo`) has a made-up dock, which hears a key a moment after it starts to
+listen, and four activities, one of which fails the first time.
 
 ## A stand-in Android TV
 

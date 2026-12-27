@@ -1,6 +1,7 @@
 //! The contract between r3cui's frontend and its drivers. A driver offers ports; each port is state out on a
 //! `watch` and intents in on a channel. Nothing here names a driver.
 
+use crate::infrared::Answer;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -148,7 +149,8 @@ pub enum RemoteKey {
     Record,
 }
 
-/// What an input's UI slot puts on the stage. Neither part: a blank stage.
+/// What an input's UI slot puts on the stage. Neither part: a blank stage. A library is looked at over what plays, which
+/// is then a line at the foot of it.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Stage {
     pub media: Option<Media>,
@@ -262,10 +264,12 @@ pub enum UiIntent {
     Subtitle(Option<usize>),
     /// The library was touched: highlight this entry.
     Focus(usize),
-    /// Open or play the highlighted entry.
+    /// The library was touched: open or play the highlighted entry.
     Select,
     /// Leave the list on show for the one it was opened from; on Now Playing, open the library over it.
     Back,
+    /// From the library to what plays.
+    NowPlaying,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -274,6 +278,24 @@ pub enum KeyMode {
     Follow,
     Custom,
     Off,
+}
+
+/// How far something that takes several steps has got, such as starting an activity.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Progress {
+    /// Tells one from the next, so that one the user has put away stays away.
+    pub run: u32,
+    /// What is started or turned off, by name.
+    pub name: String,
+    /// It is being turned off, not started.
+    pub off: bool,
+    /// The step under way, from 1, and of how many; 0 while not known.
+    pub step: u32,
+    pub of: u32,
+    /// What that step switches, by name; empty for a pause.
+    pub device: String,
+    /// It ended early: why, in words for the user.
+    pub failed: Option<String>,
 }
 
 /// The key backlight as another program asks for it: follow the remote, a colour, or off.
@@ -391,13 +413,17 @@ pub struct Provides {
     pub power: bool,
     /// Takes voice: where the remote's microphone goes.
     pub voice: bool,
+    /// Its inputs bring their own buttons: they go to this driver until the user sends them elsewhere.
+    pub own_keys: bool,
+    /// It is a box that opens links in its apps (`Driver::open_link`).
+    pub links: bool,
     /// What it lists that a key can be set to run when held. A target's id begins with its kind's `domain`.
     pub actions: &'static [TargetKind],
 }
 
 impl Provides {
     /// To name only what a driver does provide.
-    pub const NOTHING: Self = Self { global: false, remote: false, ui: false, volume: false, source: false, power: false, voice: false, actions: &[] };
+    pub const NOTHING: Self = Self { global: false, remote: false, ui: false, volume: false, source: false, power: false, voice: false, own_keys: false, links: false, actions: &[] };
 }
 
 impl TargetKind {
@@ -544,6 +570,15 @@ pub type PairStart = Pin<Box<dyn Future<Output = Result<Box<dyn Pairer>, PairErr
 
 pub type Targets<'a> = Pin<Box<dyn Future<Output = Vec<Target>> + Send + 'a>>;
 
+/// Opens links on the box the user watches, through that box's own driver: `silo://play/…` starts a title in its app,
+/// whether or not that is open.
+pub trait Links: Send + Sync {
+    /// The box they are opened on, by name. `None` when there is none, or no telling which of several.
+    fn on(&self) -> Option<String>;
+    /// Opens one there, or gives the reason why not, in words for the user. `None` when there is no box.
+    fn open(&self, link: &str) -> Option<Answer<()>>;
+}
+
 /// A running driver.
 pub trait Driver: Send + Sync {
     fn spec(&self) -> &'static Spec;
@@ -591,6 +626,20 @@ pub trait Driver: Send + Sync {
     }
     /// The remote's own infrared, for a driver that sends with it: handed over as the remote's core comes and goes.
     fn infrared(&self, _remote: Option<Arc<dyn crate::infrared::Infrared>>) {}
+    /// The remote's own activities, for the driver that offers them: handed over as `infrared` is.
+    fn activities(&self, _remote: Option<Arc<dyn crate::activities::Activities>>) {}
+    /// Opens a link in the app that takes it, waking the box up first; for a driver whose spec provides `links`. `None`
+    /// while it is not set up.
+    fn open_link(&self, _link: &str) -> Option<Answer<()>> {
+        None
+    }
+    /// The box the user watches, for a driver whose own app runs there.
+    fn links(&self, _box: Arc<dyn Links>) {}
+    /// How far what this remote last asked for has got, for a driver that takes several steps to it. One that failed is
+    /// said until something else is asked for.
+    fn progress(&self) -> Option<watch::Receiver<Option<Progress>>> {
+        None
+    }
     /// The mark shown for `input` while this driver fills its slot; by default the driver's own, empty for none.
     fn mark(&self, _input: &str) -> &'static str {
         self.spec().icon

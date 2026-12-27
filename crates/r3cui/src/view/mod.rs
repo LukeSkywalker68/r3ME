@@ -1,5 +1,6 @@
 //! Putting the model on screen, and the screen-side helpers the session and the demo share.
 
+pub(crate) mod activity;
 pub(crate) mod aurora;
 pub(crate) mod clock;
 pub(crate) mod ease;
@@ -18,6 +19,7 @@ pub(crate) mod stage;
 pub(crate) mod voice;
 
 use crate::Nav;
+use crate::{Lib, LibMode};
 use crate::Health;
 use crate::Playback;
 use crate::Control;
@@ -90,7 +92,7 @@ pub(crate) fn set_poster_accent(app: &AppWindow, tint: Option<(u8, u8, u8)>) {
         app.global::<Playback>().set_poster_accent(slint::Color::from_rgb_u8(r, g, b));
     }
     // The poster arrives after the film is already showing, so take the colour up at once.
-    let film_on_screen = app.global::<Control>().get_power_on() && app.global::<Playback>().get_staged() && !app.global::<Playback>().get_title().is_empty();
+    let film_on_screen = app.global::<Control>().get_power_on() && app.global::<Playback>().get_staged() && !app.global::<Playback>().get_title().is_empty() && app.global::<Lib>().get_mode() == LibMode::Off;
     if film_on_screen && tint.is_some() && std::env::var_os("UC_ACCENT").is_none() {
         set_accent(app, app.global::<Playback>().get_poster_accent());
     }
@@ -272,7 +274,7 @@ pub(crate) fn kick_if_changed(m: &Model) {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     (m.volume, m.muted, &m.input, &m.title, m.paused, m.awake, m.power_on, &m.warning, m.scanning, m.wifi.len(), &m.wifi_ssid, m.wifi_link.as_ref().map(|l| (l.rssi, &l.ip, &l.dns))).hash(&mut h);
     format!("{:?}", m.key_light).hash(&mut h);
-    m.charging.hash(&mut h);
+    (m.charging, format!("{:?}", m.progress)).hash(&mut h);
     let now = h.finish();
     if LAST.with(|l| l.replace(now)) != now {
         frames::kick();
@@ -288,7 +290,7 @@ pub(crate) fn apply_now(app: &AppWindow, m: &Model) {
     let now = ::clock::now();
     app.global::<Sys>().set_clock(::clock::short(&now, ::clock::state().h24).into());
     if std::env::var_os("UC_ACCENT").is_none() {
-        let film_on_screen = m.power_on && m.staged && !m.title.is_empty() && app.global::<Playback>().get_poster_tinted();
+        let film_on_screen = m.power_on && m.staged && !m.title.is_empty() && !m.library && app.global::<Playback>().get_poster_tinted();
         let base = BASE_ACCENT.with(|b| *b.get_or_init(|| app.global::<Theme>().get_accent()));
         let accent = if film_on_screen { app.global::<Playback>().get_poster_accent() } else { input_accent(m.inputs.iter().find(|s| s.id == m.input), &m.input).unwrap_or(base) };
         OWN_ACCENT.set(Some(accent));
@@ -343,6 +345,7 @@ pub(crate) fn apply_now(app: &AppWindow, m: &Model) {
         app.global::<Control>().set_key_actions(ModelRc::new(VecModel::from(actions)));
     }
     voice::show(app, m.voice.as_ref());
+    activity::show(app, m.progress.as_ref());
 
     app.global::<Wifi>().set_name(m.wifi_ssid.as_str().into());
     let entries = wifi::entries(&m.wifi_saved, &m.wifi);
@@ -366,6 +369,8 @@ pub(crate) fn apply_now(app: &AppWindow, m: &Model) {
     app.global::<Wifi>().set_scanning(m.scanning);
     app.global::<Health>().set_warning(m.warning.as_str().into());
 
+    // As the screen is about to be: a library on its way out does not show what plays any more.
+    app.global::<Lib>().set_playing(m.library && m.staged && !m.title.is_empty());
     app.global::<Playback>().set_staged(m.staged);
     app.global::<Playback>().set_title(m.title.as_str().into());
     app.global::<Playback>().set_sub(m.media_sub.as_str().into());

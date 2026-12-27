@@ -647,6 +647,10 @@ msgstr "Instellingen"
 msgid "Band"
 msgstr "Band"
 
+#: ui/stage/library.slint
+msgid "Now playing"
+msgstr "Speelt nu"
+
 #: ui/stage/playing-screen.slint
 msgid "{}  ·  paused"
 msgstr "{}  ·  gepauzeerd"
@@ -738,6 +742,10 @@ msgstr ""
 #: marks/src/lib.rs
 msgid "Media"
 msgstr ""
+
+#: src/app/demo/activities.rs src/remote/activities.rs
+msgid "{} does not answer"
+msgstr "{} antwoordt niet"
 
 #: src/app/integrations.rs
 msgid "Pairing code"
@@ -940,8 +948,8 @@ msgid "Add Home Assistant first"
 msgstr "Voeg eerst Home Assistant toe"
 
 #: src/app/integrations.rs
-msgid "Home Assistant, a receiver, a player or infrared"
-msgstr "Home Assistant, een receiver, een speler of infrarood"
+msgid "Home Assistant, a receiver, a player, infrared or your activities"
+msgstr "Home Assistant, een receiver, een speler, infrarood of je activiteiten"
 
 #: src/app/integrations.rs
 msgid "Add a device for it first"
@@ -1002,6 +1010,10 @@ msgstr "Koppelen"
 #: src/app/integrations.rs
 msgid "Learned from another remote"
 msgstr "Geleerd van een andere afstandsbediening"
+
+#: src/app/integrations.rs
+msgid "Pick it there for the inputs and power"
+msgstr "Kies hem daar voor de ingangen en aan/uit"
 
 #: src/app/integrations.rs
 msgid "Remove {}"
@@ -1094,6 +1106,10 @@ msgstr "Geef het eerst een naam"
 #: src/app/integrations.rs
 msgid "Delete {}?"
 msgstr "{} verwijderen?"
+
+#: src/app/integrations.rs
+msgid "Its own buttons"
+msgstr "Zijn eigen knoppen"
 
 #: src/app/integrations.rs
 msgid "Holding {} keeps changing channel. An action takes that hold; a tap still does what it always did."
@@ -1415,6 +1431,30 @@ msgstr "Verbinding weg, opnieuw proberen…"
 msgid "Could not erase everything: {}"
 msgstr "Kon niet alles wissen: {}"
 
+#: src/remote/activities.rs
+msgid "It is no longer there"
+msgstr "Hij is er niet meer"
+
+#: src/remote/activities.rs src/remote/infrared.rs
+msgid "The remote refused it: {}"
+msgstr "De afstandsbediening weigerde het: {}"
+
+#: src/remote/activities.rs src/remote/infrared.rs
+msgid "The remote did not answer"
+msgstr "De afstandsbediening antwoordde niet"
+
+#: src/remote/activities.rs
+msgid "It took too long"
+msgstr "Het duurde te lang"
+
+#: src/remote/activities.rs
+msgid "{} is no longer there"
+msgstr "{} is er niet meer"
+
+#: src/remote/activities.rs
+msgid "One of its steps failed"
+msgstr "Een van de stappen is mislukt"
+
 #: src/remote/health.rs
 msgid "Wi-Fi disconnected"
 msgstr "Wifi verbroken"
@@ -1434,14 +1474,6 @@ msgstr "Het dock antwoordt niet"
 #: src/remote/infrared.rs
 msgid "The dock is no longer there"
 msgstr "Het dock is er niet meer"
-
-#: src/remote/infrared.rs
-msgid "The remote refused it: {}"
-msgstr "De afstandsbediening weigerde het: {}"
-
-#: src/remote/infrared.rs
-msgid "The remote did not answer"
-msgstr "De afstandsbediening antwoordde niet"
 
 #: src/remote/infrared.rs
 msgid "Infrared needs firmware 2.10.2 or newer; this remote has {}"
@@ -1534,6 +1566,34 @@ msgstr "DNS-server"
 #: src/remote/wifi.rs
 msgid "MAC address"
 msgstr "MAC-adres"
+
+#: src/view/activity.rs
+msgid "Stopped at step {} of {}"
+msgstr "Gestopt bij stap {} van {}"
+
+#: src/view/activity.rs
+msgid "Did not start"
+msgstr "Niet gestart"
+
+#: src/view/activity.rs
+msgid "Did not turn off"
+msgstr "Niet uitgezet"
+
+#: src/view/activity.rs
+msgid "Starting, step {} of {}"
+msgstr "Start, stap {} van {}"
+
+#: src/view/activity.rs
+msgid "Turning off, step {} of {}"
+msgstr "Gaat uit, stap {} van {}"
+
+#: src/view/activity.rs
+msgid "Starting"
+msgstr "Start"
+
+#: src/view/activity.rs
+msgid "Turning off"
+msgstr "Gaat uit"
 
 #: src/view/clock.rs
 msgid "Set by hand"

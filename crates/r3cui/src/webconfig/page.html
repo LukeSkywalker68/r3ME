@@ -440,7 +440,7 @@ function integrationCard(card) {
         } }, "Yes, remove"))
     : h("div", { class: "foot" },
         h("button", { class: "btn danger", type: "button", onclick: () => { confirmRemove.add(card.id); renderPanel("intg"); } }, "Remove"),
-        h("button", { class: "btn primary", type: "button", onclick: async () => {
+        !card.fields.length ? null : h("button", { class: "btn primary", type: "button", onclick: async () => {
           const fields = changedFields(card);
           if (!Object.keys(fields).length) { toast("Nothing to change"); return; }
           const ok = await mutate(key, () => api("PUT", "/api/integrations/" + encodeURIComponent(card.id), { fields }), "Saved to the remote");
@@ -450,6 +450,7 @@ function integrationCard(card) {
     h("div", { class: "card-head" }, svgIcon(card.icon), h("h2", { id: "h-" + card.id }, card.name),
       h("span", { class: "state" }, h("span", { class: healthDot(card.status.health) }), card.status.text)),
     card.fields.map((f) => fieldRow(card, f)),
+    card.fields.length || card.pairing || card.learned != null ? null : h("div", { class: "row" }, h("span", { class: "label" }, "Nothing to set up", h("span", { class: "hint" }, "Pick it under Global control, for Inputs. Power goes along unless you pick something else."))),
     card.pairing ? pairRow(card) : null,
     card.learned == null ? null : h("div", { class: "row" }, h("span", { class: "label" }, "Keys", h("span", { class: "hint" }, "Learned from another remote, on the remote itself: Settings, Integrations, Manage integrations, " + card.name + ", Keys")), h("div", {}, card.learned ? card.learned + " learned" : "None yet")),
     errBox(key),
@@ -482,7 +483,7 @@ function renderGlobal() {
   const p = $("p-global");
   const g = cfg.global;
   const card = h("section", { class: "card bind" }, h("div", { class: "card-head" }, h("h2", {}, "Global control"), h("span", { class: "state" }, "Who answers the remote's own keys")));
-  if (!g.driver && !g.roles.some((r) => r.providers.length)) card.append(h("div", { class: "note" }, h("span", { class: "dot wait" }), "Add an integration that can be global control first: Home Assistant, a receiver, a player or infrared."));
+  if (!g.driver && !g.roles.some((r) => r.providers.length)) card.append(h("div", { class: "note" }, h("span", { class: "dot wait" }), "Add an integration that can be global control first: Home Assistant, a receiver, a player, infrared or your activities."));
   g.roles.forEach((role) => {
     const id = "g-" + role.role;
     const cur = roleValue(role);
@@ -521,10 +522,10 @@ function inputCard(inp) {
     onkeydown: (e) => { if (e.key === "Enter") name.blur(); } });
   const vis = h("button", { class: "toggle", id: "in-" + inp.id + "-shown", role: "switch", type: "button", "aria-checked": String(!inp.hidden), "aria-label": "Show in the list",
     onclick: () => { put({ hidden: vis.getAttribute("aria-checked") === "true" }); } });
-  const choice = (field, label, choices) => {
+  const choice = (field, label, choices, none) => {
     const id = "in-" + inp.id + "-" + field;
     const sel = h("select", { id, onchange: () => put({ [field]: sel.value === NONE ? null : sel.value }) },
-      h("option", { value: NONE }, "Nothing"), choices.map((c) => h("option", { value: c.driver }, c.name)));
+      h("option", { value: NONE }, none || "Nothing"), choices.map((c) => h("option", { value: c.driver }, c.name)));
     sel.value = inp[field] == null ? NONE : inp[field];
     if (sel.value !== (inp[field] ?? NONE)) { sel.append(h("option", { value: inp[field] }, inp[field])); sel.value = inp[field]; }
     return h("div", { class: "row" }, h("label", { for: id }, label), sel);
@@ -550,7 +551,7 @@ function inputCard(inp) {
     marks,
     h("div", { class: "row" }, h("span", { class: "label", id: "l-in-" + inp.id + "-colour" }, "Colour"), colours),
     h("div", { class: "row" }, h("label", { for: vis.id }, "Show in the list"), vis),
-    choice("remote", "Remote keys", inp.remote_choices),
+    choice("remote", "Remote keys", inp.remote_choices, inp.own_keys && inp.own_keys + ": its own buttons"),
     choice("ui", "Screen", inp.ui_choices),
     errBox(key, "pad"),
     inp.custom ? deleteFoot(inp, key) : null);

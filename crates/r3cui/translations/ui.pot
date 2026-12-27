@@ -645,6 +645,10 @@ msgstr ""
 msgid "Band"
 msgstr ""
 
+#: ui/stage/library.slint
+msgid "Now playing"
+msgstr ""
+
 #: ui/stage/playing-screen.slint
 msgid "{}  ·  paused"
 msgstr ""
@@ -735,6 +739,10 @@ msgstr ""
 
 #: marks/src/lib.rs
 msgid "Media"
+msgstr ""
+
+#: src/app/demo/activities.rs src/remote/activities.rs
+msgid "{} does not answer"
 msgstr ""
 
 #: src/app/integrations.rs
@@ -938,7 +946,7 @@ msgid "Add Home Assistant first"
 msgstr ""
 
 #: src/app/integrations.rs
-msgid "Home Assistant, a receiver, a player or infrared"
+msgid "Home Assistant, a receiver, a player, infrared or your activities"
 msgstr ""
 
 #: src/app/integrations.rs
@@ -999,6 +1007,10 @@ msgstr ""
 
 #: src/app/integrations.rs
 msgid "Learned from another remote"
+msgstr ""
+
+#: src/app/integrations.rs
+msgid "Pick it there for the inputs and power"
 msgstr ""
 
 #: src/app/integrations.rs
@@ -1091,6 +1103,10 @@ msgstr ""
 
 #: src/app/integrations.rs
 msgid "Delete {}?"
+msgstr ""
+
+#: src/app/integrations.rs
+msgid "Its own buttons"
 msgstr ""
 
 #: src/app/integrations.rs
@@ -1413,6 +1429,30 @@ msgstr ""
 msgid "Could not erase everything: {}"
 msgstr ""
 
+#: src/remote/activities.rs
+msgid "It is no longer there"
+msgstr ""
+
+#: src/remote/activities.rs src/remote/infrared.rs
+msgid "The remote refused it: {}"
+msgstr ""
+
+#: src/remote/activities.rs src/remote/infrared.rs
+msgid "The remote did not answer"
+msgstr ""
+
+#: src/remote/activities.rs
+msgid "It took too long"
+msgstr ""
+
+#: src/remote/activities.rs
+msgid "{} is no longer there"
+msgstr ""
+
+#: src/remote/activities.rs
+msgid "One of its steps failed"
+msgstr ""
+
 #: src/remote/health.rs
 msgid "Wi-Fi disconnected"
 msgstr ""
@@ -1431,14 +1471,6 @@ msgstr ""
 
 #: src/remote/infrared.rs
 msgid "The dock is no longer there"
-msgstr ""
-
-#: src/remote/infrared.rs
-msgid "The remote refused it: {}"
-msgstr ""
-
-#: src/remote/infrared.rs
-msgid "The remote did not answer"
 msgstr ""
 
 #: src/remote/infrared.rs
@@ -1531,6 +1563,34 @@ msgstr ""
 
 #: src/remote/wifi.rs
 msgid "MAC address"
+msgstr ""
+
+#: src/view/activity.rs
+msgid "Stopped at step {} of {}"
+msgstr ""
+
+#: src/view/activity.rs
+msgid "Did not start"
+msgstr ""
+
+#: src/view/activity.rs
+msgid "Did not turn off"
+msgstr ""
+
+#: src/view/activity.rs
+msgid "Starting, step {} of {}"
+msgstr ""
+
+#: src/view/activity.rs
+msgid "Turning off, step {} of {}"
+msgstr ""
+
+#: src/view/activity.rs
+msgid "Starting"
+msgstr ""
+
+#: src/view/activity.rs
+msgid "Turning off"
 msgstr ""
 
 #: src/view/clock.rs

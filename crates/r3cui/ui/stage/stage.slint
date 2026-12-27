@@ -1,6 +1,8 @@
+import { Control } from "../globals/control.slint";
 import { Fx } from "../globals/fx.slint";
 import { Home } from "../globals/home.slint";
 import { Lib } from "../globals/lib.slint";
+import { Playback } from "../globals/playback.slint";
 import { Sys } from "../globals/sys.slint";
 import { Theme, Layout, Type, Motion } from "../theme.slint";
 import { Capture, HomeView, LibMode } from "../types.slint";
@@ -54,6 +56,14 @@ export component Stage inherits Rectangle {
         touch-title(i) => { Lib.touch-title(i); }
         touch-open => { Lib.touch-open(); }
         touch-back => { Lib.touch-back(); }
+        playing: Lib.playing;
+        playing-title: Playback.title;
+        playing-sub: Playback.sub == "" || Playback.time-left == "" ? Playback.sub + Playback.time-left : Playback.sub + " · " + Playback.time-left;
+        playing-poster: Playback.poster;
+        playing-progress: Playback.progress;
+        playing-paused: Playback.paused;
+        touch-playing => { Lib.touch-playing(); }
+        play-pause => { Control.play-pause(); }
         wall-style: Lib.wall-style;
         opacity: Home.view == HomeView.wall ? 1 : 0;
         visible: self.opacity > 0 && Lib.mode != LibMode.off;

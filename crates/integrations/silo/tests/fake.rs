@@ -1,11 +1,13 @@
 //! The driver against the made-up server: everything a user does with it.
 
 use r3cui_sdk::api::*;
+use r3cui_sdk::infrared::Answer;
 use r3cui_sdk::testing::{entry, until};
 use silo::driver::{field, Silo, SPEC};
 use silo::lan::testing::FakeTv;
 use silo::testing::{FakeSilo, FILMS, IDENTITY, REFRESH, TV};
 use serde_json::json;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::watch;
 
@@ -174,16 +176,128 @@ async fn the_library_can_be_browsed_while_something_plays() {
     fake.plays("ep-1-2", 0.0);
     until(&mut stage, |s| s.media.is_some()).await;
     ui.send(UiIntent::Back);
-    let s = until(&mut stage, |s| s.media.is_none() && s.library.is_some()).await;
+    let s = until(&mut stage, |s| s.library.is_some()).await;
+    assert_eq!(s.media.unwrap().title, "Half Loop", "what plays is told of under it");
     assert!(s.library.unwrap().back, "a touch leads back to what plays");
+    ui.send(UiIntent::PlayPause);
+    until(&mut stage, |s| s.library.is_some() && s.media.as_ref().is_some_and(|m| m.paused)).await;
     press(&silo, &[RemoteKey::Menu]);
-    until(&mut stage, |s| s.media.is_some()).await;
+    until(&mut stage, |s| s.library.is_none()).await;
+    ui.send(UiIntent::Back);
+    until(&mut stage, |s| s.library.is_some()).await;
+    ui.send(UiIntent::NowPlaying);
+    until(&mut stage, |s| s.library.is_none()).await;
     press(&silo, &[RemoteKey::Menu, RemoteKey::Right, RemoteKey::Select]);
     until(&mut stage, |s| heading(s) == "MOVIES").await;
     press(&silo, &[RemoteKey::Select]);
-    let m = until(&mut stage, |s| s.media.is_some()).await.media.unwrap();
+    let m = until(&mut stage, |s| s.library.is_none()).await.media.unwrap();
     assert_eq!(m.title, "A000", "the other title was stopped and this one started");
     assert_eq!(fake.called("operations stop_all"), 1);
+}
+
+#[tokio::test]
+async fn a_touch_plays_a_title_at_once_and_asks_before_it_ends_another() {
+    let fake = FakeSilo::start().await;
+    let (silo, ui, mut stage) = shown(&fake, &[]).await;
+    let touch = |at: usize| {
+        ui.send(UiIntent::Focus(at));
+        ui.send(UiIntent::Select);
+    };
+    touch(1);
+    until(&mut stage, |s| heading(s) == "MOVIES").await;
+    touch(7);
+    let m = until(&mut stage, |s| s.library.is_none()).await.media.unwrap();
+    assert_eq!(m.title, "A007", "one touch");
+
+    ui.send(UiIntent::Back);
+    until(&mut stage, |s| s.library.is_some()).await;
+    touch(9);
+    until(&mut stage, |s| s.library.as_ref().is_some_and(|l| l.notice == "Tap again to play this instead")).await;
+    touch(10);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!((fake.called("operations stop_all"), fake.called("operations launch")), (0, 1), "another title is another question");
+    touch(10);
+    until(&mut stage, |s| s.library.is_none() && s.media.as_ref().is_some_and(|m| m.title == "B010")).await;
+
+    ui.send(UiIntent::Back);
+    until(&mut stage, |s| s.library.as_ref().is_some_and(|l| l.focus == 10)).await;
+    press(&silo, &[RemoteKey::Select]);
+    until(&mut stage, |s| s.library.is_none()).await;
+    assert_eq!(fake.called("operations launch"), 2, "the one that plays is only gone back to");
+}
+
+/// The box under the TV, which opens Silo on what it is told to.
+struct Shield {
+    fake: FakeSilo,
+    links: Mutex<Vec<String>>,
+}
+
+impl Links for Shield {
+    fn on(&self) -> Option<String> {
+        Some("Nvidia Shield".into())
+    }
+
+    fn open(&self, link: &str) -> Option<Answer<()>> {
+        self.links.lock().unwrap().push(link.into());
+        let content = link.strip_prefix("silo://play/")?.split('?').next()?.to_string();
+        let fake = self.fake.clone();
+        Some(Box::pin(async move {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            fake.tv_on(true);
+            fake.plays(&content, 30.0);
+            Ok(())
+        }))
+    }
+}
+
+fn shield(fake: &FakeSilo, silo: &Silo) -> Arc<Shield> {
+    let shield = Arc::new(Shield { fake: fake.clone(), links: Mutex::default() });
+    silo.links(shield.clone());
+    shield
+}
+
+#[tokio::test]
+async fn with_silo_closed_on_the_tv_its_box_opens_it_on_the_title() {
+    let fake = FakeSilo::start().await;
+    fake.tv_on(false);
+    let (silo, ui, mut stage) = shown(&fake, &[]).await;
+    let shield = shield(&fake, &silo);
+    ui.send(UiIntent::Focus(1));
+    ui.send(UiIntent::Select);
+    until(&mut stage, |s| heading(s) == "MOVIES").await;
+    ui.send(UiIntent::Focus(3));
+    ui.send(UiIntent::Select);
+    until(&mut stage, |s| s.library.as_ref().is_some_and(|l| l.notice == "Opening Silo on Nvidia Shield…")).await;
+    let m = until(&mut stage, |s| s.library.is_none()).await.media.unwrap();
+    assert_eq!((m.title.as_str(), m.position.as_secs()), ("A003", 30));
+    assert_eq!(*shield.links.lock().unwrap(), ["silo://play/film-3?type=movie"]);
+    assert_eq!(fake.called("operations launch"), 0);
+}
+
+#[tokio::test]
+async fn a_tv_that_does_not_answer_the_server_is_opened_by_its_box() {
+    let fake = FakeSilo::start().await;
+    fake.tv_asleep();
+    let (silo, _ui, mut stage) = shown(&fake, &[]).await;
+    let shield = shield(&fake, &silo);
+    press(&silo, &[RemoteKey::Right, RemoteKey::Select]);
+    until(&mut stage, |s| heading(s) == "MOVIES").await;
+    press(&silo, &[RemoteKey::Select]);
+    until(&mut stage, |s| s.library.is_none() && s.media.is_some()).await;
+    assert_eq!((fake.called("operations launch"), shield.links.lock().unwrap().len()), (1, 1));
+}
+
+#[tokio::test]
+async fn without_redis_the_box_plays_it_and_that_is_all_there_is_to_say() {
+    let fake = FakeSilo::start().await;
+    fake.no_redis();
+    let (silo, _ui, mut stage) = shown(&fake, &[]).await;
+    let shield = shield(&fake, &silo);
+    press(&silo, &[RemoteKey::Right, RemoteKey::Select]);
+    until(&mut stage, |s| heading(s) == "MOVIES").await;
+    press(&silo, &[RemoteKey::Select]);
+    until(&mut stage, |s| s.library.as_ref().is_some_and(|l| l.notice == "Nvidia Shield was told to play it")).await;
+    assert_eq!(shield.links.lock().unwrap().len(), 1);
 }
 
 #[tokio::test]

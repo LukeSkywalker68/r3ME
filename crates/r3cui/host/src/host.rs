@@ -1,10 +1,12 @@
 //! Runs the drivers `modules.json` sets up and routes between them and the frontend: global control to its
 //! bindings, keys and the stage to the current input's slots. The frontend sees ports and inputs, never a driver.
 
+use r3cui_sdk::activities::Activities;
 use r3cui_sdk::infrared::Infrared;
-use r3cui_sdk::api::{Activate, Driver, KeyLight, Power, PowerIntent, PowerPort, RemoteKey, SourceIntent, SourcePort, Sources, Stage, Status, UiIntent, Voice, VoiceIntent, VoicePort, Volume, VolumeIntent, VolumePort};
+use r3cui_sdk::api::{Activate, Driver, KeyLight, Power, PowerIntent, PowerPort, Progress, RemoteKey, SourceIntent, SourcePort, Sources, Stage, Status, UiIntent, Voice, VoiceIntent, VoicePort, Volume, VolumeIntent, VolumePort};
 use crate::config::{Binding, DriverEntry, Modules, Role};
 use crate::inputs::{self, Input};
+use crate::boxes::Boxes;
 use crate::registry::Registry;
 use buttons::Button;
 use std::collections::BTreeMap;
@@ -51,6 +53,10 @@ pub struct Host {
     shown: Option<(String, bool)>,
     /// The remote's own infrared, while its core is there.
     infrared: Option<Arc<dyn Infrared>>,
+    /// Its activities, likewise.
+    activities: Option<Arc<dyn Activities>>,
+    /// The boxes set up, for drivers whose own app runs on one.
+    boxes: Arc<Boxes>,
 }
 
 impl Host {
@@ -70,6 +76,8 @@ impl Host {
             starts: 0,
             shown: None,
             infrared: None,
+            activities: None,
+            boxes: Arc::default(),
         };
         host.apply(modules);
         host
@@ -96,6 +104,8 @@ impl Host {
                     tracing::info!("driver {id} ({}) started", entry.kind);
                     self.starts += 1;
                     driver.infrared(self.infrared.clone());
+                    driver.activities(self.activities.clone());
+                    driver.links(self.boxes.clone());
                     self.running.insert(id.clone(), Running { entry: entry.clone(), driver, start: self.starts });
                 }
                 None => tracing::warn!("driver {id}: no driver type {:?}", entry.kind),
@@ -113,6 +123,14 @@ impl Host {
         self.infrared = infrared;
         for r in self.running.values() {
             r.driver.infrared(self.infrared.clone());
+        }
+    }
+
+    /// The remote's core is there with its activities, or gone.
+    pub fn set_activities(&mut self, activities: Option<Arc<dyn Activities>>) {
+        self.activities = activities;
+        for r in self.running.values() {
+            r.driver.activities(self.activities.clone());
         }
     }
 
@@ -154,6 +172,8 @@ impl Host {
         self.power = rebind(self.power.take(), &self.modules.power_binding().cloned(), &self.running, |d, t| d.power(t));
         self.voice = rebind(self.voice.take(), &self.modules.global.voice, &self.running, |d, t| d.voice(t));
         self.key_light = self.running.values().find_map(|r| r.driver.key_light());
+        let boxes = self.running.iter().filter(|(_, r)| r.driver.spec().provides.links);
+        self.boxes.set(boxes.map(|(id, r)| (id.clone(), self.name_of(id), r.driver.clone())).collect());
 
         let changed = self.changed.clone();
         let mut watch_all = Vec::new();
@@ -179,6 +199,9 @@ impl Host {
             }
             if let Some(renewed) = r.driver.renewed() {
                 watch_all.push(forward(renewed, changed.clone()));
+            }
+            if let Some(progress) = r.driver.progress() {
+                watch_all.push(forward(progress, changed.clone()));
             }
         }
         self.forwarders = watch_all;
@@ -249,10 +272,26 @@ impl Host {
         self.key_light.as_ref().and_then(|k| *k.borrow())
     }
 
+    /// How far something asked for here, that takes several steps, has got.
+    pub fn progress(&self) -> Option<Progress> {
+        self.running.values().find_map(|r| r.driver.progress()?.borrow().clone())
+    }
+
     /// Every input, hidden ones included: the Inputs device's, as far as it has listed them, and the hand-made ones.
     pub fn inputs(&self) -> Vec<Input> {
         let reported = self.sources().map(|s| s.list).unwrap_or_default();
-        inputs::inputs(&reported, &self.modules)
+        let mut all = inputs::inputs(&reported, &self.modules);
+        for i in &mut all {
+            i.remote = i.remote.take().or_else(|| self.own_keys(i).map(str::to_string));
+        }
+        all
+    }
+
+    /// The Inputs device, when it takes the buttons of `input` itself unless the user has sent them elsewhere.
+    pub fn own_keys(&self, input: &Input) -> Option<&str> {
+        let source = self.modules.global.source.as_ref().filter(|_| !input.custom)?;
+        let spec = self.registry.spec(&self.modules.drivers.get(&source.driver)?.kind)?;
+        spec.provides.own_keys.then_some(source.driver.as_str())
     }
 
     /// The input r3cui is on by its own choice, by id: the hand-made one picked, or, with no Inputs device to follow,
@@ -290,6 +329,7 @@ impl Host {
 
     /// Tells UI drivers whether they are on screen, as that changes.
     pub fn show(&mut self, input: Option<&Input>, awake: bool) {
+        self.boxes.watching(input);
         let now = input.and_then(|i| i.ui.clone()).filter(|id| self.running.contains_key(id)).map(|id| (id, awake));
         if now == self.shown {
             return;
@@ -658,5 +698,61 @@ mod tests {
         assert!(fakes.get(crate::testing::FAKE_DEVICE.id).has_infrared(), "one started later has it from the start");
         host.set_infrared(None);
         assert!(!fakes.get(FAKE_PLAYER.id).has_infrared());
+    }
+
+    /// The remote's activities, as a driver is handed them: nothing is asked of them here.
+    struct Nothing;
+    impl Activities for Nothing {
+        fn list(&self) -> watch::Receiver<r3cui_sdk::activities::List> {
+            watch::channel(None).1
+        }
+        fn set(&self, _: &str, _: bool) -> r3cui_sdk::activities::Answer<()> {
+            Box::pin(async { Ok(()) })
+        }
+        fn press(&self, _: &str, _: &str) -> r3cui_sdk::activities::Answer<bool> {
+            Box::pin(async { Ok(true) })
+        }
+    }
+
+    #[tokio::test]
+    async fn drivers_have_the_remotes_activities_and_say_how_far_one_is() {
+        let (mut host, fakes) = setup();
+        host.set_activities(Some(Arc::new(Nothing)));
+        let mut m = host.modules().clone();
+        m.add_another(crate::testing::FAKE_DEVICE.id, Default::default());
+        host.apply(m);
+        let device = fakes.get(crate::testing::FAKE_DEVICE.id);
+        assert!(device.has_activities() && fakes.get(FAKE_PLAYER.id).has_activities());
+        let mut changes = host.changes();
+        changes.mark_unchanged();
+        assert_eq!(host.progress(), None);
+        let going = Progress { run: 1, name: "Watch TV".into(), step: 2, of: 3, ..Default::default() };
+        device.set_progress(Some(going.clone()));
+        tokio::time::timeout(Duration::from_secs(1), changes.changed()).await.expect("the frontend hears of it").unwrap();
+        assert_eq!(host.progress(), Some(going));
+        host.set_activities(None);
+        assert!(!device.has_activities());
+    }
+
+    #[tokio::test]
+    async fn an_input_that_brings_its_own_buttons_has_them_until_they_go_elsewhere() {
+        use crate::testing::FAKE_OWN_KEYS;
+        let (mut host, fakes) = setup();
+        let mut m = host.modules().clone();
+        m.add_driver(FAKE_OWN_KEYS.id, Default::default());
+        let made = m.add_input("Shield", None, None).unwrap();
+        m.bind(Role::Source, Some(Binding { driver: FAKE_OWN_KEYS.id.into(), target: FAKE_OWN_KEYS.id.into() }));
+        host.apply(m.clone());
+        let source = fakes.get(FAKE_OWN_KEYS.id);
+        report_sources(&source, "TV");
+        assert_eq!(host.inputs().iter().map(|i| i.remote.as_deref()).collect::<Vec<_>>(), [Some(FAKE_OWN_KEYS.id), Some(FAKE_PLAYER.id), None], "not one made by hand");
+        assert!(host.key(host.current("TV").as_ref(), RemoteKey::Up) && host.key(host.current("KODI").as_ref(), RemoteKey::Down));
+        assert!(!host.key(host.current(&made).as_ref(), RemoteKey::Left));
+        assert_eq!((source.keys(), fakes.get(FAKE_PLAYER.id).keys()), (vec![RemoteKey::Up], vec![RemoteKey::Down]));
+
+        m.bind(Role::Source, Some(Binding { driver: FAKE_GLOBAL.id.into(), target: "receiver".into() }));
+        host.apply(m);
+        report_sources(&fakes.get(FAKE_GLOBAL.id), "TV");
+        assert!(!host.key(host.current("TV").as_ref(), RemoteKey::Up), "a receiver's have none of their own");
     }
 }

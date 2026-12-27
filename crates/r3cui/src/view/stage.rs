@@ -4,6 +4,7 @@
 use crate::Sys;
 use crate::Fx;
 use crate::Lib;
+use crate::Playback;
 use crate::{AppWindow, Capture, LibMode};
 use crate::app::model::Model;
 use crate::art::pixels;
@@ -39,15 +40,15 @@ pub(crate) struct StageKey {
     power_on: bool,
     playing: bool,
     input: String,
-    /// The poster wall, standing in for the idle stage.
+    /// The poster wall, over whatever plays.
     library: bool,
 }
 thread_local!(static STAGE: RefCell<Option<StageKey>> = const { RefCell::new(None) });
 /// Apply `change`, and if it moved the window to a different main stage while the stage is in
 /// view, blur through from the old one to the new.
 pub(crate) fn stage_change(app: &AppWindow, m: &Model, change: impl FnOnce()) {
-    let playing = m.staged && !m.title.is_empty();
-    let key = StageKey { power_on: m.power_on, playing, input: m.input.clone(), library: app.global::<Lib>().get_mode() != LibMode::Off && !playing };
+    let library = app.global::<Lib>().get_mode() != LibMode::Off;
+    let key = StageKey { power_on: m.power_on, playing: !library && m.staged && !m.title.is_empty(), input: m.input.clone(), library };
     swap_stage(app, key, change);
 }
 /// Show or hide the poster wall, blurring across like any other change of stage.
@@ -59,7 +60,8 @@ pub(crate) fn library_stage(app: &AppWindow, mode: LibMode) {
         app.global::<Lib>().set_mode(mode);
         return;
     };
-    key.library = mode != LibMode::Off && !key.playing;
+    key.library = mode != LibMode::Off;
+    key.playing = !key.library && app.global::<Playback>().get_staged() && !app.global::<Playback>().get_title().is_empty();
     swap_stage(app, key, || {
         app.global::<Lib>().set_mode(mode);
         if mode != LibMode::Off {

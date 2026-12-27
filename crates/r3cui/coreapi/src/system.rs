@@ -240,9 +240,10 @@ impl Request for SetUiInfo {
 /// A text in each language the release notes are written in, by language code.
 pub type LangMap = BTreeMap<String, String>;
 
-/// The text in `lang`, else English, else whichever comes first.
+/// The text in `lang` (`de_CH`, or else plain `de`), else English, else whichever comes first.
 pub fn localized<'a>(texts: &'a LangMap, lang: &str) -> Option<&'a str> {
-    [lang, "en"].iter().find_map(|l| texts.get(*l)).or_else(|| texts.values().next()).map(String::as_str)
+    let own = lang.split_once('_').map_or(lang, |(language, _)| language);
+    [lang, own, "en"].iter().find_map(|l| texts.get(*l)).or_else(|| texts.values().next()).map(String::as_str)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -487,6 +488,7 @@ mod tests {
     fn language_maps_prefer_the_asked_language_then_english() {
         let texts: LangMap = [("de", "Neu"), ("en", "New")].into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         assert_eq!(localized(&texts, "de"), Some("Neu"));
+        assert_eq!(localized(&texts, "de_CH"), Some("Neu"));
         assert_eq!(localized(&texts, "fr"), Some("New"));
         assert_eq!(localized(&LangMap::new(), "en"), None);
     }

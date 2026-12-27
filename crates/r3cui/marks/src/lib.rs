@@ -80,7 +80,7 @@ pub fn by_id(id: &str) -> Option<&'static Mark> {
 
 /// A mark found from an input's name, for an input given none and with no driver to give one.
 pub fn guess(name: &str) -> &'static Mark {
-    const WORDS: [(&[&str], &Mark); 8] = [
+    const WORDS: [(&[&str], &Mark); 10] = [
         (&["silo"], &media::SILO),
         (&["playstation", "ps4", "ps5"], &consoles::PLAYSTATION),
         (&["xbox"], &consoles::XBOX),
@@ -88,7 +88,10 @@ pub fn guess(name: &str) -> &'static Mark {
         (&["android", "google"], &media::ANDROID),
         (&["apple"], &media::APPLE),
         (&["bluetooth"], &general::BLUETOOTH),
-        (&["heos", "music", "tuner", "phono", "cd"], &general::MUSIC),
+        (&["heos", "music", "tuner", "phono", "cd", "listen"], &general::MUSIC),
+        (&["game", "gaming"], &general::CONTROLLER),
+        // An activity's name. A receiver's input that is only "TV" keeps the generic mark, which shows its name.
+        (&["watch tv"], &general::TV),
     ];
     let name = name.to_lowercase();
     WORDS.iter().find(|(words, _)| words.iter().any(|w| name.contains(w))).map_or(GENERIC, |(_, mark)| mark)
@@ -112,6 +115,7 @@ mod tests {
         assert_eq!(guess("Nvidia Shield").id, "nvidia");
         assert_eq!(guess("Apple TV").id, "apple");
         assert_eq!(guess("Silo").id, "silo");
-        assert_eq!(guess("CBL/SAT"), GENERIC);
+        assert_eq!([guess("Watch TV").id, guess("Play a game").id, guess("Listen to records").id], ["tv", "controller", "music"], "as activities are called");
+        assert_eq!([guess("CBL/SAT"), guess("TV")], [GENERIC; 2]);
     }
 }

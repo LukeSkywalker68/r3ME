@@ -647,6 +647,10 @@ msgstr "Asetukset"
 msgid "Band"
 msgstr "Taajuus"
 
+#: ui/stage/library.slint
+msgid "Now playing"
+msgstr "Nyt toistetaan"
+
 #: ui/stage/playing-screen.slint
 msgid "{}  ·  paused"
 msgstr "{}  ·  tauolla"
@@ -738,6 +742,10 @@ msgstr ""
 #: marks/src/lib.rs
 msgid "Media"
 msgstr ""
+
+#: src/app/demo/activities.rs src/remote/activities.rs
+msgid "{} does not answer"
+msgstr "{} ei vastaa"
 
 #: src/app/integrations.rs
 msgid "Pairing code"
@@ -940,8 +948,8 @@ msgid "Add Home Assistant first"
 msgstr "Lisää ensin Home Assistant"
 
 #: src/app/integrations.rs
-msgid "Home Assistant, a receiver, a player or infrared"
-msgstr "Home Assistant, vahvistin, soitin tai infrapuna"
+msgid "Home Assistant, a receiver, a player, infrared or your activities"
+msgstr "Home Assistant, vahvistin, soitin, infrapuna tai omat toimintosi"
 
 #: src/app/integrations.rs
 msgid "Add a device for it first"
@@ -1002,6 +1010,10 @@ msgstr "Yhdistä pariksi"
 #: src/app/integrations.rs
 msgid "Learned from another remote"
 msgstr "Opittu toisesta kaukosäätimestä"
+
+#: src/app/integrations.rs
+msgid "Pick it there for the inputs and power"
+msgstr "Valitse se siellä tuloille ja virralle"
 
 #: src/app/integrations.rs
 msgid "Remove {}"
@@ -1094,6 +1106,10 @@ msgstr "Anna sille ensin nimi"
 #: src/app/integrations.rs
 msgid "Delete {}?"
 msgstr "Poistetaanko {}?"
+
+#: src/app/integrations.rs
+msgid "Its own buttons"
+msgstr "Sen omat näppäimet"
 
 #: src/app/integrations.rs
 msgid "Holding {} keeps changing channel. An action takes that hold; a tap still does what it always did."
@@ -1415,6 +1431,30 @@ msgstr "Yhteys katkesi, yritetään uudelleen…"
 msgid "Could not erase everything: {}"
 msgstr "Kaikkea ei voitu poistaa: {}"
 
+#: src/remote/activities.rs
+msgid "It is no longer there"
+msgstr "Sitä ei enää ole"
+
+#: src/remote/activities.rs src/remote/infrared.rs
+msgid "The remote refused it: {}"
+msgstr "Kaukosäädin kieltäytyi: {}"
+
+#: src/remote/activities.rs src/remote/infrared.rs
+msgid "The remote did not answer"
+msgstr "Kaukosäädin ei vastannut"
+
+#: src/remote/activities.rs
+msgid "It took too long"
+msgstr "Se kesti liian kauan"
+
+#: src/remote/activities.rs
+msgid "{} is no longer there"
+msgstr "{} ei ole enää käytettävissä"
+
+#: src/remote/activities.rs
+msgid "One of its steps failed"
+msgstr "Yksi vaiheista epäonnistui"
+
 #: src/remote/health.rs
 msgid "Wi-Fi disconnected"
 msgstr "Wi-Fi-yhteys katkesi"
@@ -1434,14 +1474,6 @@ msgstr "Telakka ei vastaa"
 #: src/remote/infrared.rs
 msgid "The dock is no longer there"
 msgstr "Telakkaa ei enää ole"
-
-#: src/remote/infrared.rs
-msgid "The remote refused it: {}"
-msgstr "Kaukosäädin kieltäytyi: {}"
-
-#: src/remote/infrared.rs
-msgid "The remote did not answer"
-msgstr "Kaukosäädin ei vastannut"
 
 #: src/remote/infrared.rs
 msgid "Infrared needs firmware 2.10.2 or newer; this remote has {}"
@@ -1534,6 +1566,34 @@ msgstr "DNS-palvelin"
 #: src/remote/wifi.rs
 msgid "MAC address"
 msgstr "MAC-osoite"
+
+#: src/view/activity.rs
+msgid "Stopped at step {} of {}"
+msgstr "Pysähtyi vaiheeseen {} / {}"
+
+#: src/view/activity.rs
+msgid "Did not start"
+msgstr "Ei käynnistynyt"
+
+#: src/view/activity.rs
+msgid "Did not turn off"
+msgstr "Ei sammunut"
+
+#: src/view/activity.rs
+msgid "Starting, step {} of {}"
+msgstr "Käynnistyy, vaihe {} / {}"
+
+#: src/view/activity.rs
+msgid "Turning off, step {} of {}"
+msgstr "Sammuu, vaihe {} / {}"
+
+#: src/view/activity.rs
+msgid "Starting"
+msgstr "Käynnistyy"
+
+#: src/view/activity.rs
+msgid "Turning off"
+msgstr "Sammuu"
 
 #: src/view/clock.rs
 msgid "Set by hand"
