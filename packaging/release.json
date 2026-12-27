@@ -2,7 +2,7 @@
   "name": {
     "en": "Custom Remote UI"
   },
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": {
     "en": "A home theater remote: receiver volume and inputs, your Silo library, streamers, TV boxes and infrared."
   },
