@@ -78,6 +78,7 @@ struct Inner {
     infrared: Mutex<Option<Arc<dyn r3cui_sdk::infrared::Infrared>>>,
     activities: Mutex<Option<Arc<dyn r3cui_sdk::activities::Activities>>>,
     progress: watch::Sender<Option<Progress>>,
+    under_way: watch::Sender<bool>,
     links: Mutex<Option<Arc<dyn Links>>>,
     opened: Mutex<Vec<String>>,
 }
@@ -110,6 +111,7 @@ impl FakeDriver {
             infrared: Mutex::default(),
             activities: Mutex::default(),
             progress: watch::channel(None).0,
+            under_way: watch::channel(false).0,
             links: Mutex::default(),
             opened: Mutex::default(),
         }))
@@ -170,6 +172,10 @@ impl FakeDriver {
 
     pub fn set_progress(&self, p: Option<Progress>) {
         self.0.progress.send_replace(p);
+    }
+
+    pub fn set_under_way(&self, yes: bool) {
+        self.0.under_way.send_replace(yes);
     }
 
     pub fn keys(&self) -> Vec<RemoteKey> {
@@ -276,8 +282,8 @@ impl Driver for FakeDriver {
         *self.0.activities.lock().unwrap() = remote;
     }
 
-    fn links(&self, tv: Arc<dyn Links>) {
-        *self.0.links.lock().unwrap() = Some(tv);
+    fn links(&self, boxes: Arc<dyn Links>) {
+        *self.0.links.lock().unwrap() = Some(boxes);
     }
 
     fn open_link(&self, link: &str) -> Option<r3cui_sdk::infrared::Answer<()>> {
@@ -287,6 +293,10 @@ impl Driver for FakeDriver {
 
     fn progress(&self) -> Option<watch::Receiver<Option<Progress>>> {
         Some(self.0.progress.subscribe())
+    }
+
+    fn under_way(&self) -> Option<watch::Receiver<bool>> {
+        Some(self.0.under_way.subscribe())
     }
 }
 

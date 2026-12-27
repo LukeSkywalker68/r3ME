@@ -1,5 +1,6 @@
-//! One TV, spoken to over the home network as Silo's own phone apps do: its state as it changes, and commands that it
-//! says it took. This side says it is an integration and passive, so the TV shows nothing of it on screen.
+//! One TV, spoken to over the home network as Silo's own phone apps do: its state as it changes, commands that it says it
+//! took, and what it takes to start a title there (`start`). This side says it is an integration and passive, so the TV
+//! shows nothing of it on screen.
 //!
 //! A frame is its length in four bytes and a JSON message. The key of the TLS under it is the same in every Silo app, so
 //! it hides nothing from anybody at home: nothing secret is ever sent this way.
@@ -10,11 +11,13 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{Error, ErrorKind};
+use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::TcpStream;
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio::time::Instant;
 
 /// Silo's, in every app: `SiloControlTLS`.
@@ -28,18 +31,27 @@ const SILENCE: Duration = Duration::from_secs(12);
 const RECEIPT: Duration = Duration::from_secs(4);
 /// The TV's clock and this one's may drift this far apart before the position shown is put right.
 const DRIFT: f64 = 0.75;
-/// What this side can take: `SiloControlFeature`.
-const FEATURES: [&str; 3] = ["close_reason", "context_actions_v1", RECEIPTS];
+/// What this side can take: `SiloControlFeature`. That it cannot ask whether another profile's title may be replaced is
+/// not among them, so the TV just does it: the remote has asked by then.
+const FEATURES: [&str; 4] = ["close_reason", "resume_token", "context_actions_v1", RECEIPTS];
 const RECEIPTS: &str = "command_receipt_v1";
+/// Messages of the TV's that can pile up before whoever starts a title has read them.
+const UNREAD: usize = 32;
 
 /// Who this is, to a TV: one that is signed in to another server lets nobody in.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Who {
     pub device_id: String,
     pub device_name: String,
     /// The id Silo's apps make from the server's address, and the server's own.
     pub server: String,
     pub identity: String,
+    /// The server's address as this remote has it.
+    pub address: String,
+    /// The account and the profile a title is started as. The account may be empty, where the server does not tell it.
+    pub user: String,
+    pub profile: String,
+    pub profile_name: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -65,6 +77,14 @@ pub struct State {
     pub content_id: Option<String>,
     pub session_id: Option<String>,
     pub is_playing: bool,
+    /// The title is on its way: until it is there, it may have no session yet.
+    pub is_loading: bool,
+    /// Why it does not play, in the TV's words.
+    pub error: Option<String>,
+    /// What it is, for a title the server says nothing of, such as a channel.
+    pub title: Option<String>,
+    pub subtitle: Option<String>,
+    pub poster_url: Option<String>,
     pub current_time: f64,
     pub duration: f64,
     pub audio_tracks: Vec<TvTrack>,
@@ -121,12 +141,37 @@ impl Command {
 /// Whether the TV took a command.
 type Receipt = oneshot::Sender<Result<(), String>>;
 
+enum Order {
+    Command(Command, Receipt),
+    /// A message of this type, its content under this key.
+    Say(&'static str, &'static str, Value),
+}
+
+/// What a TV says of itself as it answers.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct Hello {
+    device_id: String,
+    device_name: String,
+    features: Vec<String>,
+}
+
 /// A TV that let us in. The conversation ends when the last of these is dropped.
 #[derive(Clone)]
 pub struct Tv {
+    /// What it is called: the server's list of devices has the same name.
+    pub name: String,
+    /// Its own id, which it keeps, and where it is reached until its app is closed.
+    pub id: String,
+    pub at: SocketAddr,
+    pub transport: Transport,
+    features: Arc<Vec<String>>,
     state: watch::Receiver<Option<Playing>>,
-    commands: mpsc::UnboundedSender<(Command, Receipt)>,
+    orders: mpsc::UnboundedSender<Order>,
+    said: broadcast::Sender<Value>,
 }
+
+const GONE: &str = "The TV is gone";
 
 impl Tv {
     /// What it plays; the sender is gone once the TV is.
@@ -136,9 +181,23 @@ impl Tv {
 
     pub async fn tell(&self, command: Command) -> Result<(), String> {
         let (receipt, taken) = oneshot::channel();
-        let gone = || "The TV is gone".to_string();
-        self.commands.send((command, receipt)).map_err(|_| gone())?;
-        tokio::time::timeout(RECEIPT, taken).await.map_err(|_| "The TV did not answer".to_string())?.map_err(|_| gone())?
+        self.orders.send(Order::Command(command, receipt)).map_err(|_| GONE.to_string())?;
+        tokio::time::timeout(RECEIPT, taken).await.map_err(|_| "The TV did not answer".to_string())?.map_err(|_| GONE.to_string())?
+    }
+
+    /// Whether the TV's app is new enough for this.
+    pub(crate) fn knows(&self, feature: &str) -> bool {
+        self.features.iter().any(|f| f == feature)
+    }
+
+    /// Sends a message as it is. `false` once the TV is gone.
+    pub(crate) fn say(&self, kind: &'static str, key: &'static str, content: Value) -> bool {
+        self.orders.send(Order::Say(kind, key, content)).is_ok()
+    }
+
+    /// What the TV says from now on, besides its state and its receipts.
+    pub(crate) fn hear(&self) -> broadcast::Receiver<Value> {
+        self.said.subscribe()
     }
 }
 
@@ -224,18 +283,19 @@ pub async fn connect(tv: &Found, who: &Who) -> std::io::Result<Tv> {
     // Reading a record cannot be broken off halfway, so it is a task of its own.
     let (heard, messages) = mpsc::channel(64);
     tokio::spawn(listen(input, heard));
-    let (state_tx, mut state) = watch::channel(None);
-    let (commands, orders) = mpsc::unbounded_channel();
+    let (state_tx, state) = watch::channel(None);
+    let (orders_tx, orders) = mpsc::unbounded_channel();
     let let_in = oneshot::channel();
-    let talk = Talk { output, state: state_tx, receipts: false, pending: HashMap::new(), number: 0 };
+    let said = broadcast::channel(UNREAD).0;
+    let talk = Talk { output, state: state_tx, said: said.clone(), hello: Hello::default(), receipts: false, pending: HashMap::new(), number: 0 };
     tokio::spawn(talk.run(who.clone(), messages, orders, let_in.0));
-    match tokio::time::timeout(CONNECT, let_in.1).await {
-        Ok(Ok(())) => {}
+    let hello = match tokio::time::timeout(CONNECT, let_in.1).await {
+        Ok(Ok(hello)) => hello,
         Ok(Err(_)) => return Err(ErrorKind::PermissionDenied.into()),
         Err(_) => return Err(ErrorKind::TimedOut.into()),
-    }
-    state.mark_unchanged();
-    Ok(Tv { state, commands })
+    };
+    let name = if hello.device_name.is_empty() { tv.name.clone() } else { hello.device_name };
+    Ok(Tv { name, id: hello.device_id, at: tv.at, transport: tv.transport, features: Arc::new(hello.features), state, orders: orders_tx, said })
 }
 
 async fn listen(mut input: Input, heard: mpsc::Sender<Value>) {
@@ -263,6 +323,9 @@ async fn listen(mut input: Input, heard: mpsc::Sender<Value>) {
 struct Talk {
     output: Output,
     state: watch::Sender<Option<Playing>>,
+    /// Passed on as it is, for whoever starts a title.
+    said: broadcast::Sender<Value>,
+    hello: Hello,
     /// The TV says of each command whether it took it.
     receipts: bool,
     pending: HashMap<String, Receipt>,
@@ -270,7 +333,7 @@ struct Talk {
 }
 
 impl Talk {
-    async fn run(mut self, who: Who, mut messages: mpsc::Receiver<Value>, mut orders: mpsc::UnboundedReceiver<(Command, Receipt)>, let_in: oneshot::Sender<()>) {
+    async fn run(mut self, who: Who, mut messages: mpsc::Receiver<Value>, mut orders: mpsc::UnboundedReceiver<Order>, let_in: oneshot::Sender<Hello>) {
         let mut let_in = Some(let_in);
         loop {
             let done = tokio::select! {
@@ -279,7 +342,8 @@ impl Talk {
                     Ok(None) | Err(_) => return,
                 },
                 order = orders.recv() => match order {
-                    Some((command, receipt)) => self.order(command, receipt).await,
+                    Some(Order::Command(command, receipt)) => self.order(command, receipt).await,
+                    Some(Order::Say(kind, key, content)) => self.output.say(kind, Some((key, content))).await,
                     // Nobody is interested any more.
                     None => {
                         let _ = self.output.say("close", None).await;
@@ -293,11 +357,12 @@ impl Talk {
         }
     }
 
-    async fn heard(&mut self, message: &Value, who: &Who, let_in: &mut Option<oneshot::Sender<()>>) -> std::io::Result<()> {
+    async fn heard(&mut self, message: &Value, who: &Who, let_in: &mut Option<oneshot::Sender<Hello>>) -> std::io::Result<()> {
         match message["type"].as_str().unwrap_or_default() {
             "hello" => {
                 let hello = &message["hello"];
-                self.receipts = hello["features"].as_array().is_some_and(|all| all.iter().any(|f| f == RECEIPTS));
+                self.hello = serde_json::from_value(hello.clone()).unwrap_or_default();
+                self.receipts = self.hello.features.iter().any(|f| f == RECEIPTS);
                 let same = |theirs: &Value, ours: &str| !ours.is_empty() && theirs.as_str() == Some(ours);
                 if !same(&hello["serverIdentity"], &who.identity) && !same(&hello["serverId"], &who.server) {
                     return Err(Error::new(ErrorKind::PermissionDenied, "signed in to another server"));
@@ -313,13 +378,13 @@ impl Talk {
             }
             "ping" => self.output.say("pong", None).await?,
             "state" => {
-                // The first state is what tells that it let us in.
-                if let Some(let_in) = let_in.take() {
-                    let _ = let_in.send(());
-                }
                 match serde_json::from_value::<State>(message["state"].clone()) {
                     Ok(state) => self.plays(state),
                     Err(e) => tracing::warn!("silo tv state: {e}"),
+                }
+                // The first state is what tells that it let us in.
+                if let Some(let_in) = let_in.take() {
+                    let _ = let_in.send(self.hello.clone());
                 }
             }
             "command_receipt" => {
@@ -329,7 +394,12 @@ impl Talk {
                     let _ = waiting.send(taken.then_some(()).ok_or_else(|| format!("The TV did not take it: {}", receipt["code"].as_str().unwrap_or("no reason given"))));
                 }
             }
-            "error" => tracing::info!("silo tv: {}", message["error"]["message"].as_str().or(message["error"]["code"].as_str()).unwrap_or("error")),
+            kind @ ("error" | "handoff_challenge" | "handoff_ready" | "handoff_cancel") => {
+                if let Some(why) = message["error"]["message"].as_str().or(message["handoffCancel"]["message"].as_str()) {
+                    tracing::info!("silo tv {}: {kind}: {why}", self.hello.device_name);
+                }
+                let _ = self.said.send(message.clone());
+            }
             "close" => return Err(Error::new(ErrorKind::ConnectionAborted, message["close"]["reason"].as_str().unwrap_or("closed").to_string())),
             _ => {}
         }

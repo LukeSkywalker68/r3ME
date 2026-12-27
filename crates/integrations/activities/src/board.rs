@@ -185,6 +185,11 @@ impl Board {
         Sources { current: self.current.as_deref().and_then(|id| self.name(id)).unwrap_or_default(), list: self.names() }
     }
 
+    /// An order is still being carried out, or waits for the core to begin with it.
+    pub fn is_under_way(&self) -> bool {
+        self.runs.iter().any(|r| r.failed.is_none())
+    }
+
     /// How far the last order still under way has got, or else the last that failed. Nothing is said of one the core
     /// has not begun with: most of those are done at once.
     pub fn progress(&self) -> Option<Progress> {

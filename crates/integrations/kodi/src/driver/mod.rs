@@ -111,7 +111,7 @@ impl Kodi {
                     UiIntent::Audio(i) => pick_audio(&kodi, i),
                     UiIntent::Subtitle(i) => pick_subtitle(&kodi, i),
                     // The wall mirrors Kodi's own list, which only its keys move.
-                    UiIntent::Focus(_) | UiIntent::Select | UiIntent::Back | UiIntent::NowPlaying => {}
+                    UiIntent::Focus(_) | UiIntent::Select | UiIntent::Back | UiIntent::NowPlaying | UiIntent::Picked => {}
                 }
             }
         });

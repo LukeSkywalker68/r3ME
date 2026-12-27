@@ -12,7 +12,7 @@ use crate::tls::{client_config, dial};
 use rustls::ClientConfig;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, watch, Notify};
 use r3cui_sdk::ws::Backoff;
 
 /// The TV pings every 5 s when nothing else is said; three missed pings and it hangs up, so we do the same.
@@ -25,15 +25,18 @@ type Outbox = Arc<Mutex<Option<mpsc::UnboundedSender<RemoteMessage>>>>;
 pub struct AndroidTvHandle {
     state: watch::Receiver<TvState>,
     outbox: Outbox,
+    heard: watch::Receiver<u64>,
+    hurry: Arc<Notify>,
 }
 
 /// Starts following the TV on the current tokio runtime. It connects in the background and keeps doing so.
 pub fn connect(endpoint: impl Into<Endpoint>, credentials: &Credentials) -> Result<AndroidTvHandle> {
     let config = client_config(credentials)?;
     let (state_tx, state) = watch::channel(TvState::default());
-    let outbox = Outbox::default();
-    tokio::spawn(run(endpoint.into(), config, state_tx, outbox.clone()));
-    Ok(AndroidTvHandle { state, outbox })
+    let (outbox, hurry) = (Outbox::default(), Arc::<Notify>::default());
+    let (heard_tx, heard) = watch::channel(0);
+    tokio::spawn(run(endpoint.into(), config, state_tx, heard_tx, outbox.clone(), hurry.clone()));
+    Ok(AndroidTvHandle { state, outbox, heard, hurry })
 }
 
 impl AndroidTvHandle {
@@ -43,6 +46,17 @@ impl AndroidTvHandle {
 
     pub fn watch(&self) -> watch::Receiver<TvState> {
         self.state.clone()
+    }
+
+    /// Goes up with everything the TV says. It has no word for having taken a command, but pings all the time, so one
+    /// that is heard from after a command was there to take it.
+    pub fn heard(&self) -> watch::Receiver<u64> {
+        self.heard.clone()
+    }
+
+    /// Tries to connect now, rather than after the pause under way.
+    pub fn hurry(&self) {
+        self.hurry.notify_waiters();
     }
 
     pub fn send_key(&self, key: KeyCode, direction: Direction) -> Result<()> {
@@ -65,13 +79,13 @@ impl AndroidTvHandle {
     }
 }
 
-async fn run(endpoint: Endpoint, config: Arc<ClientConfig>, state: watch::Sender<TvState>, outbox: Outbox) {
+async fn run(endpoint: Endpoint, config: Arc<ClientConfig>, state: watch::Sender<TvState>, heard: watch::Sender<u64>, outbox: Outbox, hurry: Arc<Notify>) {
     let mut backoff = Backoff::new();
     loop {
         backoff.begin_attempt();
         let started = Instant::now();
         let ended = tokio::select! {
-            ended = follow(&endpoint, config.clone(), &state, &outbox) => ended,
+            ended = follow(&endpoint, config.clone(), &state, &heard, &outbox) => ended,
             () = state.closed() => return,
         };
         *outbox.lock().unwrap() = None;
@@ -81,13 +95,14 @@ async fn run(endpoint: Endpoint, config: Arc<ClientConfig>, state: watch::Sender
         state.send_replace(TvState::down(link));
         tokio::select! {
             () = tokio::time::sleep(backoff.delay()) => {}
+            () = hurry.notified() => {}
             () = state.closed() => return,
         }
     }
 }
 
 /// One connection's life; returns why it ended.
-async fn follow(endpoint: &Endpoint, config: Arc<ClientConfig>, state: &watch::Sender<TvState>, outbox: &Outbox) -> Error {
+async fn follow(endpoint: &Endpoint, config: Arc<ClientConfig>, state: &watch::Sender<TvState>, heard: &watch::Sender<u64>, outbox: &Outbox) -> Error {
     let tv = match dial(endpoint, endpoint.remote_port, config).await {
         Ok(tv) => tv,
         Err(e) => return e,
@@ -100,6 +115,7 @@ async fn follow(endpoint: &Endpoint, config: Arc<ClientConfig>, state: &watch::S
             tokio::select! {
                 incoming = tokio::time::timeout(IDLE, channel.recv::<RemoteMessage>()) => {
                     let message = incoming.map_err(|_| Error::Timeout)??;
+                    heard.send_modify(|n| *n += 1);
                     if let Some(reply) = react(&message, &mut active, state) {
                         channel.send(&reply).await?;
                     }

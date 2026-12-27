@@ -206,7 +206,7 @@ fn ui_intent(s: &mut State, i: UiIntent) {
         }
         UiIntent::Focus(at) => s.focus = at.min(SHELF.len() - 1),
         UiIntent::Select => key(s, RemoteKey::Select),
-        UiIntent::Back | UiIntent::NowPlaying => {}
+        UiIntent::Back | UiIntent::NowPlaying | UiIntent::Picked => {}
     }
 }
 

@@ -245,7 +245,7 @@ impl Order {
 
     /// It takes a streamer that is on: all but switching it on, and what is not for it at all.
     fn needs_an_answer(&self) -> bool {
-        !matches!(self, Self::Power(_) | Self::Ui(UiIntent::Shown(_)))
+        !matches!(self, Self::Power(_) | Self::Ui(UiIntent::Shown(_) | UiIntent::Picked))
     }
 
     /// Whether `self`, still to come, makes `earlier` needless.

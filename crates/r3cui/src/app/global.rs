@@ -6,7 +6,7 @@ use crate::app::swatch;
 use crate::app::optimistic::Optimistic;
 use r3cui_sdk::api::{Health, PowerIntent, SourceIntent, Sources, Status, Volume, VolumeIntent};
 use host::{Host, Input, Role};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How long the slider's level wins outright, and the longest it is shown while the device hasn't reported it.
 const SLIDER_HOLD: Duration = Duration::from_millis(1500);
@@ -15,6 +15,8 @@ const SLIDER_SETTLE: Duration = Duration::from_secs(6);
 const SWITCH_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a power change made here is believed before the device's own report wins again.
 const POWER_TIMEOUT: Duration = Duration::from_secs(120);
+/// An input that is not on this long after it was picked is not waited for any more.
+const ARRIVE_WITHIN: Duration = Duration::from_secs(180);
 
 pub(crate) struct Global {
     volume: Optimistic<i32>,
@@ -26,6 +28,8 @@ pub(crate) struct Global {
     mute: Optimistic<bool>,
     /// The activity that was last heard to have failed.
     failed: Option<u32>,
+    /// The input picked here last, until the user is there.
+    picked: Option<(String, Instant)>,
 }
 
 /// What the screen shows of global control.
@@ -54,6 +58,7 @@ impl Default for Global {
             power: Optimistic::new(Duration::ZERO, POWER_TIMEOUT),
             mute: Optimistic::new(Duration::ZERO, SLIDER_SETTLE),
             failed: None,
+            picked: None,
         }
     }
 }
@@ -100,6 +105,27 @@ impl Global {
     pub(crate) fn device_moved(&mut self, host: &Host) -> bool {
         let Some(now) = host.sources().map(|s| s.current).filter(|now| !now.is_empty()) else { return false };
         self.seen.replace(now.clone()).is_some_and(|before| before != now)
+    }
+
+    /// The user picked this input, one of the device's or a hand-made one.
+    pub(crate) fn picked(&mut self, id: &str) {
+        self.picked = Some((id.to_string(), Instant::now()));
+    }
+
+    /// Whether the user has got to the input they picked, said once: the device has it, and all that was to come on for
+    /// it is on.
+    pub(crate) fn arrived(&mut self, host: &Host) -> bool {
+        let Some((id, since)) = &self.picked else { return false };
+        let now = self.view(host);
+        if now.input != *id || since.elapsed() > ARRIVE_WITHIN {
+            self.picked = None;
+            return false;
+        }
+        let there = now.on && !now.switching && !host.under_way();
+        if there {
+            self.picked = None;
+        }
+        there
     }
 
     pub(crate) fn select_input(&mut self, host: &Host, id: String) {
@@ -345,6 +371,58 @@ mod tests {
         now(&mut global);
         fake.set_progress(failed(2));
         assert!(now(&mut global).1);
+    }
+
+    #[tokio::test]
+    async fn the_user_is_at_an_input_once_all_for_it_is_on() {
+        use host::testing::{Fakes, FAKE_OWN_KEYS};
+        use host::{Binding, Modules};
+        use r3cui_sdk::api::Power;
+        let fakes = Fakes::default();
+        let mut m = Modules::default();
+        m.add_driver(FAKE_OWN_KEYS.id, Default::default());
+        m.bind(Role::Source, Some(Binding { driver: FAKE_OWN_KEYS.id.into(), target: FAKE_OWN_KEYS.id.into() }));
+        let own = m.add_input("Silo", None, None).unwrap();
+        let mut host = Host::new(fakes.registry(), m.clone());
+        let fake = fakes.get(FAKE_OWN_KEYS.id);
+        let report = |current: &str, on| {
+            fake.set_sources(Sources { current: current.into(), list: vec!["Film".into(), "TV".into()] });
+            fake.set_power(Power { on });
+        };
+        let mut global = Global::default();
+        report("TV", true);
+        global.heard(&host);
+        assert!(!global.arrived(&host), "nothing was picked");
+
+        let pick = |id: &str, global: &mut Global| {
+            global.picked(id);
+            global.select_input(&host, id.into());
+        };
+        pick("Film", &mut global);
+        assert!(!global.arrived(&host), "the device is still at the TV");
+        fake.set_under_way(true);
+        report("Film", true);
+        global.heard(&host);
+        assert!(!global.arrived(&host), "its steps are still being run");
+        fake.set_under_way(false);
+        assert!(global.arrived(&host));
+        assert!(!global.arrived(&host), "said once");
+        pick("Film", &mut global);
+        global.heard(&host);
+        assert!(global.arrived(&host), "picked again, though it was on");
+
+        pick("TV", &mut global);
+        report("TV", false);
+        global.heard(&host);
+        assert!(!global.arrived(&host), "not while it is off");
+        report("Film", true);
+        global.heard(&host);
+        assert!(!global.arrived(&host) && global.picked.is_none(), "gone elsewhere meanwhile");
+
+        m.current = Some(own.clone());
+        host.apply(m);
+        global.picked(&own);
+        assert!(global.arrived(&host), "a hand-made one is there at once");
     }
 
     #[test]

@@ -270,6 +270,8 @@ pub enum UiIntent {
     Back,
     /// From the library to what plays.
     NowPlaying,
+    /// The user has just gone to this input, and what it takes is on: the driver's program can be opened there.
+    Picked,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -570,13 +572,24 @@ pub type PairStart = Pin<Box<dyn Future<Output = Result<Box<dyn Pairer>, PairErr
 
 pub type Targets<'a> = Pin<Box<dyn Future<Output = Vec<Target>> + Send + 'a>>;
 
-/// Opens links on the box the user watches, through that box's own driver: `silo://play/…` starts a title in its app,
-/// whether or not that is open.
+/// A box that opens links in its apps.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LinkBox {
+    pub id: String,
+    pub name: String,
+    /// Where it is reached, as set up.
+    pub address: String,
+    /// It is what the input on now is about: that has its buttons, or else is called after it. Of one box at most.
+    pub watched: bool,
+}
+
+/// Opens links on the boxes set up, through their own drivers: `silo://play/…` starts a title in its app, whether or not
+/// that is open.
 pub trait Links: Send + Sync {
-    /// The box they are opened on, by name. `None` when there is none, or no telling which of several.
-    fn on(&self) -> Option<String>;
-    /// Opens one there, or gives the reason why not, in words for the user. `None` when there is no box.
-    fn open(&self, link: &str) -> Option<Answer<()>>;
+    /// The boxes that can be told.
+    fn boxes(&self) -> Vec<LinkBox>;
+    /// Opens one on the box `id`, or gives the reason why not, in words for the user. `None` when that box is gone.
+    fn open(&self, id: &str, link: &str) -> Option<Answer<()>>;
 }
 
 /// A running driver.
@@ -633,8 +646,12 @@ pub trait Driver: Send + Sync {
     fn open_link(&self, _link: &str) -> Option<Answer<()>> {
         None
     }
-    /// The box the user watches, for a driver whose own app runs there.
-    fn links(&self, _box: Arc<dyn Links>) {}
+    /// The boxes that open links, for a driver whose own app runs on one.
+    fn links(&self, _boxes: Arc<dyn Links>) {}
+    /// Whether what was asked for here is still being done, such as the steps that bring an activity on.
+    fn under_way(&self) -> Option<watch::Receiver<bool>> {
+        None
+    }
     /// How far what this remote last asked for has got, for a driver that takes several steps to it. One that failed is
     /// said until something else is asked for.
     fn progress(&self) -> Option<watch::Receiver<Option<Progress>>> {

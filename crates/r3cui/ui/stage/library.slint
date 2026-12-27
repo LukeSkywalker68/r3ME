@@ -624,10 +624,11 @@ export component Library inherits Rectangle {
             play-pause => { root.play-pause(); }
         }
         if root.notice != "": Rectangle {
-            y: root.height - root.foot - (root.wall-style == WallStyle.inline ? 84px : root.wall-style == WallStyle.sheet ? 520px : 300px);
+            // A long one takes more lines: upwards, away from the words, or on the sheet into the room under the posters.
+            y: root.height - root.foot - (root.wall-style == WallStyle.sheet ? 520px : (root.wall-style == WallStyle.inline ? 36px : 252px) + self.height);
             width: min(root.width - 48px, notice-text.preferred-width + 40px);
             x: (root.width - self.width) / 2;
-            height: 48px;
+            height: max(48px, notice-text.preferred-height + 26px);
             border-radius: 24px;
             background: #16181BF2;
             border-width: 1px;
@@ -638,7 +639,7 @@ export component Library inherits Rectangle {
                 height: 100%;
                 horizontal-alignment: center;
                 vertical-alignment: center;
-                overflow: elide;
+                wrap: word-wrap;
                 text: root.notice;
                 font-size: Type.body;
                 color: Theme.text;

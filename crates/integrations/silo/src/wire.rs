@@ -1,6 +1,7 @@
 //! Silo's values, as far as the remote reads them. Everything a server may leave out has a default.
 
 use serde::{Deserialize, Serialize};
+use std::net::SocketAddr;
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
@@ -45,6 +46,13 @@ impl Capabilities {
 #[serde(default)]
 pub struct Identity {
     pub server_id: String,
+}
+
+/// The account this remote is signed in to.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Account {
+    pub id: String,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -246,6 +254,9 @@ pub struct Device {
     pub audio_track_id: String,
     pub subtitle_track_id: String,
     pub subtitles_off: bool,
+    /// Where it is reached at home, when it is a TV there. One the server does not list has no id.
+    #[serde(skip)]
+    pub home: Option<SocketAddr>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -297,6 +308,15 @@ pub struct DeviceStart {
     pub verification_uri_complete: String,
     pub interval: u64,
     pub expires_in: u64,
+}
+
+/// What a device waits to be approved for.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct DeviceRequest {
+    pub match_code: String,
+    pub client_purpose: String,
+    pub temporary: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

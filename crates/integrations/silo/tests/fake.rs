@@ -229,31 +229,63 @@ async fn a_touch_plays_a_title_at_once_and_asks_before_it_ends_another() {
 /// The box under the TV, which opens Silo on what it is told to.
 struct Shield {
     fake: FakeSilo,
+    /// Its Silo, when it is one to be found at home.
+    tv: Option<FakeTv>,
+    boxes: Vec<LinkBox>,
+    /// Its Silo opens, and makes nothing of the title in a link.
+    only_opens: bool,
     links: Mutex<Vec<String>>,
 }
 
+const SHIELD: &str = "Nvidia Shield";
+
+fn a_box(name: &str, address: &str, watched: bool) -> LinkBox {
+    LinkBox { id: name.into(), name: name.into(), address: address.into(), watched }
+}
+
 impl Links for Shield {
-    fn on(&self) -> Option<String> {
-        Some("Nvidia Shield".into())
+    fn boxes(&self) -> Vec<LinkBox> {
+        self.boxes.clone()
     }
 
-    fn open(&self, link: &str) -> Option<Answer<()>> {
-        self.links.lock().unwrap().push(link.into());
-        let content = link.strip_prefix("silo://play/")?.split('?').next()?.to_string();
-        let fake = self.fake.clone();
+    fn open(&self, id: &str, link: &str) -> Option<Answer<()>> {
+        self.links.lock().unwrap().push(format!("{id}: {link}"));
+        let content = link.strip_prefix("silo://play/").and_then(|rest| rest.split('?').next()).map(str::to_string);
+        let (fake, tv, content) = (self.fake.clone(), self.tv.clone(), content.filter(|_| !self.only_opens));
         Some(Box::pin(async move {
             tokio::time::sleep(Duration::from_millis(200)).await;
-            fake.tv_on(true);
-            fake.plays(&content, 30.0);
+            match (tv, content) {
+                (Some(tv), content) => {
+                    tv.open();
+                    if let Some(content) = content {
+                        tv.play("by-link", &content, 30.0);
+                    }
+                }
+                (None, Some(content)) => {
+                    fake.tv_on(true);
+                    fake.plays(&content, 30.0);
+                }
+                (None, None) => fake.tv_on(true),
+            }
             Ok(())
         }))
     }
 }
 
-fn shield(fake: &FakeSilo, silo: &Silo) -> Arc<Shield> {
-    let shield = Arc::new(Shield { fake: fake.clone(), links: Mutex::default() });
+impl Shield {
+    fn opened(&self) -> Vec<String> {
+        self.links.lock().unwrap().clone()
+    }
+}
+
+fn boxes(fake: &FakeSilo, silo: &Silo, tv: Option<&FakeTv>, boxes: Vec<LinkBox>) -> Arc<Shield> {
+    let shield = Arc::new(Shield { fake: fake.clone(), tv: tv.cloned(), boxes, only_opens: false, links: Mutex::default() });
     silo.links(shield.clone());
     shield
+}
+
+fn shield(fake: &FakeSilo, silo: &Silo) -> Arc<Shield> {
+    boxes(fake, silo, None, vec![a_box(SHIELD, "192.168.1.28", false)])
 }
 
 #[tokio::test]
@@ -270,7 +302,7 @@ async fn with_silo_closed_on_the_tv_its_box_opens_it_on_the_title() {
     until(&mut stage, |s| s.library.as_ref().is_some_and(|l| l.notice == "Opening Silo on Nvidia Shield…")).await;
     let m = until(&mut stage, |s| s.library.is_none()).await.media.unwrap();
     assert_eq!((m.title.as_str(), m.position.as_secs()), ("A003", 30));
-    assert_eq!(*shield.links.lock().unwrap(), ["silo://play/film-3?type=movie"]);
+    assert_eq!(shield.opened(), ["Nvidia Shield: silo://play/film-3?type=movie"]);
     assert_eq!(fake.called("operations launch"), 0);
 }
 
@@ -284,7 +316,7 @@ async fn a_tv_that_does_not_answer_the_server_is_opened_by_its_box() {
     until(&mut stage, |s| heading(s) == "MOVIES").await;
     press(&silo, &[RemoteKey::Select]);
     until(&mut stage, |s| s.library.is_none() && s.media.is_some()).await;
-    assert_eq!((fake.called("operations launch"), shield.links.lock().unwrap().len()), (1, 1));
+    assert_eq!((fake.called("operations launch"), shield.opened().len()), (1, 1));
 }
 
 #[tokio::test]
@@ -296,8 +328,9 @@ async fn without_redis_the_box_plays_it_and_that_is_all_there_is_to_say() {
     press(&silo, &[RemoteKey::Right, RemoteKey::Select]);
     until(&mut stage, |s| heading(s) == "MOVIES").await;
     press(&silo, &[RemoteKey::Select]);
-    until(&mut stage, |s| s.library.as_ref().is_some_and(|l| l.notice == "Nvidia Shield was told to play it")).await;
-    assert_eq!(shield.links.lock().unwrap().len(), 1);
+    let told = |s: &Stage| s.library.as_ref().is_some_and(|l| l.notice == "Nvidia Shield was told to play it");
+    tokio::time::timeout(Duration::from_secs(20), stage.wait_for(told)).await.expect("in time").unwrap();
+    assert_eq!(shield.opened().len(), 1);
 }
 
 #[tokio::test]
@@ -338,7 +371,13 @@ async fn with_no_tv_open_the_wall_says_so() {
     press(&silo, &[RemoteKey::Select]);
     until(&mut stage, |s| s.library.as_ref().is_some_and(|l| l.notice == "Starting A000…")).await;
     let said = tokio::time::timeout(Duration::from_secs(12), stage.wait_for(|s| s.library.as_ref().is_some_and(|l| l.notice.starts_with("Open Silo")))).await.unwrap().unwrap().clone();
-    assert_eq!(said.library.unwrap().notice, "Open Silo on Living room first");
+    assert!(said.library.unwrap().notice.starts_with("Open Silo on Living room first. "));
+
+    // Two boxes, and nothing tells which of them the TV is on.
+    let _boxes = boxes(&fake, &silo, None, vec![a_box("Apple TV", "192.168.1.40", false), a_box(SHIELD, "192.168.1.28", false)]);
+    press(&silo, &[RemoteKey::Select]);
+    let said = tokio::time::timeout(Duration::from_secs(12), stage.wait_for(|s| s.library.as_ref().is_some_and(|l| l.notice.ends_with("the remote of this input.")))).await;
+    assert!(said.is_ok());
 }
 
 #[tokio::test]
@@ -379,16 +418,16 @@ async fn profiles_and_devices_are_offered_by_name_and_the_remote_refuses_to_play
 }
 
 #[tokio::test]
-async fn a_server_without_redis_has_a_library_and_says_that_it_plays_nothing() {
+async fn a_server_without_redis_is_not_asked_for_what_it_said_it_has_not() {
     let fake = FakeSilo::start().await;
     fake.no_redis();
     let (silo, _ui, mut stage) = shown(&fake, &[]).await;
-    until(&mut stage, |s| s.library.as_ref().is_some_and(|l| l.notice == "This Silo server cannot control other devices")).await;
     press(&silo, &[RemoteKey::Right, RemoteKey::Select]);
     until(&mut stage, |s| heading(s) == "MOVIES").await;
     press(&silo, &[RemoteKey::Select]);
-    until(&mut stage, |s| s.library.as_ref().is_some_and(|l| l.notice == "This Silo server cannot start titles on a TV")).await;
-    assert_eq!((fake.called("/playback/remote/sync"), fake.called("/playback/remote/operations")), (0, 0), "it is not asked for what it said it has not");
+    let said = tokio::time::timeout(Duration::from_secs(12), stage.wait_for(|s| s.library.as_ref().is_some_and(|l| l.notice.starts_with("Open Silo")))).await.unwrap().unwrap().clone();
+    assert_eq!(said.library.unwrap().notice, "Open Silo on your TV first. To have it opened from here, add the TV's box under Integrations.");
+    assert_eq!((fake.called("/playback/remote/sync"), fake.called("/playback/remote/operations")), (0, 0));
 }
 
 #[tokio::test]
@@ -446,6 +485,321 @@ async fn the_server_is_told_which_program_this_is_and_one_without_codes_is_said(
     let silo = Silo::start(&entry(&SPEC, &[(field::SERVER, &fake.address())]));
     let Err(PairError::Failed(why)) = silo.pair().unwrap().await else { panic!("no code to be had") };
     assert_eq!(why, "This server does not let devices sign in with a code");
+}
+
+/// A driver that finds these TVs at home, on screen; the server's own list is as `fake` has it.
+async fn shown_with(fake: &FakeSilo, tvs: &[FakeTv], more: &[(&str, &str)]) -> (Silo, UiPort, watch::Receiver<Stage>) {
+    let address = fake.address();
+    let mut fields = vec![(field::SERVER, address.as_str()), (field::SESSION, REFRESH)];
+    fields.extend(more);
+    let silo = Silo::with_tvs(&entry(&SPEC, &fields), FakeTv::found(tvs));
+    until(&mut silo.status(), |s| s.health == Health::Up).await;
+    let ui = silo.ui().unwrap();
+    ui.send(UiIntent::Shown(true));
+    let mut stage = ui.view.clone();
+    until(&mut stage, |s| s.library.is_some() || s.media.is_some()).await;
+    (silo, ui, stage)
+}
+
+/// Goes to the films, and touches this one.
+async fn touch_film(ui: &UiPort, stage: &mut watch::Receiver<Stage>, at: usize) {
+    if heading(&stage.borrow()) != "MOVIES" {
+        ui.send(UiIntent::Focus(1));
+        ui.send(UiIntent::Select);
+        until(stage, |s| heading(s) == "MOVIES").await;
+    }
+    ui.send(UiIntent::Focus(at));
+    ui.send(UiIntent::Select);
+}
+
+fn notice(s: &Stage) -> &str {
+    s.library.as_ref().map_or("", |l| l.notice.as_str())
+}
+
+/// An Android TV app from before 1.2.0-beta.35, which does not report to the server: the server lists no TV.
+#[tokio::test]
+async fn a_tv_the_server_does_not_list_is_found_at_home_and_plays_what_is_touched() {
+    let (fake, tv) = (FakeSilo::start().await, FakeTv::start("SHIELD", IDENTITY).await);
+    fake.tv_on(false);
+    tv.on_profile("p1");
+    let (silo, ui, mut stage) = shown_with(&fake, std::slice::from_ref(&tv), &[]).await;
+    touch_film(&ui, &mut stage, 4).await;
+    let m = until(&mut stage, |s| s.library.is_none()).await.media.unwrap();
+    assert_eq!((m.title.as_str(), m.position.as_secs(), m.total.as_secs(), m.paused), ("A004", 1800, 6000, false), "from where it was left, and as long as the TV says");
+    assert_eq!((m.audio[0].detail.as_str(), m.audio_current, m.subtitles.len()), ("TrueHD Atmos 7.1", Some(0), 2));
+    assert_eq!(tv.launches()[0]["playback"]["contentId"], "film-4");
+    assert_eq!((&tv.offers()[0]["title"], &tv.offers()[0]["userId"], &tv.offers()[0]["serverURL"]), (&json!("A004"), &json!("7"), &json!(fake.address())));
+
+    ui.send(UiIntent::PlayPause);
+    until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.paused)).await;
+    ui.send(UiIntent::Seek(30));
+    until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.position.as_secs() >= 1830)).await;
+    ui.send(UiIntent::Subtitle(Some(1)));
+    until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.subtitle_current == Some(1))).await;
+
+    ui.send(UiIntent::Back);
+    until(&mut stage, |s| s.library.is_some()).await;
+    touch_film(&ui, &mut stage, 6).await;
+    until(&mut stage, |s| notice(s) == "Tap again to play this instead").await;
+    touch_film(&ui, &mut stage, 6).await;
+    until(&mut stage, |s| s.library.is_none() && s.media.as_ref().is_some_and(|m| m.title == "A006")).await;
+    press(&silo, &[RemoteKey::Stop]);
+    until(&mut stage, |s| s.media.is_none()).await;
+    assert_eq!((fake.called("/playback/remote/operations"), fake.loans().len()), (0, 0), "all of it between the two of them");
+}
+
+/// The remote falls asleep and wakes: the TV is let go, and has to be found again.
+#[tokio::test]
+async fn as_the_remote_wakes_what_played_is_still_there_and_a_key_reaches_the_tv() {
+    let (fake, tv) = (FakeSilo::start().await, FakeTv::start("SHIELD", IDENTITY).await);
+    fake.tv_on(false);
+    tv.play("s1", "film-4", 600.0);
+    let (_silo, ui, mut stage) = shown_with(&fake, std::slice::from_ref(&tv), &[]).await;
+    until(&mut stage, |s| s.media.is_some()).await;
+    ui.send(UiIntent::Shown(false));
+    tv.hung_up_on().await;
+    assert!(stage.borrow_and_update().media.is_some(), "it stands");
+
+    tv.close_to_newcomers();
+    ui.send(UiIntent::Shown(true));
+    ui.send(UiIntent::PlayPause);
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let s = stage.borrow_and_update().clone();
+    assert!(s.library.is_none() && s.media.is_some(), "no wall in between");
+    tv.open();
+    assert_eq!(tv.commands(1).await, [json!({"name": "pause"})], "pressed before the TV was found");
+    until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.paused)).await;
+
+    // It ended meanwhile: the TV says so as soon as it is found.
+    ui.send(UiIntent::Shown(false));
+    tv.hung_up_on().await;
+    tv.stop();
+    ui.send(UiIntent::Shown(true));
+    let wall = tokio::time::timeout(Duration::from_secs(2), stage.wait_for(|s| s.media.is_none() && s.library.is_some())).await.is_ok();
+    assert!(wall);
+
+    // Silo was closed meanwhile: after a moment there is the wall.
+    tv.play("s2", "film-5", 600.0);
+    until(&mut stage, |s| s.media.is_some() && s.library.is_none()).await;
+    ui.send(UiIntent::Shown(false));
+    tv.hung_up_on().await;
+    tv.close();
+    ui.send(UiIntent::Shown(true));
+    let wall = tokio::time::timeout(Duration::from_secs(8), stage.wait_for(|s| s.media.is_none() && s.library.is_some())).await.is_ok();
+    assert!(wall);
+}
+
+#[tokio::test]
+async fn what_the_server_says_nothing_of_goes_by_the_tvs_own_words() {
+    let (fake, tv) = (FakeSilo::start().await, FakeTv::start("SHIELD", IDENTITY).await);
+    tv.play("s1", "channel", 0.0);
+    tv.set("subtitle", json!("The news at eight"));
+    let (_silo, _ui, mut stage) = shown_with(&fake, std::slice::from_ref(&tv), &[]).await;
+    let m = until(&mut stage, |s| s.media.is_some()).await.media.unwrap();
+    assert_eq!((m.title.as_str(), m.subtitle.as_str()), ("On the TV", "The news at eight"));
+}
+
+#[tokio::test]
+async fn a_tv_on_another_profile_is_lent_the_remotes() {
+    let (fake, tv) = (FakeSilo::start().await, FakeTv::start("SHIELD", IDENTITY).await);
+    fake.tv_on(false);
+    tv.on_profile("p2");
+    let (_silo, ui, mut stage) = shown_with(&fake, std::slice::from_ref(&tv), &[]).await;
+    touch_film(&ui, &mut stage, 2).await;
+    let m = until(&mut stage, |s| s.library.is_none()).await.media.unwrap();
+    assert_eq!((m.title.as_str(), fake.loans()), ("A002", vec!["p1".to_string()]));
+
+    let (fake, tv) = (FakeSilo::start().await, FakeTv::start("SHIELD", IDENTITY).await);
+    fake.code_is_for("device_login");
+    tv.on_profile("p2");
+    let (_silo, ui, mut stage) = shown_with(&fake, std::slice::from_ref(&tv), &[]).await;
+    touch_film(&ui, &mut stage, 2).await;
+    until(&mut stage, |s| notice(s) == "The TV asked for something other than to play").await;
+    tv.told_that_nothing_comes_of_it().await;
+    assert_eq!(fake.loans().len(), 0, "nobody signs in with the remote's word");
+}
+
+#[tokio::test]
+async fn without_redis_a_tv_at_home_plays_all_the_same_and_may_say_why_not() {
+    let (fake, tv) = (FakeSilo::start().await, FakeTv::start("SHIELD", IDENTITY).await);
+    fake.no_redis();
+    tv.on_profile("p1");
+    let (_silo, ui, mut stage) = shown_with(&fake, std::slice::from_ref(&tv), &[]).await;
+    tv.launch_fails("watch_party_active", "Leave the Watch Party on the TV first.", 1);
+    touch_film(&ui, &mut stage, 2).await;
+    until(&mut stage, |s| notice(s) == "Leave the Watch Party on the TV first").await;
+    touch_film(&ui, &mut stage, 2).await;
+    until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.title == "A002")).await;
+}
+
+#[tokio::test]
+async fn a_tv_that_does_not_answer_at_home_is_started_through_the_server() {
+    let (fake, tv) = (FakeSilo::start().await, FakeTv::start(TV, IDENTITY).await);
+    tv.mute_handoffs();
+    let (_silo, ui, mut stage) = shown_with(&fake, std::slice::from_ref(&tv), &[]).await;
+    touch_film(&ui, &mut stage, 2).await;
+    until(&mut stage, |s| notice(s) == "Starting A002…").await;
+    eventually("the offer", || tv.offers().len() == 1).await;
+    tv.close();
+    eventually("the server's way", || fake.called("operations launch") == 1).await;
+    until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.title == "A002")).await;
+}
+
+#[tokio::test]
+async fn going_to_silo_opens_it_on_the_box_unless_it_is_open() {
+    let (fake, tv) = (FakeSilo::start().await, FakeTv::start("SHIELD", IDENTITY).await);
+    fake.tv_on(false);
+    tv.on_profile("p1");
+    tv.close();
+    let (silo, ui, mut stage) = shown_with(&fake, std::slice::from_ref(&tv), &[]).await;
+    ui.send(UiIntent::Picked);
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(notice(&stage.borrow()), "", "with no box to open it, it is nothing to speak of");
+    let shield = boxes(&fake, &silo, Some(&tv), vec![a_box(SHIELD, "127.0.0.1", false)]);
+    ui.send(UiIntent::Picked);
+    until(&mut stage, |s| notice(s) == "Opening Silo on Nvidia Shield…").await;
+    until(&mut stage, |s| notice(s).is_empty()).await;
+    assert_eq!(shield.opened(), ["Nvidia Shield: silo://home"]);
+    ui.send(UiIntent::Picked);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(shield.opened().len(), 1, "it is open");
+
+    // Closed again, a title opens it, and is followed from there.
+    tv.close();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    touch_film(&ui, &mut stage, 3).await;
+    let m = until(&mut stage, |s| s.library.is_none()).await.media.unwrap();
+    assert_eq!((m.title.as_str(), shield.opened()[1].as_str()), ("A003", "Nvidia Shield: silo://play/film-3?type=movie"));
+}
+
+#[tokio::test]
+async fn where_the_link_only_opens_silo_the_title_is_started_there_directly() {
+    let (fake, tv) = (FakeSilo::start().await, FakeTv::start("SHIELD", IDENTITY).await);
+    fake.tv_on(false);
+    tv.on_profile("p1");
+    tv.close();
+    let (silo, ui, mut stage) = shown_with(&fake, std::slice::from_ref(&tv), &[]).await;
+    let shield = Arc::new(Shield { fake: fake.clone(), tv: Some(tv.clone()), boxes: vec![a_box(SHIELD, "127.0.0.1", true)], only_opens: true, links: Mutex::default() });
+    silo.links(shield.clone());
+    touch_film(&ui, &mut stage, 3).await;
+    let started = tokio::time::timeout(Duration::from_secs(20), stage.wait_for(|s| s.media.as_ref().is_some_and(|m| m.title == "A003"))).await;
+    assert!(started.is_ok());
+    assert_eq!((shield.opened().len(), tv.launches().len()), (1, 1));
+}
+
+#[tokio::test]
+async fn a_second_touch_changes_nothing_and_another_title_takes_the_first_ones_place() {
+    let (fake, tv) = (FakeSilo::start().await, FakeTv::start("SHIELD", IDENTITY).await);
+    fake.tv_on(false);
+    tv.on_profile("p1");
+    let (_silo, ui, mut stage) = shown_with(&fake, std::slice::from_ref(&tv), &[]).await;
+    touch_film(&ui, &mut stage, 2).await;
+    ui.send(UiIntent::Select);
+    until(&mut stage, |s| s.library.is_none()).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!((tv.offers().len(), tv.launches().len()), (1, 1));
+
+    // The TV is slow to take the next one, and by then it is to be another.
+    ui.send(UiIntent::Back);
+    until(&mut stage, |s| s.library.is_some()).await;
+    tv.launch_fails("launch_pending", "The TV is still starting the last title.", 2);
+    for film in [5, 5, 7, 7] {
+        touch_film(&ui, &mut stage, film).await;
+        until(&mut stage, |s| matches!(notice(s), "Tap again to play this instead" | "Starting A005…" | "Starting A007…")).await;
+    }
+    until(&mut stage, |s| s.library.is_none() && s.media.as_ref().is_some_and(|m| m.title == "A007")).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let titles: Vec<_> = tv.launches().iter().map(|l| l["playback"]["contentId"].clone()).collect();
+    assert_eq!(titles, ["film-2", "film-7"], "the fifth was given up");
+}
+
+/// The server is away as the user goes to Silo, and is back soon.
+#[tokio::test]
+async fn silo_is_opened_once_the_server_has_answered() {
+    let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
+    let tv = FakeTv::start("SHIELD", IDENTITY).await;
+    tv.close();
+    let silo = Silo::with_tvs(&entry(&SPEC, &[(field::SERVER, &addr), (field::SESSION, REFRESH)]), FakeTv::found(std::slice::from_ref(&tv)));
+    until(&mut silo.status(), |s| s.health == Health::Down).await;
+    let ui = silo.ui().unwrap();
+    ui.send(UiIntent::Shown(true));
+    ui.send(UiIntent::Picked);
+    let fake = FakeSilo::at(&addr, vec![], None).await.unwrap();
+    fake.tv_on(false);
+    let shield = boxes(&fake, &silo, Some(&tv), vec![a_box(SHIELD, "127.0.0.1", true)]);
+    let opened = async {
+        while shield.opened().is_empty() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(12), opened).await.expect("in time");
+    assert_eq!(shield.opened(), ["Nvidia Shield: silo://home"]);
+}
+
+#[tokio::test]
+async fn a_title_goes_to_the_box_of_the_input_on_now_and_to_no_other_room() {
+    let (fake, bedroom, tv) = (FakeSilo::start().await, FakeTv::start("Bedroom", IDENTITY).await, FakeTv::start("SHIELD", IDENTITY).await);
+    fake.tv_on(false);
+    for tv in [&bedroom, &tv] {
+        tv.on_profile("p1");
+    }
+    tv.close();
+    let (silo, ui, mut stage) = shown_with(&fake, &[bedroom.clone(), tv.clone()], &[]).await;
+    // By a name for an address, so that the two on this machine can be told apart.
+    let shield = boxes(&fake, &silo, Some(&tv), vec![a_box("Apple TV", "appletv.local", false), a_box(SHIELD, "shield.local", true)]);
+    touch_film(&ui, &mut stage, 3).await;
+    until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.title == "A003")).await;
+    assert_eq!((bedroom.launches().len(), shield.opened().len()), (0, 1), "Silo is open in the bedroom only, so it is opened here");
+    ui.send(UiIntent::Back);
+    touch_film(&ui, &mut stage, 5).await;
+    until(&mut stage, |s| notice(s) == "Tap again to play this instead").await;
+    touch_film(&ui, &mut stage, 5).await;
+    until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.title == "A005")).await;
+    assert_eq!((bedroom.launches().len(), tv.launches().len()), (0, 1));
+}
+
+#[tokio::test]
+async fn where_silo_was_last_open_is_kept_and_tells_one_box_from_another() {
+    let (fake, tv) = (FakeSilo::start().await, FakeTv::start("Living room", IDENTITY).await);
+    fake.tv_on(false);
+    let (silo, _ui, _stage) = shown_with(&fake, std::slice::from_ref(&tv), &[]).await;
+    let kept = until(&mut silo.renewed().unwrap(), |all| all.iter().any(|(k, _)| *k == field::SEEN)).await;
+    let kept: Vec<_> = kept.into_iter().filter(|(k, _)| *k == field::SEEN).map(|(_, v)| v).collect();
+    assert_eq!(kept, ["127.0.0.1 Living room"]);
+    drop(silo);
+
+    tv.close();
+    let (silo, ui, mut stage) = shown_with(&fake, std::slice::from_ref(&tv), &[(field::SEEN, &kept[0])]).await;
+    let shield = boxes(&fake, &silo, Some(&tv), vec![a_box("Apple TV", "192.168.1.40", false), a_box(SHIELD, "127.0.0.1", false)]);
+    ui.send(UiIntent::Picked);
+    until(&mut stage, |s| notice(s) == "Opening Silo on Nvidia Shield…").await;
+    eventually("the link", || shield.opened() == ["Nvidia Shield: silo://home"]).await;
+}
+
+#[tokio::test]
+async fn a_tv_at_home_can_be_picked_to_play_on() {
+    let (fake, tv) = (FakeSilo::start().await, FakeTv::start("SHIELD", IDENTITY).await);
+    let (silo, _ui, _stage) = shown_with(&fake, std::slice::from_ref(&tv), &[]).await;
+    let names = silo.targets(TargetKind::MediaPlayer).await.into_iter().map(|t| t.name).collect::<Vec<_>>();
+    assert_eq!(names, [TV, "SHIELD"]);
+}
+
+/// Changing its setup starts the driver anew.
+#[tokio::test]
+async fn a_driver_that_is_gone_leaves_the_server_and_the_tvs_alone() {
+    let (fake, tv) = (FakeSilo::start().await, FakeTv::start("SHIELD", IDENTITY).await);
+    let (silo, ui, stage) = shown_with(&fake, std::slice::from_ref(&tv), &[]).await;
+    eventually("the TV", || tv.hellos().len() == 1).await;
+    eventually("the poll", || fake.called("/playback/remote/sync") >= 2).await;
+    drop((silo, ui, stage));
+    tv.hung_up_on().await;
+    // The last poll runs out as soon as anything happens; no other follows.
+    let before = fake.called("/playback/remote/sync");
+    for _ in 0..3 {
+        fake.plays("film-1", 0.0);
+        tokio::time::sleep(Duration::from_millis(400)).await;
+    }
+    assert_eq!(fake.called("/playback/remote/sync"), before);
 }
 
 /// The server's TV and the same one at home, playing the second film.

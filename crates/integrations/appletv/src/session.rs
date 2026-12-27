@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 use tokio::net::TcpStream;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, watch, Notify};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 /// The TV says nothing while nothing happens, so a vanished one is noticed by TCP itself: probes after this much
@@ -45,14 +45,15 @@ type Outbox = Arc<Mutex<Option<mpsc::UnboundedSender<Command>>>>;
 pub struct AppleTvHandle {
     state: watch::Receiver<TvState>,
     outbox: Outbox,
+    hurry: Arc<Notify>,
 }
 
 /// Starts following the TV on the current tokio runtime. It connects in the background and keeps doing so.
 pub fn connect(endpoint: impl Into<Endpoint>, credentials: &Credentials) -> AppleTvHandle {
     let (state_tx, state) = watch::channel(TvState::default());
-    let outbox = Outbox::default();
-    tokio::spawn(run(endpoint.into(), credentials.clone(), state_tx, outbox.clone()));
-    AppleTvHandle { state, outbox }
+    let (outbox, hurry) = (Outbox::default(), Arc::<Notify>::default());
+    tokio::spawn(run(endpoint.into(), credentials.clone(), state_tx, outbox.clone(), hurry.clone()));
+    AppleTvHandle { state, outbox, hurry }
 }
 
 impl AppleTvHandle {
@@ -62,6 +63,11 @@ impl AppleTvHandle {
 
     pub fn watch(&self) -> watch::Receiver<TvState> {
         self.state.clone()
+    }
+
+    /// Tries to connect now, rather than after the pause under way.
+    pub fn hurry(&self) {
+        self.hurry.notify_waiters();
     }
 
     /// A button, pressed and released.
@@ -89,7 +95,7 @@ impl AppleTvHandle {
     }
 }
 
-async fn run(mut endpoint: Endpoint, credentials: Credentials, state: watch::Sender<TvState>, outbox: Outbox) {
+async fn run(mut endpoint: Endpoint, credentials: Credentials, state: watch::Sender<TvState>, outbox: Outbox, hurry: Arc<Notify>) {
     let mut backoff = Backoff::new();
     loop {
         backoff.begin_attempt();
@@ -105,6 +111,7 @@ async fn run(mut endpoint: Endpoint, credentials: Credentials, state: watch::Sen
         state.send_replace(TvState::down(link));
         tokio::select! {
             () = tokio::time::sleep(backoff.delay()) => {}
+            () = hurry.notified() => {}
             () = state.closed() => return,
         }
     }

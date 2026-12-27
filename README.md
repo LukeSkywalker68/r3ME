@@ -83,7 +83,7 @@ Give your devices a fixed address in your router, so they are still found after 
 </p>
 
 r3ME works with [Silo](https://siloserver.org). You need a Silo Server the remote can reach, at home or on the internet, and
-Silo's app on your TV (Apple TV, Android TV or Roku), signed in to the same account and profile.
+Silo's app on your TV (Apple TV, Android TV or Roku), signed in to the same server.
 
 1. Add **Silo**, and enter your server's **Address**, such as `silo.example.org`.
 2. The remote shows a code. Scan it with your phone, or open the address under it, check that the codes are the same, and
@@ -91,6 +91,8 @@ Silo's app on your TV (Apple TV, Android TV or Roku), signed in to the same acco
 3. Under **Integrations**, **Inputs**, give your TV's input Silo as its **Screen**. As its **Remote**, pick Silo to have the
    keys browse the library on the remote, or your TV box to have them move around on the TV; the library is then used by
    touch.
+4. To have the remote open Silo on the TV, add the TV's box too: an [Nvidia Shield](#nvidia-shield), another Android TV or an
+   Apple TV. Without it, open Silo on the TV yourself.
 
 <p align="center">
   <img alt="Signing in: a code to approve in Silo" src="docs/images/silo/sign-in.png" width="23%">
@@ -102,7 +104,7 @@ Three settings can stay as they are:
 |---|---|
 | **Profile** | The household's main profile |
 | **Profile PIN** | Only a profile with a PIN needs it |
-| **Play on** | The TV used last, or the first one with Silo open |
+| **Play on** | The TV of the input you are on, or else the one used last |
 
 With the keys on Silo:
 
@@ -126,15 +128,16 @@ By touch:
 
 Good to know:
 
-- **Silo can be closed on the TV** if the remote also has its box, an Nvidia Shield, another Android TV or an Apple TV, among its
-  integrations. The remote then wakes the box and has it open Silo on your title. With more than one box it takes the one that
-  is the input's **Remote**, or that the input is named after. When Silo on the TV asks who is watching, choose there.
-- Without such a box, open Silo on the TV first. The remote says so when it is not.
-- **On the same network as the TV**, the remote talks to Silo's app directly, as Silo's own phone apps do: audio and subtitles
-  switch while the title plays on, and Next skips an intro. Where it cannot, on a guest network or with a Roku that only
-  takes paired phones, it goes through the server; another track then restarts the title at the same spot.
-- What your server does not offer, the remote leaves out. One without Redis has a library, and your box can still be told to
-  play a title, but the remote does not see or control what plays.
+- **On the same network as the TV**, the remote finds every Apple TV and Android TV that has Silo open, and talks to it
+  directly, as Silo's own phone apps do. Audio and subtitles switch while the title plays on, and Next skips an intro.
+- **Any profile will do** on such a TV. One that is on another profile than the remote borrows the remote's for the title, so
+  that it goes on where you left it, and gives it back afterwards.
+- **Silo can be closed on the TV** if the remote also has its box. Picking the input then wakes the box and opens Silo, and a tap
+  on a title opens it right there. With more than one box it takes the one named under **Play on**, or else the input's
+  **Remote**, the one the input is named after, or the one Silo was last open on. When Silo on the TV asks who is watching,
+  choose there.
+- **A TV on another network**, or a Roku, is reached through the server. That takes the same account and profile on both, a
+  server with Redis, and on Android TV Silo 1.2.0-beta.35 or later. Another track then restarts the title at the same spot.
 - In Silo's lists of devices and sessions the remote is called "r3ME remote". It cannot play anything itself.
 
 ## Activities

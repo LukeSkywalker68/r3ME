@@ -63,6 +63,10 @@ struct State {
     /// The PIN's proof it takes.
     proof: String,
     heads: Vec<String>,
+    /// The profiles lent to TVs.
+    loans: Vec<String>,
+    /// What a TV's code turns out to be for.
+    code_is_for: String,
 }
 
 #[derive(Clone)]
@@ -85,7 +89,7 @@ impl FakeSilo {
         let made_up = (0..if films.is_empty() { FILMS } else { 0 }).map(|i| Film { title: format!("{}{:03}", (b'A' + (i * 26 / FILMS) as u8) as char, i), year: 1970 + (i % 50) as i64, minutes: 90 + (i % 60) as i64, rating: 7.5, certificate: "PG-13".into(), ..Default::default() });
         let mut all: Vec<Film> = films.into_iter().chain(made_up).collect();
         all.sort_by_key(|f| f.title.to_lowercase());
-        let state = State { films: all, pictures, devices: vec![json!({ "id": "tv", "name": TV, "platform": "tvos" })], since: BTreeMap::new(), operations: vec![], commands: vec![], calls: vec![], approved: false, signed_out: false, access: 0, unsupported: vec![], asleep: false, pin: None, profile: String::new(), parts_fail: false, redis: true, code_sign_in: true, watchlist: 0, busy: None, proof: "proof".into(), heads: vec![] };
+        let state = State { films: all, pictures, devices: vec![json!({ "id": "tv", "name": TV, "platform": "tvos" })], since: BTreeMap::new(), operations: vec![], commands: vec![], calls: vec![], approved: false, signed_out: false, access: 0, unsupported: vec![], asleep: false, pin: None, profile: String::new(), parts_fail: false, redis: true, code_sign_in: true, watchlist: 0, busy: None, proof: "proof".into(), heads: vec![], loans: vec![], code_is_for: "remote_playback".into() };
         let this = Self { addr: listener.local_addr()?, state: Arc::new(Mutex::new(state)), revision: Arc::new(watch::channel(1).0) };
         tokio::spawn({
             let this = this.clone();
@@ -146,6 +150,16 @@ impl FakeSilo {
     /// From here on parts of a library beyond the first cannot be had, or can again.
     pub fn parts_fail(&self, yes: bool) {
         self.state().parts_fail = yes;
+    }
+
+    /// The profiles lent to TVs, each time one was.
+    pub fn loans(&self) -> Vec<String> {
+        self.state().loans.clone()
+    }
+
+    /// The code a TV shows is for this, and not for playing.
+    pub fn code_is_for(&self, purpose: &str) {
+        self.state().code_is_for = purpose.into();
     }
 
     /// The server has no Redis: it says that it cannot follow devices.
@@ -256,7 +270,7 @@ impl FakeSilo {
             let answer = format!("HTTP/1.1 429 X\r\nRetry-After: {wait}\r\nContent-Type: application/problem+json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len());
             return stream.write_all(answer.as_bytes()).await;
         }
-        let open = path.starts_with("/auth/") || path == "/system/identity";
+        let open = path.starts_with("/auth/") && !path.ends_with("/approve-handoff") || path == "/system/identity";
         let allowed = open || header("authorization") == format!("Bearer access-{}", self.state().access);
         let (status, answer) = if !allowed {
             (401, json!({ "detail": "Sign in" }))
@@ -300,6 +314,14 @@ impl FakeSilo {
                 false => (200, json!({ "status": "pending", "poll_after": 1 })),
             },
             ("POST", ["auth", "device", "cancel"]) => (200, json!({ "status": "canceled" })),
+            ("GET", ["auth", "device"]) => (200, json!({ "status": "pending", "user_code": query.get("code"), "match_code": "warm pony", "client_purpose": self.state().code_is_for, "temporary": true, "device_name": "TV" })),
+            ("POST", ["auth", "device", "approve-handoff"]) => {
+                let mut s = self.state();
+                let profile = s.profile.clone();
+                s.loans.push(profile);
+                (200, json!({ "status": "approved" }))
+            }
+            ("GET", ["account", "me"]) => (200, json!({ "id": "7", "username": "luke", "role": "user" })),
             ("POST", ["auth", "refresh"]) => {
                 let s = self.state();
                 if s.signed_out || !body["refresh_token"].as_str().is_some_and(|t| t.starts_with("refresh-")) {

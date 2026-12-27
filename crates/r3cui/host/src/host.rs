@@ -3,7 +3,7 @@
 
 use r3cui_sdk::activities::Activities;
 use r3cui_sdk::infrared::Infrared;
-use r3cui_sdk::api::{Activate, Driver, KeyLight, Power, PowerIntent, PowerPort, Progress, RemoteKey, SourceIntent, SourcePort, Sources, Stage, Status, UiIntent, Voice, VoiceIntent, VoicePort, Volume, VolumeIntent, VolumePort};
+use r3cui_sdk::api::{Activate, Driver, KeyLight, LinkBox, Power, PowerIntent, PowerPort, Progress, RemoteKey, SourceIntent, SourcePort, Sources, Stage, Status, UiIntent, Voice, VoiceIntent, VoicePort, Volume, VolumeIntent, VolumePort};
 use crate::config::{Binding, DriverEntry, Modules, Role};
 use crate::inputs::{self, Input};
 use crate::boxes::Boxes;
@@ -173,7 +173,8 @@ impl Host {
         self.voice = rebind(self.voice.take(), &self.modules.global.voice, &self.running, |d, t| d.voice(t));
         self.key_light = self.running.values().find_map(|r| r.driver.key_light());
         let boxes = self.running.iter().filter(|(_, r)| r.driver.spec().provides.links);
-        self.boxes.set(boxes.map(|(id, r)| (id.clone(), self.name_of(id), r.driver.clone())).collect());
+        let told = |id: &String| LinkBox { id: id.clone(), name: self.name_of(id), address: self.address(id).unwrap_or_default(), watched: false };
+        self.boxes.set(boxes.map(|(id, r)| (told(id), r.driver.clone())).collect());
 
         let changed = self.changed.clone();
         let mut watch_all = Vec::new();
@@ -202,6 +203,9 @@ impl Host {
             }
             if let Some(progress) = r.driver.progress() {
                 watch_all.push(forward(progress, changed.clone()));
+            }
+            if let Some(under_way) = r.driver.under_way() {
+                watch_all.push(forward(under_way, changed.clone()));
             }
         }
         self.forwarders = watch_all;
@@ -275,6 +279,11 @@ impl Host {
     /// How far something asked for here, that takes several steps, has got.
     pub fn progress(&self) -> Option<Progress> {
         self.running.values().find_map(|r| r.driver.progress()?.borrow().clone())
+    }
+
+    /// Something asked for here is still being done, such as the steps that bring an activity on.
+    pub fn under_way(&self) -> bool {
+        self.running.values().any(|r| r.driver.under_way().is_some_and(|u| *u.borrow()))
     }
 
     /// Every input, hidden ones included: the Inputs device's, as far as it has listed them, and the hand-made ones.

@@ -45,6 +45,12 @@ pub const INTEGRATION: r3cui_sdk::Integration = r3cui_sdk::Integration { spec: &
 /// How long the box gets to wake up for a link, and how long its screen needs from there until it opens one.
 const WAKE_WITHIN: Duration = Duration::from_secs(8);
 const WAKE_SETTLE: Duration = Duration::from_millis(1200);
+/// How long all of it may take, with the box asleep and the way to it lost.
+const OPEN_WITHIN: Duration = Duration::from_secs(30);
+/// How often a box that is not connected is tried meanwhile.
+const HURRY: Duration = Duration::from_secs(1);
+/// A connection that has died shows it this soon after a link was sent over it.
+const HOLDS: Duration = Duration::from_millis(1500);
 
 pub struct AppleTv {
     /// The box, once it can be spoken to.
@@ -100,7 +106,7 @@ impl AppleTv {
                         UiIntent::PlayPause => act(&tv, Action::Press(HidCommand::PlayPause)),
                         UiIntent::Seek(by) => act(&tv, Action::Skip(by)),
                         // The box picks its own audio and subtitles, and plays on whether or not it is watched.
-                        UiIntent::Audio(_) | UiIntent::Subtitle(_) | UiIntent::Shown(_) | UiIntent::Focus(_) | UiIntent::Select | UiIntent::Back | UiIntent::NowPlaying => {}
+                        UiIntent::Audio(_) | UiIntent::Subtitle(_) | UiIntent::Shown(_) | UiIntent::Focus(_) | UiIntent::Select | UiIntent::Back | UiIntent::NowPlaying | UiIntent::Picked => {}
                     }
                 }
             }
@@ -142,19 +148,11 @@ impl Driver for AppleTv {
     fn open_link(&self, link: &str) -> Option<Answer<()>> {
         let (tv, link) = (self.tv.clone()?, link.to_string());
         Some(Box::pin(async move {
-            let away = |e| {
-                tracing::warn!("appletv {link}: {e}");
+            let opened = tokio::time::timeout(OPEN_WITHIN, open(&tv, &link)).await.unwrap_or(false);
+            opened.then_some(()).ok_or_else(|| {
+                tracing::warn!("appletv {link}: not opened");
                 "Apple TV does not answer".to_string()
-            };
-            let asleep = |s: &TvState| s.on() == Some(false);
-            let mut state = tv.watch();
-            if asleep(&tv.state()) {
-                tv.press(HidCommand::Wake).map_err(away)?;
-                if tokio::time::timeout(WAKE_WITHIN, state.wait_for(|s| !asleep(s))).await.is_ok() {
-                    tokio::time::sleep(WAKE_SETTLE).await;
-                }
-            }
-            tv.launch(&link).map_err(away)
+            })
         }))
     }
 
@@ -164,6 +162,38 @@ impl Driver for AppleTv {
             let pairing = crate::pair(endpoint, CLIENT_NAME).await.map_err(|e| failed(&e))?;
             Ok(Box::new(Pairing(pairing)) as Box<dyn Pairer>)
         }))
+    }
+}
+
+/// Opens a link, and returns once the box was there to take it. Links are asked for as the remote is picked up, when it
+/// has only just woken: the box may not be connected yet, or by a connection that has died meanwhile, which shows only
+/// once something is sent. `false` when it wants pairing.
+async fn open(tv: &AppleTvHandle, link: &str) -> bool {
+    let asleep = |s: &TvState| s.on() == Some(false);
+    let mut state = tv.watch();
+    loop {
+        tv.hurry();
+        match tokio::time::timeout(HURRY, state.wait_for(|s| matches!(s.link, Link::Up | Link::NotPaired))).await {
+            Ok(Ok(s)) if s.link == Link::Up => {}
+            Ok(_) => return false,
+            Err(_) => continue,
+        }
+        if asleep(&tv.state()) {
+            if tv.press(HidCommand::Wake).is_err() {
+                continue;
+            }
+            if tokio::time::timeout(WAKE_WITHIN, state.wait_for(|s| !asleep(s))).await.is_ok() {
+                tokio::time::sleep(WAKE_SETTLE).await;
+            }
+        }
+        if tv.launch(link).is_err() {
+            continue;
+        }
+        match tokio::time::timeout(HOLDS, state.wait_for(|s| s.link != Link::Up)).await {
+            Err(_) => return true,
+            Ok(lost) if lost.is_err() => return false,
+            Ok(_) => tracing::info!("appletv {link}: the connection was dead; again"),
+        }
     }
 }
 
@@ -449,6 +479,18 @@ mod tests {
         assert_eq!(d.open_link("silo://play/film-3?type=movie").unwrap().await, Ok(()));
         eventually("the title", || tv.launches().len() == 2).await;
         assert_eq!((tv.presses(), tv.launches()[1].as_str()), (vec![HidCommand::Wake], "silo://play/film-3?type=movie"));
+
+        // As the remote wakes the old connection is dead, or there is none.
+        tv.set_attention(Attention::Awake);
+        for lost_already in [false, true] {
+            let before = tv.launches().len();
+            tv.kick();
+            if lost_already {
+                until(&mut d.status(), |s| s.health == Health::Down).await;
+            }
+            assert_eq!(d.open_link("silo://play/film-4").unwrap().await, Ok(()));
+            eventually("the link after all", || tv.launches().len() > before).await;
+        }
         assert!(AppleTv::at(None, None).open_link("silo://home").is_none(), "there is no box yet");
     }
 

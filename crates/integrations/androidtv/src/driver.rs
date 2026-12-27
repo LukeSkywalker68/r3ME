@@ -101,6 +101,12 @@ const LONG_PRESS: Duration = Duration::from_millis(800);
 /// How long the box gets to wake up for a link, and how long its screen needs from there until it opens one.
 const WAKE_WITHIN: Duration = Duration::from_secs(8);
 const WAKE_SETTLE: Duration = Duration::from_millis(1200);
+/// How long all of it may take, with the box asleep and the way to it lost.
+const OPEN_WITHIN: Duration = Duration::from_secs(30);
+/// How often a box that is not connected is tried meanwhile.
+const HURRY: Duration = Duration::from_secs(1);
+/// One that has said nothing for so long after a link was sent has not got it: it pings every five seconds.
+const TAKEN_WITHIN: Duration = Duration::from_secs(7);
 
 /// The box, once it can be spoken to.
 #[derive(Clone)]
@@ -221,7 +227,7 @@ async fn show(tv: AndroidTvHandle, casting: cast::CastHandle, adb: Option<AdbHan
                     }
                     Some(UiIntent::PlayPause) => press(&tv, KeyCode::MediaPlayPause),
                     Some(UiIntent::Seek(by)) => casting.seek_by(by),
-                    Some(UiIntent::Audio(_) | UiIntent::Subtitle(_) | UiIntent::Focus(_) | UiIntent::Select | UiIntent::Back | UiIntent::NowPlaying) => {}
+                    Some(UiIntent::Audio(_) | UiIntent::Subtitle(_) | UiIntent::Focus(_) | UiIntent::Select | UiIntent::Back | UiIntent::NowPlaying | UiIntent::Picked) => {}
                     None => return,
                 }
                 true
@@ -320,18 +326,11 @@ impl Driver for AndroidTv {
     fn open_link(&self, link: &str) -> Option<Answer<()>> {
         let (tv, link, name) = (self.reached.clone()?.tv, link.to_string(), self.spec.name);
         Some(Box::pin(async move {
-            let away = |e| {
-                tracing::warn!("androidtv {link}: {e}");
+            let opened = tokio::time::timeout(OPEN_WITHIN, open(&tv, &link)).await.unwrap_or(false);
+            opened.then_some(()).ok_or_else(|| {
+                tracing::warn!("androidtv {link}: not opened");
                 format!("{name} does not answer")
-            };
-            let mut state = tv.watch();
-            if state.borrow_and_update().link == Link::Up && !tv.state().on {
-                tv.press(KeyCode::Power).map_err(away)?;
-                if tokio::time::timeout(WAKE_WITHIN, state.wait_for(|s| s.on)).await.is_ok() {
-                    tokio::time::sleep(WAKE_SETTLE).await;
-                }
-            }
-            tv.launch(&link).map_err(away)
+            })
         }))
     }
 
@@ -370,6 +369,41 @@ impl Driver for AndroidTv {
             let pairing = crate::pair(endpoint, &credentials, CLIENT_NAME).await.map_err(|e| failed(&e))?;
             Ok(Box::new(Pairing { pairing, credentials }) as Box<dyn Pairer>)
         }))
+    }
+}
+
+/// Opens a link, and returns once the box was there to take it. Links are asked for as the remote is picked up, when it
+/// has only just woken: the box may not be connected yet, or by a connection that has died meanwhile, which shows only
+/// once something is sent. So it is sent again until the box is heard from after it. `false` when it wants pairing.
+async fn open(tv: &AndroidTvHandle, link: &str) -> bool {
+    let (mut state, mut heard) = (tv.watch(), tv.heard());
+    loop {
+        tv.hurry();
+        match tokio::time::timeout(HURRY, state.wait_for(|s| matches!(s.link, Link::Up | Link::NotPaired))).await {
+            Ok(Ok(s)) if s.link == Link::Up => {}
+            Ok(_) => return false,
+            Err(_) => continue,
+        }
+        if !tv.state().on {
+            if tv.press(KeyCode::Power).is_err() {
+                continue;
+            }
+            // One that does not say it is awake may be all the same.
+            let awake = tokio::time::timeout(WAKE_WITHIN, state.wait_for(|s| s.on || s.link != Link::Up)).await;
+            if awake.is_ok_and(|s| s.is_ok_and(|s| s.link != Link::Up)) {
+                continue;
+            }
+            tokio::time::sleep(WAKE_SETTLE).await;
+        }
+        heard.borrow_and_update();
+        if tv.launch(link).is_err() {
+            continue;
+        }
+        tokio::select! {
+            more = heard.changed() => return more.is_ok(),
+            _ = state.wait_for(|s| s.link != Link::Up) => tracing::info!("androidtv {link}: the connection was dead; again"),
+            () = tokio::time::sleep(TAKEN_WITHIN) => tracing::info!("androidtv {link}: no sign of the box; again"),
+        }
     }
 }
 
@@ -698,6 +732,17 @@ mod tests {
         eventually("the link", || tv.launches() == ["silo://play/film-3?type=movie"]).await;
         assert_eq!(d.open_link("silo://home").unwrap().await, Ok(()));
         assert_eq!(tv.keys().len(), 1, "it is on: no key would do it good");
+
+        // As the remote wakes the old connection is dead, or there is none.
+        for lost_already in [false, true] {
+            let before = tv.launches().len();
+            tv.kick();
+            if lost_already {
+                until(&mut d.status(), |s| s.health == Health::Down).await;
+            }
+            assert_eq!(d.open_link("silo://play/film-4").unwrap().await, Ok(()));
+            eventually("the link after all", || tv.launches().len() == before + 1).await;
+        }
 
         tv.forget_clients();
         until(&mut d.status(), |s| s.health == Health::NotPaired).await;

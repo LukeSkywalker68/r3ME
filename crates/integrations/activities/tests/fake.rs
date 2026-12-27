@@ -31,12 +31,15 @@ async fn an_activity_is_an_input_that_starts_and_power_that_turns_it_off() {
     source.send(SourceIntent::Select("Film".into()));
     assert_eq!(core.orders(1).await, [("film".into(), true)]);
     until(&mut source.view, |s| s.as_ref().is_some_and(|s| s.current == "Film")).await;
+    let mut under_way = driver.under_way().unwrap();
+    assert!(*under_way.borrow(), "it is the one on now, and not on yet");
     until(&mut power.view, |p| *p == Some(Power { on: true })).await;
     core.set_state("film", step(2));
     let p = until(&mut progress, Option::is_some).await.unwrap();
     assert_eq!((p.name.as_str(), p.off, p.step, p.of, p.device.as_str(), p.failed), ("Film", false, 2, 3, "TV", None));
     core.set_state("film", State::On);
     until(&mut progress, Option::is_none).await;
+    until(&mut under_way, |busy| !busy).await;
 
     power.send(PowerIntent::Set(false));
     assert_eq!(core.orders(2).await[1], ("film".into(), false));

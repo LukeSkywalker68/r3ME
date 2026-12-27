@@ -169,8 +169,16 @@ impl Frontend {
         if modules != *self.host.modules() {
             self.apply(modules);
         }
+        self.global.picked(&id);
         if !own {
             self.global.select_input(&self.host, id);
+        }
+    }
+
+    /// Tells the screen of the input picked last once the user is there: what it is for can be opened then.
+    fn arrive(&mut self) {
+        if self.global.arrived(&self.host) {
+            self.host.send_ui(self.current().as_ref(), UiIntent::Picked);
         }
     }
 
@@ -289,6 +297,7 @@ impl Session<'_> {
         }
         let m = self.model(current.as_ref(), &stage);
         self.front.host.show(current.as_ref(), m.awake && m.power_on);
+        self.front.arrive();
         self.sync_poster(weak, stage.media.as_ref());
         show_settings(weak, self.front.settings.page(&self.front.host));
         show_software(weak, self.front.software.view(Instant::now(), self.system.battery));

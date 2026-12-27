@@ -151,6 +151,11 @@ impl Api {
         *self.0.agent.write().unwrap_or_else(|e| e.into_inner()) = agent();
     }
 
+    /// The server's address, as set up.
+    pub fn address(&self) -> &str {
+        &self.0.base
+    }
+
     /// This remote's id on the server.
     pub fn device(&self) -> &str {
         &self.0.device
@@ -163,6 +168,14 @@ impl Api {
 
     pub fn renewed(&self) -> watch::Receiver<Paired> {
         self.0.renewed.subscribe()
+    }
+
+    /// Hands something out to be kept in this remote's setup, along with what was handed out before.
+    pub fn keep(&self, key: &'static str, value: String) {
+        self.0.renewed.send_modify(|all| match all.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, kept)) => *kept = value,
+            None => all.push((key, value)),
+        });
     }
 
     /// The profile every request acts as, and the proof of its PIN if it has one.
@@ -268,7 +281,7 @@ impl Api {
             session.refresh = new.refresh_token;
             if session.kept.is_none_or(|t| t.elapsed() > KEEP_EVERY) {
                 session.kept = Some(Instant::now());
-                self.0.renewed.send_replace(vec![(crate::driver::field::SESSION, session.refresh.clone())]);
+                self.keep(crate::driver::field::SESSION, session.refresh.clone());
             }
         }
         Ok(new.access_token)

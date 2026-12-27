@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
 use tokio::net::UdpSocket;
+use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 const GROUP: Ipv4Addr = Ipv4Addr::new(224, 0, 0, 251);
@@ -65,13 +66,13 @@ struct Heard {
     hosts: HashMap<Name, Ipv4Addr>,
 }
 
-/// Asks the home network. It ends early once `enough` is there.
-pub async fn find(enough: impl Fn(&[Found]) -> bool) -> std::io::Result<Vec<Found>> {
+/// Asks the home network, and says each TV as it answers. It ends early once nobody listens.
+pub async fn find(tell: mpsc::UnboundedSender<Found>) -> std::io::Result<()> {
     // One socket of our own, which TVs answer straight back to, and the group's port, which a Roku answers to only.
     let own = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await?;
     own.set_multicast_ttl_v4(255)?;
     let group = group().map_err(|e| tracing::debug!("silo: listening for TVs on port {PORT}: {e}")).ok();
-    listen(&own, group.as_ref(), (GROUP, PORT).into(), enough).await
+    listen(&own, group.as_ref(), (GROUP, PORT).into(), tell).await
 }
 
 fn group() -> std::io::Result<UdpSocket> {
@@ -87,12 +88,13 @@ fn group() -> std::io::Result<UdpSocket> {
     UdpSocket::from_std(socket.into())
 }
 
-async fn listen(own: &UdpSocket, group: Option<&UdpSocket>, to: SocketAddr, enough: impl Fn(&[Found]) -> bool) -> std::io::Result<Vec<Found>> {
+async fn listen(own: &UdpSocket, group: Option<&UdpSocket>, to: SocketAddr, tell: mpsc::UnboundedSender<Found>) -> std::io::Result<()> {
     let services: Vec<Question> = SERVICES.iter().map(|(s, _)| Question { name: service(s), kind: TYPE_PTR }).collect();
     let end = Instant::now() + WITHIN;
     let mut again = Instant::now() + ASK_AGAIN;
     let mut heard = Heard::default();
     let mut asked: Vec<Question> = Vec::new();
+    let mut told: Vec<SocketAddr> = Vec::new();
     own.send_to(&packet(&services, CLASS_IN_UNICAST), to).await?;
     if let Some(group) = group {
         let _ = group.send_to(&packet(&services, CLASS_IN), to).await;
@@ -104,7 +106,7 @@ async fn listen(own: &UdpSocket, group: Option<&UdpSocket>, to: SocketAddr, enou
             r = async { group.expect("checked").recv_from(&mut b).await }, if group.is_some() => { let (len, from) = r?; (len, from, &b) }
             _ = tokio::time::sleep_until(again.min(end)) => {
                 if Instant::now() >= end {
-                    return Ok(heard.found());
+                    return Ok(());
                 }
                 again += WITHIN;
                 own.send_to(&packet(&services, CLASS_IN_UNICAST), to).await?;
@@ -115,9 +117,13 @@ async fn listen(own: &UdpSocket, group: Option<&UdpSocket>, to: SocketAddr, enou
         if heard.read(&answer[..len], from.ip()).is_none() {
             continue;
         }
-        let found = heard.found();
-        if enough(&found) {
-            return Ok(found);
+        for tv in heard.found() {
+            if !told.contains(&tv.at) {
+                told.push(tv.at);
+                if tell.send(tv).is_err() {
+                    return Ok(());
+                }
+            }
         }
         // An answer may name a TV and leave out where it is: that is asked for by name.
         let missing: Vec<Question> = heard.missing().into_iter().filter(|q| !asked.contains(q)).collect();
@@ -389,7 +395,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn the_network_is_asked_until_there_is_enough() {
+    async fn each_tv_is_told_of_as_it_answers_and_once() {
         let (own, tv) = (UdpSocket::bind("127.0.0.1:0").await.unwrap(), UdpSocket::bind("127.0.0.1:0").await.unwrap());
         let to = tv.local_addr().unwrap();
         tokio::spawn(async move {
@@ -399,11 +405,20 @@ pub(crate) mod tests {
             assert_eq!(packet[..len], super::packet(&SERVICES.map(|(s, _)| Question { name: service(s), kind: TYPE_PTR }), CLASS_IN_UNICAST)[..]);
             tv.send_to(&answer(&[(&APPLE, TYPE_PTR, 4500, labels(&LIVING))]), from).await.unwrap();
             tv.recv_from(&mut packet).await.unwrap();
-            tv.send_to(&whole(49200, [127, 0, 0, 1]), from).await.unwrap();
+            for _ in 0..2 {
+                tv.send_to(&whole(49200, [127, 0, 0, 1]), from).await.unwrap();
+            }
+            tv.send_to(&whole(49201, [127, 0, 0, 1]), from).await.unwrap();
         });
         let start = Instant::now();
-        let found = listen(&own, None, to, |f| !f.is_empty()).await.unwrap();
-        assert_eq!((found.len(), found[0].at.port()), (1, 49200));
-        assert!(start.elapsed() < ASK_AGAIN, "no waiting for others");
+        let (tell, mut found) = mpsc::unbounded_channel::<Found>();
+        let hear = async {
+            let ports = [found.recv().await.unwrap().at.port(), found.recv().await.unwrap().at.port()];
+            drop(found);
+            ports
+        };
+        let (_, ports) = tokio::join!(tokio::time::timeout(ASK_AGAIN, listen(&own, None, to, tell)), hear);
+        assert_eq!(ports, [49200, 49201]);
+        assert!(start.elapsed() < WITHIN, "no waiting for others");
     }
 }

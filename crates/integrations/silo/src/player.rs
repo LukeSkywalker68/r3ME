@@ -1,14 +1,19 @@
-//! Asking a device to play, pause, seek and stop, and starting titles on it. A device takes a title only while it
-//! plays nothing, so starting another one, or the same one with another audio track, stops it first. While no TV has
-//! Silo open, the box itself is told to open it on the title, with the link Silo's own tiles on a TV's home screen use.
+//! Asking a device to play, pause, seek and stop, and starting titles on it. A TV at home is told directly, whatever
+//! profile it is on. Any other device goes through the server, and takes a title only while it plays nothing, so
+//! starting another one, or the same one with another audio track, stops it first. While no TV has Silo open, the box
+//! itself is told to open it on the title, with the link Silo's own tiles on a TV's home screen use.
 
 use crate::api::{escape, uuid, Api, TIMEOUT};
 use crate::catalog;
 use crate::follow::Follower;
 use crate::labels::track_id;
-use crate::roster::{Choice, Roster};
-use crate::wire::{Device, Item, Operation, OperationRequest, Snapshot};
-use r3cui_sdk::api::Links;
+use crate::lan::start::{self, Challenge, Failed};
+use crate::lan::{discover::Transport, link::Tv, AtHome};
+use crate::roster::{share_a_word, Choice, Roster, Spot};
+use crate::wire::{Device, DeviceRequest, Item, Operation, OperationRequest, Snapshot};
+use r3cui_sdk::api::{LinkBox, Links};
+use r3cui_sdk::infrared::Answer;
+use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -16,15 +21,29 @@ use std::time::Duration;
 const STOP_WITHIN: Duration = Duration::from_secs(20);
 /// The server gives a device 8 s to answer and 90 s to start.
 const START_WITHIN: Duration = Duration::from_secs(105);
-/// The remote may just have woken: how long the first roster may take.
+/// The remote may just have woken: how long the devices get to be known.
 const ROSTER_WITHIN: Duration = Duration::from_secs(8);
 /// The same when the box can be told to open Silo: it plays the title there too if Silo turns out to be open.
 const ROSTER_SOON: Duration = Duration::from_millis(2500);
+/// How much later than on the server's list a TV may turn up at home, where it is better told: no other profile and no
+/// older app is in the way there.
+const HOME_WITHIN: Duration = Duration::from_millis(1500);
+const PASSED_ON: Duration = Duration::from_millis(50);
 /// How long Silo gets to open on the TV and start the title.
 const OPEN_WITHIN: Duration = Duration::from_secs(60);
+/// The same where only a TV at home could tell, and none has: it may be one that cannot be reached from here.
+const TOLD_WITHIN: Duration = Duration::from_secs(12);
+/// How often a TV that is to open Silo is looked for meanwhile.
+const LOOK_EVERY: Duration = Duration::from_secs(3);
+/// Once Silo is open on the TV, how long the link gets to bring it to the title.
+const LINK_WITHIN: Duration = Duration::from_secs(6);
+/// How long a title that is on its way on the TV may still take.
+const LOAD_WITHIN: Duration = Duration::from_secs(30);
 /// After a stop the player takes a moment to leave the screen, and refuses a title until it has.
 const SETTLE: Duration = Duration::from_millis(700);
 const TRIES: usize = 3;
+/// Opens Silo and nothing in it.
+const OPEN: &str = "silo://home";
 
 /// The tracks to start with; what is not said is left to the profile's own settings.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -38,6 +57,8 @@ pub(crate) struct Tracks {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Start {
     pub content: String,
+    /// What it is called, as far as known: a TV shows that until the title is there.
+    pub title: String,
     /// `None`: where the profile left it.
     pub position: Option<f64>,
     pub tracks: Option<Tracks>,
@@ -48,7 +69,7 @@ pub(crate) struct Start {
 pub(crate) enum Started {
     /// It plays on the device of this name.
     On(String),
-    /// The box of this name was told to play it, and the server has no way to say whether it does.
+    /// The box of this name was told to play it, and there is no way to tell whether it does.
     Told(String),
 }
 
@@ -56,7 +77,7 @@ pub(crate) enum Started {
 pub(crate) struct Player {
     pub(crate) api: Api,
     pub(crate) follower: Follower,
-    /// The box the user watches, once the app has said so.
+    /// The boxes that open links, once the app has handed them over.
     pub(crate) links: Arc<Mutex<Option<Arc<dyn Links>>>>,
 }
 
@@ -68,26 +89,67 @@ impl Player {
         Ok(state)
     }
 
-    /// `play`, `pause`, `seek` (with where to) or `stop_all` for what `device` plays.
+    /// `play`, `pause`, `seek` (with where to) or `stop_all` for what `device` plays, through the server.
     pub(crate) async fn control(&self, device: &Device, action: &'static str, position: Option<f64>) -> crate::Result<Operation> {
         self.send(OperationRequest { id: uuid(), action, source_id: device.id.clone(), session_id: device.session_id.clone(), position, ..Default::default() }).await
+    }
+
+    /// The TV at home that plays what `device` was last heard to, once it is found again: as the remote wakes, that takes
+    /// a moment, and a key may be pressed by then.
+    pub(crate) async fn found_again(&self, device: &Device) -> Option<Tv> {
+        let of = |r: &Roster| r.others().find(|d| d.home.is_some() && d.session_id == device.session_id).and_then(|d| r.at_home(d)).map(|h| h.tv.clone());
+        self.until(ROSTER_WITHIN, |r| of(r).is_some()).await.as_ref().and_then(of)
     }
 
     /// Starts a title on the chosen device, or on the box the user watches while no device has Silo open; or gives the
     /// reason why not, for the user. `say` is told what takes a while.
     pub(crate) async fn start(&self, start: &Start, choice: &Choice, say: impl Fn(String)) -> Result<Started, String> {
-        let can = self.api.abilities();
-        let _following = can.devices.then(|| self.follower.busy());
-        let target = if can.launch { self.target(choice).await } else { Err("This Silo server cannot start titles on a TV".into()) };
-        let target = match target {
+        let _following = self.follower.busy();
+        self.follower.lan.look();
+        let (target, at_home) = match self.target(choice).await {
             Ok(target) => target,
-            Err(why) => return self.open(start, why, say).await,
+            Err(why) => return self.open(start, choice, why, say).await,
         };
+        if let Some(tv) = at_home.filter(|tv| start.tracks.is_none() && tv.tv.transport == Transport::Tls) {
+            match self.start_at_home(&tv, start).await {
+                Ok(()) => return Ok(Started::On(target.name)),
+                Err(Failed::Said(why)) => return Err(why),
+                Err(Failed::Silent) => tracing::info!("silo: {} did not answer at home", target.name),
+            }
+        }
+        if !target.is_listed() || !self.api.abilities().launch {
+            let why = if target.is_listed() { "This Silo server cannot start titles on a TV".into() } else { format!("{} did not answer", target.name) };
+            return self.open(start, choice, why, say).await;
+        }
+        self.start_by_server(start, choice, target, say).await
+    }
+
+    /// Starts a title on a TV at home, where the profile left it: which file and which tracks is the TV's to say, as it
+    /// is for a title picked there.
+    async fn start_at_home(&self, tv: &AtHome, title: &Start) -> Result<(), Failed> {
+        let lan = &self.follower.lan;
+        let who = lan.who().ok_or(Failed::Silent)?;
+        let started = start::start(&tv.tv, &who, lan.loans(), &title.content, &title.title, |c| self.lend(c)).await;
+        tracing::info!("silo: {} on {} at home: {started:?}", title.content, tv.tv.name);
+        started
+    }
+
+    /// Lends a TV this remote's profile, once it is sure that this is what the TV asked the server for: a code could be
+    /// another device's that wants to sign in.
+    async fn lend(&self, challenge: Challenge) -> Result<(), String> {
+        let asked: DeviceRequest = self.api.get("/auth/device", &[("code", &challenge.user_code)]).await.map_err(|e| e.to_string())?;
+        if asked.match_code != challenge.match_code || asked.client_purpose != "remote_playback" || !asked.temporary {
+            return Err("The TV asked for something other than to play".into());
+        }
+        self.api.post::<Value>("/auth/device/approve-handoff", &json!({ "code": challenge.user_code }), TIMEOUT).await.map(drop).map_err(|e| e.to_string())
+    }
+
+    async fn start_by_server(&self, start: &Start, choice: &Choice, target: Device, say: impl Fn(String)) -> Result<Started, String> {
         let item = catalog::details(&self.api, &start.content).await.map_err(|e| e.to_string())?;
         let files = match files(&item, start.tracks.as_ref()) {
             Ok(files) => files,
             // In parts: the TV can, by itself.
-            Err(why) if !item.versions.is_empty() => return self.open(start, why, say).await,
+            Err(why) if !item.versions.is_empty() => return self.open(start, choice, why, say).await,
             Err(why) => return Err(why),
         };
         if target.plays() {
@@ -117,7 +179,7 @@ impl Player {
             }
             // Its Silo is not in front any more, or asleep.
             if state.reason == "timeout" {
-                return self.open(start, reason(&state.reason, &target.name), say).await;
+                return self.open(start, choice, reason(&state.reason, &target.name), say).await;
             }
             why = reason(&state.reason, &target.name);
             // Another file of the title may suit the device better, such as a 1080p one a TV without 4K can show.
@@ -128,42 +190,141 @@ impl Player {
         Err(why)
     }
 
-    fn links(&self) -> Option<Arc<dyn Links>> {
-        self.links.lock().unwrap().clone()
+    /// The box to open Silo on: the one the user named the TV after, or else the one the input on now is about, or else
+    /// the one Silo was last open on, or else the only one. A title is not to start in another room, so with no telling
+    /// there is none.
+    fn place(&self, choice: &Choice) -> Option<(Arc<dyn Links>, LinkBox)> {
+        let links = self.links.lock().unwrap().clone()?;
+        let boxes = links.boxes();
+        let only = |which: &dyn Fn(&LinkBox) -> bool| {
+            let mut these = boxes.iter().filter(|b| which(b));
+            these.next().filter(|_| these.next().is_none()).cloned()
+        };
+        let at = |spot: &Spot| only(&|b| b.address == spot.address).or_else(|| only(&|b| share_a_word(&b.name, &spot.name)));
+        let set = choice.set.as_deref().and_then(|name| {
+            let known = choice.seen.as_ref().filter(|seen| seen.name == name).and_then(at);
+            known.or_else(|| only(&|b| share_a_word(&b.name, name)))
+        });
+        let seen = || choice.seen.as_ref().and_then(at);
+        let place = set.or_else(|| only(&|b| b.watched)).or_else(seen).or_else(|| only(&|_| true))?;
+        Some((links, place))
     }
 
-    /// Has the box the user watches open Silo on the title, where the profile left it. `why` is what there is to say
-    /// when there is no such box.
-    async fn open(&self, start: &Start, why: String, say: impl Fn(String)) -> Result<Started, String> {
+    /// The box the input on now is about.
+    pub(crate) fn watched(&self) -> Option<Spot> {
+        let boxes = self.links.lock().unwrap().as_ref()?.boxes();
+        boxes.into_iter().find(|b| b.watched).map(|b| Spot { address: b.address, name: b.name })
+    }
+
+    /// Has the box open Silo on the title, where the profile left it. `why` is what there is to say when there is no
+    /// such box.
+    async fn open(&self, start: &Start, choice: &Choice, why: String, say: impl Fn(String)) -> Result<Started, String> {
         // The link names a title, and no place in it or track of it.
-        let links = self.links().filter(|_| start.tracks.is_none());
-        let Some((links, on)) = links.and_then(|l| l.on().map(|on| (l, on))) else { return Err(why) };
-        say(format!("Opening Silo on {on}…"));
+        let Some((links, on)) = self.place(choice).filter(|_| start.tracks.is_none()) else { return Err(why) };
+        say(format!("Opening Silo on {}…", on.name));
         let kind = catalog::details(&self.api, &start.content).await.map(|i| i.kind).unwrap_or_default();
         let link = format!("silo://play/{}?type={}", escape(&start.content), escape(&kind));
-        match links.open(&link) {
-            Some(opening) => opening.await?,
-            None => return Err(why),
-        }
-        tracing::info!("silo: {} by its link on {on}", start.content);
-        if !self.api.abilities().devices {
-            return Ok(Started::Told(on));
-        }
+        let Some(opening) = links.open(&on.id, &link) else { return Err(why) };
+        tracing::info!("silo: {} by its link on {}", start.content, on.name);
         let plays = |r: &Roster| r.others().find(|d| d.plays() && d.content_id == start.content).map(|d| d.name.clone());
-        let started = self.until(OPEN_WITHIN, |r| plays(r).is_some()).await.and_then(|r| plays(&r));
-        started.map(Started::On).ok_or_else(|| "Silo on the TV may ask who is watching".into())
+        let is_open = |r: &Roster| r.target(choice).is_some_and(|d| d.home.is_some());
+        let follows = self.api.abilities().devices;
+        let mut roster = self.appears(opening, if follows { OPEN_WITHIN } else { TOLD_WITHIN }, |r| plays(r).is_some() || is_open(r)).await?;
+        if roster.as_ref().is_some_and(|r| plays(r).is_none()) {
+            // Silo is open there. If the link does not bring it to the title, it can be told itself by now.
+            let comes = |r: &Roster| r.others().any(|d| d.home.is_some() && d.content_id == start.content);
+            roster = match self.until(LINK_WITHIN, |r| plays(r).is_some() || comes(r)).await {
+                Some(_) => self.until(LOAD_WITHIN, |r| plays(r).is_some()).await,
+                None => {
+                    let now = self.follower.roster().borrow().clone();
+                    let tv = now.as_ref().and_then(|r| r.target(choice).and_then(|d| r.at_home(d))).cloned();
+                    match tv {
+                        Some(tv) => match self.start_at_home(&tv, start).await {
+                            Ok(()) => return Ok(Started::On(tv.tv.name)),
+                            Err(Failed::Said(why)) => return Err(why),
+                            Err(Failed::Silent) => None,
+                        },
+                        None => None,
+                    }
+                }
+            };
+        }
+        match roster.as_ref().and_then(plays) {
+            Some(name) => Ok(Started::On(name)),
+            None if follows => Err("Silo on the TV may ask who is watching".into()),
+            None => Ok(Started::Told(on.name)),
+        }
     }
 
-    async fn target(&self, choice: &Choice) -> Result<Device, String> {
-        let here = |r: &Roster| r.target(choice).is_some();
-        // The first roster may be from before the TV's app was opened: give it a moment.
-        let within = if self.links().is_some_and(|l| l.on().is_some()) { ROSTER_SOON } else { ROSTER_WITHIN };
-        match self.until(within, here).await.and_then(|r| r.target(choice).cloned()) {
-            Some(d) => Ok(d),
-            None => Err(match &choice.set {
-                Some(name) => format!("Open Silo on {name} first"),
-                None => "Open Silo on your TV first".into(),
-            }),
+    /// The user has gone to Silo: opens it on the TV too, unless it is open there. Without a box to do that, it is
+    /// nothing to speak of: they may open it themselves.
+    pub(crate) async fn open_app(&self, choice: &Choice, say: impl Fn(String)) -> Result<(), String> {
+        let _following = self.follower.busy();
+        self.follower.lan.look();
+        // The server may list one for a while after it was closed; one at home that is there is open.
+        let open = |r: &Roster| r.target(choice).is_some_and(|d| d.home.is_some() || d.plays());
+        if self.until(ROSTER_SOON, open).await.is_some() {
+            return Ok(());
+        }
+        let Some((links, on)) = self.place(choice) else { return Ok(()) };
+        say(format!("Opening Silo on {}…", on.name));
+        let Some(opening) = links.open(&on.id, OPEN) else { return Ok(()) };
+        tracing::info!("silo: opening on {}", on.name);
+        self.appears(opening, TOLD_WITHIN, open).await.map(drop)
+    }
+
+    /// The device to start a title on, and the TV itself if it can be told at home.
+    async fn target(&self, choice: &Choice) -> Result<(Device, Option<AtHome>), String> {
+        // The TV's app may have been opened just now: give it a moment.
+        let within = if self.place(choice).is_some() { ROSTER_SOON } else { ROSTER_WITHIN };
+        let of = |r: &Roster| r.target(choice).map(|d| (d.clone(), r.at_home(d).cloned()));
+        let mut found = self.until(within, |r| r.target(choice).is_some()).await.as_ref().and_then(of);
+        if found.as_ref().is_some_and(|(d, _)| d.is_tv() && d.home.is_none()) {
+            let searched = async {
+                let _ = tokio::time::timeout(HOME_WITHIN, self.follower.lan.searched()).await;
+                // What was found last is on its way into the roster.
+                tokio::time::sleep(PASSED_ON).await;
+            };
+            tokio::select! {
+                _ = self.until(2 * HOME_WITHIN, |r| r.target(choice).is_some_and(|d| d.home.is_some())) => {}
+                () = searched => {}
+            }
+            found = self.follower.roster().borrow().as_ref().and_then(of).or(found);
+        }
+        found.ok_or_else(|| self.nowhere(choice))
+    }
+
+    /// What to do while no TV has Silo open and no box can be told to open it.
+    fn nowhere(&self, choice: &Choice) -> String {
+        let on = choice.set.as_deref().unwrap_or("your TV");
+        let boxes = self.links.lock().unwrap().as_ref().map_or(0, |l| l.boxes().len());
+        // With several, the input on now does not tell which one it is about.
+        let how = if boxes == 0 { "add the TV's box under Integrations" } else { "make the TV's box the remote of this input" };
+        format!("Open Silo on {on} first. To have it opened from here, {how}.")
+    }
+
+    /// Like `until`, for a TV whose box is `opening` Silo: it is looked for all the while. The box may be longer about
+    /// saying that it took the link than the TV is about showing it, and may say why it did not.
+    async fn appears(&self, opening: Answer<()>, within: Duration, ok: impl Fn(&Roster) -> bool) -> Result<Option<Roster>, String> {
+        let looking = async {
+            loop {
+                self.follower.lan.look();
+                tokio::time::sleep(LOOK_EVERY).await;
+            }
+        };
+        let there = async {
+            tokio::select! {
+                roster = self.until(within, ok) => roster,
+                () = looking => None,
+            }
+        };
+        tokio::pin!(there);
+        tokio::select! {
+            roster = &mut there => Ok(roster),
+            opened = opening => {
+                opened?;
+                Ok(there.await)
+            }
         }
     }
 
