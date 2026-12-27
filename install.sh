@@ -4,6 +4,8 @@
 #   ./install.sh                         asks for everything
 #   ./install.sh <IP> [PIN] [file.tar.gz] uses a local archive instead of the latest release
 #
+# It first offers to save a backup of the remote's settings, in a folder where it is run from.
+#
 # Installing a custom UI voids the remote's warranty (the remote keeps a permanent record of it).
 set -eu
 
@@ -31,11 +33,74 @@ remote() {
   printf 'user = "web-configurator:%s"\n' "$pin" | curl -s -K - "$@" || true
 }
 
+# Saves the remote's own backup, under the name the remote gives it, in a folder named for the moment. The backup holds
+# access keys, so only this user can read it. Fails, with the reason in $why, when there is no whole backup.
+save_backup() {
+  folder="r3-backup-$(date +%Y%m%d-%H%M%S)"
+  (umask 077 && mkdir "$folder") || { why="Couldn't make the folder $folder here."; return 1; }
+  if answer=$(cd "$folder" && umask 077 && printf 'user = "web-configurator:%s"\n' "$pin" |
+    curl -s -f -K - -O -J -w '%{http_code} %{filename_effective}' --connect-timeout 8 --max-time 600 "http://$ip/api/system/backup/export"); then
+    whole=yes
+  else
+    whole=no
+  fi
+  code=${answer%% *}
+  backup=${answer#* }
+  if [ "$whole" = yes ] && [ "$code" = 200 ] && [ -n "$backup" ] && [ -s "$folder/$backup" ]; then
+    # A remote that names no file leaves the address's own last word, which the web configurator may not take back.
+    case $backup in
+      *.*) ;;
+      *) case $(od -An -tx1 -N2 "$folder/$backup" | tr -d ' \n') in
+        1f8b) mv "$folder/$backup" "$folder/$backup.tar.gz"; backup=$backup.tar.gz ;;
+        504b) mv "$folder/$backup" "$folder/$backup.zip"; backup=$backup.zip ;;
+      esac ;;
+    esac
+    return 0
+  fi
+  rm -rf "$folder"
+  case $code in
+    200 | 000) why="The connection to the remote broke off." ;;
+    401 | 403) why="The remote doesn't allow a backup with this PIN." ;;
+    404) why="This remote's firmware can't make a backup this way." ;;
+    409) why="The remote is already making or restoring a backup. Try again in a minute." ;;
+    503 | 507) why="The remote is falling asleep, or has less than 100 MB free. Put it in its dock and try again." ;;
+    *) why="The remote answered with HTTP $code." ;;
+  esac
+  return 1
+}
+
 echo "Checking the remote at $ip..."
 code=$(remote -o /dev/null -w '%{http_code}' --connect-timeout 8 "http://$ip/api/system/install/ui")
 case $code in
   000) echo "Can't reach a remote at $ip. Check the address and that this computer is on the same network." >&2; exit 1 ;;
   401) echo "The remote rejected the PIN. Check the web configurator PIN in the remote's settings." >&2; exit 1 ;;
+esac
+
+echo
+printf "Save a backup of the remote's settings first? (Y/n): "
+read -r answer
+case $answer in
+  [nN]*) echo "No backup is saved." ;;
+  *)
+    echo "Saving the backup. The remote pauses its integrations for it, so this can take a minute..."
+    if save_backup; then
+      echo "Saved in $PWD/$folder"
+      echo "  as $backup"
+      echo "It holds access keys, such as Home Assistant's: keep it to yourself. Wi-Fi, PINs and"
+      echo "custom integrations are not in it. The remote's web configurator can restore it."
+      # The remote is starting its integrations again: installing waits until it answers.
+      tries=0
+      while [ "$(remote -o /dev/null -w '%{http_code}' --connect-timeout 4 "http://$ip/api/system/install/ui")" = 000 ] && [ "$tries" -lt 15 ]; do
+        tries=$((tries + 1))
+        sleep 2
+      done
+    else
+      echo "There is no backup. $why" >&2
+      printf 'Type "yes" to go on without one: '
+      read -r answer
+      [ "$answer" = yes ] || { echo "Nothing was installed."; exit 1; }
+    fi
+    ;;
 esac
 
 cat <<'EOF'

@@ -210,16 +210,21 @@ On macOS or Linux, run this and answer its questions. It installs the newest ver
 curl -fsSLO https://github.com/LukeSkywalker68/r3ME/releases/latest/download/install.sh && sh install.sh
 ```
 
+It first offers to save a backup of the remote's settings, in a folder named `r3-backup-` and the date, where you ran it.
+Leave the remote in its dock meanwhile. The backup holds access keys, such as Home Assistant's, so keep it to yourself.
+
 On Windows, download [`install.bat`](https://github.com/LukeSkywalker68/r3ME/releases/latest/download/install.bat) and
-double-click it.
+double-click it. It makes no backup: save one in the remote's web configurator first.
 
 <details>
 <summary>Install by hand instead</summary>
 
 Download `r3cui-<version>.tar.gz` from the [Releases](https://github.com/LukeSkywalker68/r3ME/releases) page, open a terminal in
-the folder with the file and run this command. Put your PIN and IP address in place of `<PIN>` and `<IP>`
+the folder with the file and run these commands: the first saves a backup, the second installs. Put your PIN and IP address
+in place of `<PIN>` and `<IP>`
 
 ```sh
+curl -f -u 'web-configurator:<PIN>' -OJ 'http://<IP>/api/system/backup/export'
 curl -u 'web-configurator:<PIN>' \
   'http://<IP>/api/system/install/ui?void_warranty=yes' \
   --form 'file=@r3cui-<version>.tar.gz'
@@ -239,6 +244,11 @@ restarts into the original UI
 </p>
 
 If r3cui fails to start many times in a row, the remote goes back to the original UI by itself
+
+Your activities, pages and integrations stay on the remote while r3cui is installed, so they are there when you go back.
+Settings you changed in r3cui, such as the language, the brightness or power saving, stay as you left them. To have the old
+ones back, restore your backup in the remote's web configurator and restart the remote. Wi-Fi networks and PINs are not in
+the backup.
 
 ### If you can't use the remote's screen
 
