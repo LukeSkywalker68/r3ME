@@ -1,0 +1,239 @@
+import { Fx } from "../globals/fx.slint";
+import { Theme, Motion } from "../theme.slint";
+import { Haptic, LibItem } from "../types.slint";
+
+// A list out of a list: its picture, whole, and its name where the picture does not say it or is not there.
+component CardTile inherits Rectangle {
+    in property <LibItem> item;
+    property <bool> loaded: root.item.poster.width > 0;
+    clip: true;
+    background: @linear-gradient(165deg, #3A3E45 0%, #25282D 55%, #1A1C20 100%);
+    Rectangle { border-width: 1px; border-color: #FFFFFF10; }
+    Image {
+        width: 100%;
+        height: 100%;
+        image-fit: cover;
+        source: root.item.poster;
+        opacity: root.loaded ? 1 : 0;
+        animate opacity { duration: 220ms; }
+    }
+    if root.item.named || !root.loaded: Rectangle {
+        y: parent.height - self.height;
+        height: 52px;
+        background: @linear-gradient(180deg, #00000000 0%, #000000CC 100%);
+        Text {
+            x: 12px;
+            y: parent.height - self.height - 9px;
+            width: parent.width - 24px;
+            text: root.item.title;
+            font-size: 17px;
+            font-weight: 500;
+            color: Theme.text;
+            overflow: elide;
+        }
+    }
+}
+
+// A list of lists: a card for each, two side by side, under a big picture that goes through what is new in the
+// highlighted one, with its name on it.
+export component CardWall inherits Rectangle {
+    in property <[LibItem]> items;
+    // The items are the ones from `first` on out of `total`; `at` counts in the whole list.
+    in property <int> first;
+    in property <int> total;
+    in property <int> at;
+    in property <LibItem> current;
+    // 0 to 1 over `Motion.library-in`, as the list comes in.
+    in property <float> entrance;
+    in property <color> accent: Theme.accent;
+    // How much of the foot something else takes.
+    in property <length> foot;
+    // The big picture: the lower layer is always there whole, and the upper one fades in and out over it.
+    in property <image> under;
+    in property <image> over;
+    in property <bool> over-shown;
+    // What the picture is of, and which it is of how many.
+    in property <string> line;
+    in property <int> scene;
+    in property <int> scenes;
+    callback touch-title(int);
+    callback touch-open();
+
+    property <length> picture-h: 372px;
+    // From one card to the next, across and down, and the first row's place under the picture.
+    property <length> across: 222px;
+    property <length> down: 130px;
+    property <length> lead: 16px;
+    property <int> rows: ceil(root.total / 2);
+    property <int> focus-row: floor(root.at / 2);
+    // The rows there is room for whole, and the first of them: the highlighted one stands in the middle when it can.
+    property <int> room: max(1, floor((root.height - root.foot - root.picture-h - root.lead + 12px) / root.down));
+    property <int> top: max(0, min(root.focus-row - floor((root.room - 1) / 2), root.rows - root.room));
+    property <float> scroll: root.top;
+    animate scroll { duration: 460ms; easing: cubic-bezier(0.65, 0, 0.35, 1); }
+    clip: true;
+
+    Rectangle {
+        y: 0;
+        height: root.picture-h;
+        clip: true;
+        opacity: clamp(root.entrance * Motion.library-in / 600ms, 0, 1);
+        background: #101113;
+        Image { width: 100%; height: 100%; image-fit: cover; source: root.under; }
+        Image {
+            width: 100%;
+            height: 100%;
+            image-fit: cover;
+            source: root.over;
+            opacity: root.over-shown ? 1 : 0;
+            animate opacity { duration: Motion.scene; easing: ease; }
+        }
+        // Dark behind the clock and the heading, and into the black under it behind the words.
+        Rectangle { background: @linear-gradient(180deg, #000000D0 0%, #00000099 18%, #00000030 32%, #00000000 44%, #000000B8 74%, #000000 100%); }
+        Text {
+            x: 24px;
+            y: 252px;
+            width: parent.width - 48px;
+            height: 40px;
+            vertical-alignment: center;
+            text: root.current.title;
+            font-size: 32px;
+            font-weight: 600;
+            color: Theme.text;
+            overflow: elide;
+        }
+        Text {
+            x: 24px;
+            y: 294px;
+            width: parent.width - 48px;
+            height: 24px;
+            vertical-alignment: center;
+            text: root.current.meta;
+            font-size: 17px;
+            color: #F1F3F3CC;
+            overflow: elide;
+        }
+        Text {
+            x: 24px;
+            y: 326px;
+            width: parent.width - 48px - (dots.visible ? dots.width + 16px : 0px);
+            height: 22px;
+            vertical-alignment: center;
+            text: root.line;
+            font-size: 15px;
+            color: #F1F3F3A6;
+            overflow: elide;
+        }
+        dots := HorizontalLayout {
+            x: parent.width - 24px - self.width;
+            y: 334px;
+            width: self.preferred-width;
+            height: 6px;
+            spacing: 7px;
+            visible: root.scenes > 1;
+            for i in root.scenes: Rectangle {
+                width: 6px;
+                border-radius: 3px;
+                background: Theme.text;
+                opacity: i == root.scene ? 1 : 0.35;
+                animate opacity { duration: 400ms; }
+            }
+        }
+    }
+
+    shelf := Rectangle {
+        y: root.picture-h;
+        height: root.height - self.y;
+        clip: true;
+        for it[n] in root.items: card := Rectangle {
+            property <int> i: root.first + n;
+            property <bool> on: self.i == root.at;
+            property <length> place: root.lead + (floor(self.i / 2) - root.scroll) * root.down;
+            visible: self.place > -root.down && self.place < parent.height;
+            x: 24px + mod(self.i, 2) * root.across;
+            y: self.place;
+            width: 210px;
+            height: 118px;
+            transform-origin: { x: self.width / 2, y: self.height / 2 };
+            transform-scale: self.on ? 1.03 : 1;
+            animate transform-scale { duration: 200ms; easing: ease-out; }
+            // They fade and rise in along the diagonals, top left first.
+            property <float> diagonal: max(0, floor(self.i / 2) - root.top) + mod(self.i, 2);
+            property <float> t: clamp((root.entrance * Motion.library-in - 200ms - self.diagonal * 70ms) / 420ms, 0, 1);
+            property <float> e: 1 - pow(1 - self.t, 3);
+            Rectangle {
+                clip: true;
+                opacity: card.e;
+                y: (1 - card.e) * 22px;
+                CardTile { item: it; }
+                Rectangle { background: #000000; opacity: card.on ? 0 : 0.42; animate opacity { duration: 200ms; } }
+            }
+            Rectangle {
+                visible: parent.on;
+                opacity: card.e;
+                x: -3px;
+                y: -3px;
+                width: parent.width + 6px;
+                height: parent.height + 6px;
+                border-width: 2px;
+                border-color: root.accent;
+            }
+        }
+        // Rows go under the picture's black foot, and out at the bottom of the screen. The last edge of the row above, which
+        // ends just inside, is not to show.
+        Rectangle { y: 0; height: 12px; background: @linear-gradient(180deg, #000000 0%, #000000 45%, #00000000 100%); visible: root.scroll > 0; }
+        Rectangle { y: parent.height - root.foot - self.height; height: 30px; background: @linear-gradient(180deg, #00000000 0%, #000000 100%); }
+        Rectangle { y: parent.height - self.height; height: root.foot; background: #000000; }
+    }
+
+    // A finger: a tap on a card opens it, and one on the big picture what that is about. A longer touch only highlights a
+    // card, and a drag moves the highlight by rows.
+    touch := TouchArea {
+        property <int> from;
+        property <bool> dragged;
+        property <bool> held;
+        pure function card-at(x: length, y: length) -> int {
+            // The heading and the clock are not the picture's.
+            if (y < 104px || y >= root.height - root.foot) { return -1; }
+            if (y < root.picture-h) { return root.at; }
+            let row = floor((y - root.picture-h - root.lead) / root.down + root.top);
+            return row < 0 ? -1 : row * 2 + clamp(floor((x - 24px) / root.across), 0, 1);
+        }
+        mouse-cursor: Theme.cursor;
+        enabled: root.total > 0;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                self.from = root.at;
+                self.dragged = false;
+                self.held = false;
+            }
+        }
+        moved => {
+            let rows = round((self.pressed-y - self.mouse-y) / 80px);
+            if (rows != 0) { self.dragged = true; }
+            if (self.dragged) {
+                let to = clamp(self.from + rows * 2, 0, root.total - 1);
+                if (to != root.at) { root.touch-title(to); }
+            }
+        }
+        clicked => {
+            let to = self.card-at(self.mouse-x, self.mouse-y);
+            if (!self.dragged && !self.held && to >= 0 && to < root.total) {
+                if (to != root.at) { root.touch-title(to); }
+                root.touch-open();
+            }
+        }
+    }
+    Timer {
+        interval: Motion.touch-hold;
+        running: touch.pressed && !touch.dragged && !touch.held;
+        triggered => {
+            let to = touch.card-at(touch.pressed-x, touch.pressed-y);
+            if (to >= 0 && to < root.total) {
+                touch.held = true;
+                Fx.haptic(Haptic.select);
+                if (to != root.at) { root.touch-title(to); }
+            }
+        }
+    }
+}

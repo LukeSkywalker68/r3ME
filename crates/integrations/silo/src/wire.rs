@@ -95,6 +95,7 @@ pub struct Item {
     pub season_poster_url: String,
     pub series_poster_url: String,
     pub backdrop_url: String,
+    pub backdrop_is_episode_still: bool,
     pub series_backdrop_url: String,
     pub series_id: String,
     pub series_title: String,

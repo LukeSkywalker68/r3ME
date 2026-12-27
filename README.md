@@ -18,10 +18,10 @@
 </p>
 
 <p align="center">
+  <img alt="Your libraries as cards with their pictures, under a big picture of what is new in the highlighted one" src="docs/images/silo/library.png" width="23%">
   <img alt="A film library: a wall of posters, with what the highlighted film is about" src="docs/images/silo/movies.png" width="23%">
   <img alt="Now playing: the poster, the time left and the controls" src="docs/images/silo/now-playing.png" width="23%">
   <img alt="The library while something plays: what it is stands at the foot, with a pause button" src="docs/images/silo/while-playing.png" width="23%">
-  <img alt="A season: each episode with its picture" src="docs/images/silo/episodes.png" width="23%">
 </p>
 
 This is a modified version of [r3cui](https://github.com/jackhric/r3cui) by Jack Hric, changed from December 2026 on:
@@ -30,7 +30,8 @@ infrared were added. On the remote it still calls itself r3cui.
 
 ## Features
 
-- Browse your Silo library on the remote: Continue Watching, your libraries, seasons and episodes
+- Browse your Silo library on the remote: Continue Watching and your libraries, each with its picture, down to seasons and
+  episodes. A big picture goes through what is new in them
 - Tap a title, or press OK on it, and it plays on your TV, even with Silo still closed there
 - Now playing with posters and covers: time left, pause, skip, audio tracks and subtitles. It stays in view while you browse
 - Runs the activities you made for the original UI, with their buttons, and shows how far each one is
@@ -97,6 +98,7 @@ Silo's app on your TV (Apple TV, Android TV or Roku), signed in to the same serv
 <p align="center">
   <img alt="Signing in: a code to approve in Silo" src="docs/images/silo/sign-in.png" width="23%">
 </p>
+  <img alt="A season: each episode with its picture" src="docs/images/silo/episodes.png" width="23%">
 
 Three settings can stay as they are:
 
@@ -129,6 +131,8 @@ By touch:
 Good to know:
 
 - **On the same network as the TV**, the remote finds every Apple TV and Android TV that has Silo open, and talks to it
+- **Your libraries** show the pictures you gave them in Silo, whole. One without a picture gets its newest title's, with its name
+  on it.
   directly, as Silo's own phone apps do. Audio and subtitles switch while the title plays on, and Next skips an intro.
 - **Any profile will do** on such a TV. One that is on another profile than the remote borrows the remote's for the title, so
   that it goes on where you left it, and gives it back afterwards.

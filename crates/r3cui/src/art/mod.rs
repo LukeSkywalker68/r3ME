@@ -9,6 +9,8 @@ const MAX_IMAGE_BYTES: u64 = 24 << 20;
 const POSTER_SIZE: (u32, u32) = (384, 576);
 const WALL_POSTER_SIZE: (u32, u32) = (136, 204);
 const WALL_STILL_SIZE: (u32, u32) = (136, 77);
+const CARD_SIZE: (u32, u32) = (210, 118);
+const SCENE_SIZE: (u32, u32) = (480, 372);
 const BACKDROP_SIZE: (u32, u32) = (120, 200);
 
 /// An address without the login it may carry (`http://name:password@host/...`), and that login as the header that
@@ -84,13 +86,51 @@ pub(crate) fn pixels(img: image::RgbaImage) -> Pixels {
 pub(crate) fn poster_pixels(img: &image::DynamicImage) -> Pixels {
     pixels(img.resize_to_fill(POSTER_SIZE.0, POSTER_SIZE.1, image::imageops::FilterType::Triangle).to_rgba8())
 }
-pub(crate) type WallPoster = slint::SharedPixelBuffer<slint::Rgb8Pixel>;
-/// A poster at the size the library wall draws it, or a wide picture as wide as one; the wall holds many, so no alpha
-/// channel.
-pub(crate) fn wall_poster_pixels(img: &image::DynamicImage) -> WallPoster {
-    let (w, h) = if img.width() > img.height() { WALL_STILL_SIZE } else { WALL_POSTER_SIZE };
-    let small = img.resize_to_fill(w, h, image::imageops::FilterType::Triangle).to_rgb8();
-    slint::SharedPixelBuffer::clone_from_slice(small.as_raw(), w, h)
+/// A picture of the library, at the size it is drawn. There are many, so no alpha channel.
+pub(crate) type LibraryPicture = slint::SharedPixelBuffer<slint::Rgb8Pixel>;
+
+/// Where in the library a picture goes, which decides its size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Cut {
+    /// On the wall: a poster, or a wide picture as wide as one.
+    Wall,
+    /// On a card, whole.
+    Card,
+    /// Big, over the cards.
+    Scene,
+}
+
+impl Cut {
+    pub(crate) fn pixels(self, img: &image::DynamicImage) -> LibraryPicture {
+        let fill = |(w, h): (u32, u32)| img.resize_to_fill(w, h, image::imageops::FilterType::Triangle).to_rgb8();
+        let cut = match self {
+            Self::Wall if img.width() > img.height() => fill(WALL_STILL_SIZE),
+            Self::Wall => fill(WALL_POSTER_SIZE),
+            Self::Card => whole_on_card(img, fill(CARD_SIZE)),
+            Self::Scene => fill(SCENE_SIZE),
+        };
+        slint::SharedPixelBuffer::clone_from_slice(cut.as_raw(), cut.width(), cut.height())
+    }
+}
+
+/// How much narrower or wider than a card a picture may be to simply fill it: what that cuts off does not show.
+const NEARLY: std::ops::RangeInclusive<f32> = 0.92..=1.08;
+
+/// A picture of another shape than the card, such as an upright poster, stands whole in the middle of it. The rest is
+/// the picture `filled`, soft and dark.
+fn whole_on_card(img: &image::DynamicImage, filled: image::RgbImage) -> image::RgbImage {
+    let (w, h) = CARD_SIZE;
+    let shape = (img.width() * h) as f32 / (img.height() * w).max(1) as f32;
+    if NEARLY.contains(&shape) {
+        return filled;
+    }
+    let mut card = image::imageops::blur(&filled, 6.0);
+    for p in card.pixels_mut() {
+        p.0 = p.0.map(|c| (c as f32 * 0.45) as u8);
+    }
+    let whole = img.resize(w, h, image::imageops::FilterType::Triangle).to_rgb8();
+    image::imageops::overlay(&mut card, &whole, ((w - whole.width()) / 2).into(), ((h - whole.height()) / 2).into());
+    card
 }
 /// Monochrome film grain to lay over the backdrop: white and black specks, mostly transparent.
 /// Drawn once, a speck to a pixel of the screen; a fixed seed keeps it the same from run to run.
@@ -144,8 +184,34 @@ mod tests {
         image::RgbImage::from_pixel(20, 30, image::Rgb([200, 30, 40])).write_to(&mut webp, image::ImageFormat::WebP).unwrap();
         let img = image::load_from_memory(webp.get_ref()).unwrap();
         assert_eq!((img.width(), img.height(), img.to_rgb8().get_pixel(3, 3).0), (20, 30, [200, 30, 40]));
-        assert_eq!(wall_poster_pixels(&img).height(), 204);
-        assert_eq!(wall_poster_pixels(&image::DynamicImage::new_rgb8(320, 180)).height(), 77, "a still stays wide");
+        assert_eq!(Cut::Wall.pixels(&img).height(), 204);
+        assert_eq!(Cut::Wall.pixels(&image::DynamicImage::new_rgb8(320, 180)).height(), 77, "a still stays wide");
+    }
+
+    /// A red picture with a blue edge of a tenth all round.
+    fn edged(w: u32, h: u32) -> image::DynamicImage {
+        let edge = |at: u32, of: u32| at < of / 10 || at >= of - of / 10;
+        image::RgbImage::from_fn(w, h, |x, y| image::Rgb(if edge(x, w) || edge(y, h) { [0, 0, 255] } else { [255, 0, 0] })).into()
+    }
+
+    #[test]
+    fn a_librarys_picture_stands_whole_on_its_card_whatever_its_shape() {
+        let at = |p: &LibraryPicture, x: u32, y: u32| {
+            let p = p.as_slice()[(y * p.width() + x) as usize];
+            (p.r, p.g, p.b)
+        };
+        let (left, middle, right) = ((3, 59), (105, 59), (206, 59));
+        let wide = Cut::Card.pixels(&edged(1920, 1080));
+        assert_eq!((wide.width(), wide.height()), CARD_SIZE);
+        assert_eq!([left, middle, right].map(|(x, y)| at(&wide, x, y)), [(0, 0, 255), (255, 0, 0), (0, 0, 255)], "it fills the card, with its edges");
+        let upright = Cut::Card.pixels(&edged(400, 600));
+        // 78 wide, in the middle.
+        assert_eq!([(68, 59), middle, (141, 59), (105, 3), (105, 114)].map(|(x, y)| at(&upright, x, y)), [(0, 0, 255), (255, 0, 0), (0, 0, 255), (0, 0, 255), (0, 0, 255)], "all four edges are there");
+        let (r, _, b) = at(&upright, left.0, left.1);
+        assert!(r.max(b) < 130, "beside it, it is dark");
+        let banner = Cut::Card.pixels(&edged(1000, 185));
+        assert_eq!([(105, 41), middle, (105, 77)].map(|(x, y)| at(&banner, x, y)), [(0, 0, 255), (255, 0, 0), (0, 0, 255)]);
+        assert_eq!((Cut::Scene.pixels(&edged(1280, 720)).width(), Cut::Scene.pixels(&edged(1280, 720)).height()), SCENE_SIZE);
     }
 
     #[test]

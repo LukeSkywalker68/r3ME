@@ -2,19 +2,17 @@
 //! have to be asked for. No IO: the driver asks, and puts the answers in here.
 
 use crate::wire::Run;
-use r3cui_sdk::api::{Library, LibraryItem, LibraryList, RemoteKey};
+use r3cui_sdk::api::{Library, LibraryItem, LibraryList, Look, RemoteKey};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-/// The wall's posters per row.
-pub const COLUMNS: usize = 3;
 /// Titles asked for at a time.
 pub const PAGE: usize = 60;
 /// Titles either side of the highlight that should be there.
 const AROUND: usize = 30;
 /// Rows a channel key moves by in a list with no letters.
-const LEAP: usize = 4 * COLUMNS;
+const LEAP: usize = 4;
 
 /// Away from the numbers other drivers give their lists, which the frontend compares too.
 static LISTS: AtomicU64 = AtomicU64::new(0x5110_0000_0000);
@@ -47,8 +45,8 @@ impl Kind {
 
     pub fn count(self, n: usize) -> String {
         match self {
-            Self::Films => crate::labels::count(n, "film", "films"),
-            Self::Series => crate::labels::count(n, "series", "series"),
+            Self::Films => crate::labels::count(n, "movie", "movies"),
+            Self::Series => crate::labels::count(n, "show", "shows"),
             Self::Mixed => crate::labels::count(n, "title", "titles"),
         }
     }
@@ -87,6 +85,7 @@ pub struct Card {
 pub struct Contents {
     pub heading: String,
     pub count: String,
+    pub look: Look,
     /// All its titles, `cards` being the first of them.
     pub total: usize,
     pub cards: Vec<Card>,
@@ -152,12 +151,20 @@ impl Browser {
     /// The first list, read again: it changes underneath without moving the user, who may be further in.
     pub fn renew_home(&mut self, contents: Contents) {
         let Some(home) = self.stack.first_mut() else { return self.enter(Place::Home, contents) };
-        let focus = home.opens.get(home.focus).cloned();
         let mut new = Shelf::new(Place::Home, contents);
-        new.focus = focus.and_then(|f| new.opens.iter().position(|o| *o == f)).unwrap_or(0);
-        if new.list.items != home.list.items {
-            *home = new;
+        if new.list.items == home.list.items {
+            return;
         }
+        if new.opens == home.opens {
+            // The same lists with something new in them, or only with new links to their pictures: it stays the list on
+            // show, which does not come in afresh.
+            let LibraryList { heading, count, items, .. } = &*new.list;
+            home.list = Arc::new(LibraryList { revision: home.list.revision + 1, heading: heading.clone(), count: count.clone(), items: items.clone(), ..*home.list });
+            return;
+        }
+        let focus = home.opens.get(home.focus);
+        new.focus = focus.and_then(|f| new.opens.iter().position(|o| o == f)).unwrap_or(0);
+        *home = new;
     }
 
     /// `false` on the first list: there is nothing to go back to.
@@ -190,16 +197,16 @@ impl Browser {
     /// Moves the highlight for a direction or channel key.
     pub fn step(&mut self, key: RemoteKey) {
         let Some(s) = self.stack.last() else { return };
-        let (at, last) = (s.focus, s.opens.len().saturating_sub(1));
+        let (at, last, columns) = (s.focus, s.opens.len().saturating_sub(1), s.list.look.columns());
         let to = match key {
             RemoteKey::Right => at + 1,
             RemoteKey::Left => at.saturating_sub(1),
             // Down from the row before a short last one lands on its end.
-            RemoteKey::Down if at / COLUMNS == last / COLUMNS => at,
-            RemoteKey::Down => at + COLUMNS,
-            RemoteKey::Up => at.checked_sub(COLUMNS).unwrap_or(at),
-            RemoteKey::ChannelDown => s.next_letter().unwrap_or(at + LEAP),
-            RemoteKey::ChannelUp => s.previous_letter().unwrap_or(at.saturating_sub(LEAP)),
+            RemoteKey::Down if at / columns == last / columns => at,
+            RemoteKey::Down => at + columns,
+            RemoteKey::Up => at.checked_sub(columns).unwrap_or(at),
+            RemoteKey::ChannelDown => s.next_letter().unwrap_or(at + LEAP * columns),
+            RemoteKey::ChannelUp => s.previous_letter().unwrap_or(at.saturating_sub(LEAP * columns)),
             _ => at,
         };
         self.focus(to);
@@ -250,7 +257,7 @@ impl Shelf {
         let (mut items, mut opens): (Vec<_>, Vec<_>) = c.cards.into_iter().map(|c| (c.item, c.open)).unzip();
         items.resize(total, LibraryItem::default());
         opens.resize(total, Open::Nothing);
-        let list = LibraryList { id: LISTS.fetch_add(1, Ordering::Relaxed), revision: 0, heading: c.heading, count: c.count, items };
+        let list = LibraryList { id: LISTS.fetch_add(1, Ordering::Relaxed), revision: 0, heading: c.heading, count: c.count, look: c.look, items };
         Self { place, list: Arc::new(list), opens, focus: c.focus.min(total.saturating_sub(1)), runs: c.runs, cursor: c.cursor, asked }
     }
 
@@ -309,6 +316,16 @@ mod tests {
     }
 
     #[test]
+    fn of_cards_there_are_two_in_a_row() {
+        let mut b = Browser::default();
+        b.enter(Place::Home, Contents { cards: cards(0..5), look: Look::Cards, ..Default::default() });
+        for (key, to) in [(Down, 2), (Right, 3), (Down, 4), (Down, 4), (Up, 2), (Up, 0), (Up, 0), (ChannelDown, 4), (ChannelUp, 0)] {
+            b.step(key);
+            assert_eq!(at(&b), to, "{key:?}");
+        }
+    }
+
+    #[test]
     fn channel_keys_go_from_letter_to_letter() {
         let mut b = in_films(240);
         for (key, to) in [(ChannelDown, 5), (ChannelDown, 100), (ChannelDown, 239), (ChannelUp, 100), (ChannelUp, 5), (ChannelUp, 0), (ChannelUp, 0)] {
@@ -363,6 +380,11 @@ mod tests {
         let id = b.library("", false).unwrap().list.id;
         b.renew_home(Contents { cards: cards(0..3), ..Default::default() });
         assert_eq!((b.library("", false).unwrap().list.id, at(&b)), (id, 1), "the same again changes nothing");
+        let mut more = cards(0..3);
+        more[2].item.meta = "one more".into();
+        b.renew_home(Contents { cards: more, ..Default::default() });
+        let list = b.library("", false).unwrap().list;
+        assert_eq!((list.id, list.revision, list.items[2].meta.as_str(), at(&b)), (id, 1, "one more", 1), "the same lists with more in them stay the list on show");
         b.renew_home(Contents { cards: [cards(7..8), cards(0..3)].concat(), ..Default::default() });
         assert_eq!(at(&b), 2, "the highlight stays on its title");
         b.enter(films(), Contents { cards: cards(0..2), ..Default::default() });

@@ -12,6 +12,7 @@ pub(crate) mod language;
 pub(crate) mod lava;
 pub(crate) mod library;
 pub(crate) mod qr;
+pub(crate) mod scenes;
 pub(crate) mod screen;
 pub(crate) mod software;
 pub(crate) mod wifi;

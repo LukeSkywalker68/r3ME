@@ -65,6 +65,13 @@ export component Stage inherits Rectangle {
         touch-playing => { Lib.touch-playing(); }
         play-pause => { Control.play-pause(); }
         wall-style: Lib.wall-style;
+        cards: Lib.cards;
+        scene-under: Lib.scene-under;
+        scene-over: Lib.scene-over;
+        scene-over-shown: Lib.scene-over-shown;
+        scene-line: Lib.scene-line;
+        scene: Lib.scene;
+        scenes: Lib.scenes;
         opacity: Home.view == HomeView.wall ? 1 : 0;
         visible: self.opacity > 0 && Lib.mode != LibMode.off;
     }

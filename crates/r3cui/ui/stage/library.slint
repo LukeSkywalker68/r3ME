@@ -1,6 +1,7 @@
 import { Fx } from "../globals/fx.slint";
 import { Theme, Layout, Motion, Type } from "../theme.slint";
 import { Glyph, Icons, Marks } from "../marks/icons.slint";
+import { CardWall } from "cards.slint";
 
 import { Haptic, LibItem, LibMode, WallStyle } from "../types.slint";
 
@@ -355,6 +356,14 @@ export component Library inherits Rectangle {
     // How much of the foot that takes.
     property <length> foot: root.playing ? Layout.playing-bar + 12px : 0px;
     in property <WallStyle> wall-style: WallStyle.fade;
+    // Cards under a big picture, in place of the wall of posters.
+    in property <bool> cards;
+    in property <image> scene-under;
+    in property <image> scene-over;
+    in property <bool> scene-over-shown;
+    in property <string> scene-line;
+    in property <int> scene;
+    in property <int> scenes;
     in property <color> accent: Theme.accent;
     property <float> pos: root.at;
     animate pos { duration: 320ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
@@ -366,7 +375,7 @@ export component Library inherits Rectangle {
     // property animation starts from what was last drawn.
     property <float> entrance: 1;
     property <bool> entering;
-    animate entrance { duration: root.entering ? 1300ms : 0ms; easing: linear; }
+    animate entrance { duration: root.entering ? Motion.library-in : 0ms; easing: linear; }
     public function hold() {
         root.entering = false;
         root.entrance = 0;
@@ -460,7 +469,7 @@ export component Library inherits Rectangle {
 
     // The wall: posters with the highlight lifted out of it, and what the highlighted title is
     // about along the bottom, as `wall-style` says.
-    if root.mode == LibMode.wall: grid := Rectangle {
+    if root.mode == LibMode.wall && !root.cards: grid := Rectangle {
         clip: true;
         property <int> focus-row: floor(root.at / 3);
         // Follows the row the highlight is going to, not its animated position, so the wall starts moving
@@ -484,7 +493,7 @@ export component Library inherits Rectangle {
             transform-scale: self.on ? 1.07 : 1;
             animate transform-scale { duration: 200ms; easing: ease-out; }
             property <float> diagonal: max(0, floor(self.i / 3) - floor(parent.scroll) + 1) + mod(self.i, 3);
-            property <float> t: clamp((root.entrance * 1300ms - 80ms - self.diagonal * 55ms) / 420ms, 0, 1);
+            property <float> t: clamp((root.entrance * Motion.library-in - 80ms - self.diagonal * 55ms) / 420ms, 0, 1);
             property <float> e: 1 - pow(1 - self.t, 3);
             Rectangle {
                 clip: true;
@@ -563,26 +572,6 @@ export component Library inherits Rectangle {
             }
         }
         Rectangle { y: 0; height: 104px; background: @linear-gradient(180deg, #000000 0%, #000000 86%, #00000000 100%); }
-        // What the list is, under the clock; a touch on it leads back out.
-        Rectangle {
-            y: 58px;
-            height: 40px;
-            if root.can-go-back: Glyph { x: 18px; y: (parent.height - self.height) / 2; size: 22px; commands: Icons.left; }
-            Text {
-                x: root.can-go-back ? 46px : 24px;
-                width: root.width - self.x - count-text.preferred-width - 40px;
-                height: 100%;
-                vertical-alignment: center;
-                text: root.heading;
-                overflow: elide;
-                font-size: 15px;
-                font-weight: 600;
-                letter-spacing: 1.5px;
-                color: Theme.t2;
-            }
-            count-text := Text { x: 24px; width: root.width - 48px; height: 100%; vertical-alignment: center; horizontal-alignment: right; text: root.count; font-size: 15px; color: Theme.t3; }
-            TouchArea { mouse-cursor: Theme.cursor; enabled: root.can-go-back; clicked => { root.touch-back(); } }
-        }
 
         // 1: a solid sheet, the grid stopping above it.
         if root.wall-style == WallStyle.sheet: Rectangle {
@@ -610,6 +599,50 @@ export component Library inherits Rectangle {
             lines: 5;
         }
         Rectangle { y: root.height - 40px; height: 40px; background: @linear-gradient(180deg, #00000000 0%, #000000 100%); visible: root.wall-style == WallStyle.inline; }
+    }
+
+    // The same for a list of lists, as cards.
+    if root.mode == LibMode.wall && root.cards: CardWall {
+        items: root.items;
+        first: root.first;
+        total: root.total;
+        at: root.at;
+        current: root.current;
+        entrance: root.entrance;
+        accent: root.accent;
+        foot: root.foot;
+        under: root.scene-under;
+        over: root.scene-over;
+        over-shown: root.scene-over-shown;
+        line: root.scene-line;
+        scene: root.scene;
+        scenes: root.scenes;
+        touch-title(i) => { root.touch-title(i); }
+        touch-open => { root.touch-open(); }
+    }
+
+    if root.mode == LibMode.wall: Rectangle {
+        // What the list is, under the clock; a touch on it leads back out.
+        Rectangle {
+            y: 58px;
+            height: 40px;
+            if root.can-go-back: Glyph { x: 18px; y: (parent.height - self.height) / 2; size: 22px; commands: Icons.left; }
+            Text {
+                x: root.can-go-back ? 46px : 24px;
+                width: root.width - self.x - count-text.preferred-width - 40px;
+                height: 100%;
+                vertical-alignment: center;
+                text: root.heading;
+                overflow: elide;
+                font-size: 15px;
+                font-weight: 600;
+                letter-spacing: 1.5px;
+                // Over a picture the grey of the wall would drown.
+                color: root.cards ? #F1F3F3CC : Theme.t2;
+            }
+            count-text := Text { x: 24px; width: root.width - 48px; height: 100%; vertical-alignment: center; horizontal-alignment: right; text: root.count; font-size: 15px; color: Theme.t3; }
+            TouchArea { mouse-cursor: Theme.cursor; enabled: root.can-go-back; clicked => { root.touch-back(); } }
+        }
         if root.playing: PlayingBar {
             x: 12px;
             y: root.height - self.height - 12px;
@@ -625,7 +658,7 @@ export component Library inherits Rectangle {
         }
         if root.notice != "": Rectangle {
             // A long one takes more lines: upwards, away from the words, or on the sheet into the room under the posters.
-            y: root.height - root.foot - (root.wall-style == WallStyle.sheet ? 520px : (root.wall-style == WallStyle.inline ? 36px : 252px) + self.height);
+            y: root.height - root.foot - (root.wall-style == WallStyle.sheet && !root.cards ? 520px : (root.cards || root.wall-style == WallStyle.inline ? 36px : 252px) + self.height);
             width: min(root.width - 48px, notice-text.preferred-width + 40px);
             x: (root.width - self.width) / 2;
             height: max(48px, notice-text.preferred-height + 26px);

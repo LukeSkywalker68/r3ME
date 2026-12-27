@@ -1,39 +1,39 @@
-//! The library wall on screen: the list a UI driver publishes. A library can hold thousands of titles, so only the ones
-//! around the highlight are given to the window, and their posters are fetched nearest first as it moves.
+//! The library on screen: the list a UI driver publishes, a wall of posters or cards under a big picture (`scenes`). A
+//! library can hold thousands of titles, so only the ones around the highlight are given to the window, and their
+//! pictures are fetched nearest first as it moves.
 
 use slint::ComponentHandle;
-use crate::art::WallPoster;
+use crate::art::{Cut, LibraryPicture};
 use crate::Lib;
+use crate::view::scenes;
 use crate::view::stage::{library_stage, reveal_library};
 use crate::view::ui;
 use crate::{AppWindow, LibItem, LibMode};
-use r3cui_sdk::api::{Library, LibraryItem, LibraryList};
+use r3cui_sdk::api::{Library, LibraryItem, LibraryList, Look};
 use slint::{Model as _, VecModel};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ops::Range;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-/// Posters per row on the wall.
-const COLUMNS: usize = 3;
 /// Rows given to the window over and under the highlighted one: more than it shows, so the wall can scroll to the next
 /// row before its titles change.
 const ROWS_OVER: usize = 4;
 const ROWS_UNDER: usize = 9;
-/// Posters fetched at a time. A server across the internet takes a while over each.
+/// Pictures fetched at a time. A server across the internet takes a while over each.
 const FETCHERS: usize = 4;
-/// Posters kept for when their titles come back on the wall, at 83 KB each.
-const KEPT: usize = 160;
+/// Bytes of pictures kept for when they come back on screen: a poster is 83 KB, a card 74, a scene 536.
+const KEPT: usize = 20 << 20;
 
 pub(crate) struct Wall {
     weak: slint::Weak<AppWindow>,
     shown: Option<Library>,
-    posters: Posters,
+    pictures: Pictures,
 }
 
 impl Wall {
     pub(crate) fn new(weak: slint::Weak<AppWindow>) -> Self {
-        Self { weak, shown: None, posters: Posters::default() }
+        Self { weak, shown: None, pictures: Pictures::default() }
     }
 
     pub(crate) fn show(&mut self, next: Option<&Library>) {
@@ -42,49 +42,86 @@ impl Wall {
         }
         let Some(lib) = next else {
             self.shown = None;
-            self.posters.want(0, VecDeque::new());
-            ui(&self.weak, |app| library_stage(&app, LibMode::Off));
+            self.pictures.want(0, VecDeque::new());
+            ui(&self.weak, |app| {
+                library_stage(&app, LibMode::Off);
+                scenes::off(&app);
+            });
             return;
         };
         let same_list = self.shown.as_ref().is_some_and(|s| s.list.id == lib.list.id);
         let same_titles = same_list && self.shown.as_ref().is_some_and(|s| s.list == lib.list);
-        let window = window(lib.focus, lib.list.items.len());
-        let (list, posters) = (lib.list.clone(), self.posters.clone());
+        let window = window(lib.focus, lib.list.items.len(), lib.list.look.columns());
+        let (list, pictures) = (lib.list.clone(), self.pictures.clone());
         let (at, notice, back, titles) = (lib.focus, lib.notice.clone(), lib.back, window.clone());
         ui(&self.weak, move |app| {
-            put(&app, &list, titles, &posters, same_list, same_titles);
+            put(&app, &list, titles, &pictures, same_list, same_titles);
             let g = app.global::<Lib>();
             g.set_focus(at as i32);
             g.set_notice(notice.into());
             g.set_can_go_back(back);
+            match list.look {
+                Look::Posters => scenes::off(&app),
+                Look::Cards => scenes::highlight(&app, &list, at, &pictures),
+            }
             library_stage(&app, LibMode::Wall);
         });
-        self.posters.want(lib.list.id, nearest(&lib.list, window, at));
-        self.posters.fetch(&self.weak);
+        self.pictures.want(lib.list.id, wanted(&lib.list, window, at));
+        self.pictures.fetch(&self.weak);
         self.shown = Some(lib.clone());
     }
 }
 
 /// The titles the window gets while `at` is highlighted: whole rows.
-fn window(at: usize, len: usize) -> Range<usize> {
-    let row = at / COLUMNS;
-    let first = row.saturating_sub(ROWS_OVER) * COLUMNS;
-    first.min(len)..((row + ROWS_UNDER + 1) * COLUMNS).min(len)
+fn window(at: usize, len: usize, columns: usize) -> Range<usize> {
+    let row = at / columns;
+    let first = row.saturating_sub(ROWS_OVER) * columns;
+    first.min(len)..((row + ROWS_UNDER + 1) * columns).min(len)
 }
 
-/// The posters of `window`, the ones nearest the highlight first.
-fn nearest(list: &LibraryList, window: Range<usize>, at: usize) -> VecDeque<(usize, String)> {
-    let mut want: Vec<usize> = window.filter(|i| !list.items[*i].poster.is_empty()).collect();
-    want.sort_by_key(|i| i.abs_diff(at));
-    want.into_iter().map(|i| (i, list.items[i].poster.clone())).collect()
+/// Where a picture goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Spot {
+    /// An entry of the list.
+    Entry(usize),
+    /// The big picture: an entry, and which of its scenes.
+    Scene(usize, usize),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Wanted {
+    spot: Spot,
+    cut: Cut,
+    url: String,
+}
+
+/// How an entry's own picture is drawn.
+fn cut(look: Look) -> Cut {
+    match look {
+        Look::Posters => Cut::Wall,
+        Look::Cards => Cut::Card,
+    }
+}
+
+/// The pictures of `window`, the ones nearest the highlight first. Over cards the big picture is what the eye is on, so
+/// it comes before them; then what it would start with on each of the others, for the next key; and then what follows here.
+fn wanted(list: &LibraryList, window: Range<usize>, at: usize) -> VecDeque<Wanted> {
+    let mut near: Vec<usize> = window.collect();
+    near.sort_by_key(|i| i.abs_diff(at));
+    let entry = |i: &usize| Wanted { spot: Spot::Entry(*i), cut: cut(list.look), url: list.items[*i].poster.clone() };
+    let scene = |i: usize, n: usize| list.items[i].scenes.get(n).map(|s| Wanted { spot: Spot::Scene(i, n), cut: Cut::Scene, url: s.picture.clone() });
+    let (here, others) = near.split_at(near.len().min(1));
+    let after = here.iter().flat_map(|i| (1..list.items[*i].scenes.len()).filter_map(|n| scene(*i, n)));
+    let first = |i: &usize| scene(*i, 0);
+    here.iter().filter_map(first).chain(near.iter().map(entry)).chain(others.iter().filter_map(first)).chain(after).filter(|w| !w.url.is_empty()).collect()
 }
 
 /// Gives the window its titles. Moving on within a list, the rows both windows have stay as they are.
-fn put(app: &AppWindow, list: &LibraryList, window: Range<usize>, posters: &Posters, same_list: bool, same_titles: bool) {
+fn put(app: &AppWindow, list: &LibraryList, window: Range<usize>, pictures: &Pictures, same_list: bool, same_titles: bool) {
     let g = app.global::<Lib>();
     let row = |i: usize| {
         let e = &list.items[i];
-        let poster = posters.kept(&e.poster);
+        let poster = pictures.kept(cut(list.look), &e.poster);
         let awaited = !e.poster.is_empty() && poster.is_none();
         LibItem { awaited, ..item(e, poster.map(slint::Image::from_rgb8).unwrap_or_default()) }
     };
@@ -122,6 +159,7 @@ fn put(app: &AppWindow, list: &LibraryList, window: Range<usize>, posters: &Post
         g.set_wall_style(crate::app::settings::wall_style(crate::app::settings::get().wall_style));
         g.set_heading(list.heading.as_str().into());
         g.set_count(list.count.as_str().into());
+        g.set_cards(list.look == Look::Cards);
         // A different list while the wall is up comes in the same way.
         if g.get_mode() == LibMode::Wall {
             reveal_library(app, Duration::ZERO);
@@ -142,66 +180,80 @@ pub(crate) fn item(e: &LibraryItem, poster: slint::Image) -> LibItem {
         progress: e.progress,
         awaited: false,
         wide: e.wide,
+        named: e.named,
     }
 }
 
-/// The posters to fetch, and those here already.
+/// The pictures to fetch, and those here already.
 #[derive(Clone, Default)]
-struct Posters(Arc<Mutex<Queue>>);
+pub(super) struct Pictures(Arc<Mutex<Queue>>);
 
 #[derive(Default)]
 struct Queue {
     /// The list the queue is for.
     list: u64,
-    want: VecDeque<(usize, String)>,
+    want: VecDeque<Wanted>,
     /// Being fetched, or not to be had: not asked for again while the list is up.
-    asked: HashSet<String>,
+    asked: HashSet<(Cut, String)>,
     fetchers: usize,
-    kept: HashMap<String, WallPoster>,
-    /// The kept ones, the longest unused first.
-    order: VecDeque<String>,
+    kept: HashMap<(Cut, String), LibraryPicture>,
+    /// The kept ones, the longest unused first, and how much they take.
+    order: VecDeque<(Cut, String)>,
+    bytes: usize,
 }
 
-/// What a poster is known by: a signed address changes with every reading of its list, its path does not.
-fn key(url: &str) -> &str {
+/// What a picture is known by: a signed address changes with every reading of its list, its path does not.
+pub(super) fn path(url: &str) -> &str {
     url.split('?').next().unwrap_or(url)
 }
 
+fn key(cut: Cut, url: &str) -> (Cut, String) {
+    (cut, path(url).to_string())
+}
+
+fn bytes(p: &LibraryPicture) -> usize {
+    p.as_bytes().len()
+}
+
 impl Queue {
-    fn keep(&mut self, url: &str, poster: WallPoster) {
-        let key = key(url);
-        self.order.retain(|k| k != key);
-        self.order.push_back(key.to_string());
-        self.kept.insert(key.to_string(), poster);
-        while self.order.len() > KEPT {
-            if let Some(old) = self.order.pop_front() {
-                self.kept.remove(&old);
+    fn keep(&mut self, cut: Cut, url: &str, picture: LibraryPicture) {
+        let key = key(cut, url);
+        self.order.retain(|k| *k != key);
+        self.order.push_back(key.clone());
+        self.bytes += bytes(&picture);
+        let mut gone = self.kept.insert(key, picture);
+        loop {
+            self.bytes -= gone.as_ref().map_or(0, bytes);
+            if self.bytes <= KEPT {
+                return;
             }
+            let Some(oldest) = self.order.pop_front() else { return };
+            gone = self.kept.remove(&oldest);
         }
     }
 }
 
-impl Posters {
+impl Pictures {
     fn queue(&self) -> MutexGuard<'_, Queue> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn kept(&self, url: &str) -> Option<WallPoster> {
+    pub(super) fn kept(&self, cut: Cut, url: &str) -> Option<LibraryPicture> {
         if url.is_empty() {
             return None;
         }
-        self.queue().kept.get(key(url)).cloned()
+        self.queue().kept.get(&key(cut, url)).cloned()
     }
 
     /// What to fetch from here on, in place of what was still to come.
-    fn want(&self, list: u64, want: VecDeque<(usize, String)>) {
+    fn want(&self, list: u64, want: VecDeque<Wanted>) {
         let mut q = self.queue();
         if q.list != list {
             (q.list, q.asked) = (list, HashSet::new());
         }
         q.want = want;
         let q = &mut *q;
-        q.want.retain(|(_, url)| !q.kept.contains_key(key(url)) && !q.asked.contains(url));
+        q.want.retain(|w| !q.kept.contains_key(&key(w.cut, &w.url)) && !q.asked.contains(&(w.cut, w.url.clone())));
     }
 
     /// Fetches what is wanted on tokio's blocking pool, until nothing is.
@@ -216,47 +268,47 @@ impl Posters {
             }
             let (this, weak) = (self.clone(), weak.clone());
             tokio::task::spawn_blocking(move || {
-                while let Some((list, i, url)) = this.next() {
-                    match crate::art::fetch_image(&url) {
+                while let Some((list, Wanted { spot, cut, url })) = this.next() {
+                    let picture = match crate::art::fetch_image(&url) {
                         Ok(img) => {
-                            let poster = crate::art::wall_poster_pixels(&img);
-                            this.queue().keep(&url, poster.clone());
-                            let queue = this.clone();
-                            ui(&weak, move |app| {
-                                if queue.queue().list == list {
-                                    arrived(&app, i, Some(poster));
-                                }
-                            });
+                            let picture = cut.pixels(&img);
+                            this.queue().keep(cut, &url, picture.clone());
+                            Some(picture)
                         }
                         Err(e) => {
-                            tracing::debug!("library poster {}: {e:#}", crate::art::shown(&url));
-                            let queue = this.clone();
-                            ui(&weak, move |app| {
-                                if queue.queue().list == list {
-                                    arrived(&app, i, None);
-                                }
-                            });
+                            tracing::debug!("library picture {}: {e:#}", crate::art::shown(&url));
+                            None
                         }
-                    }
+                    };
+                    let queue = this.clone();
+                    ui(&weak, move |app| {
+                        if queue.queue().list == list {
+                            arrived(&app, spot, picture);
+                        }
+                    });
                 }
             });
         }
     }
 
     /// The next one to fetch; `None` ends the fetcher that asks.
-    fn next(&self) -> Option<(u64, usize, String)> {
+    fn next(&self) -> Option<(u64, Wanted)> {
         let mut q = self.queue();
-        let Some((i, url)) = q.want.pop_front() else {
+        let Some(next) = q.want.pop_front() else {
             q.fetchers -= 1;
             return None;
         };
-        q.asked.insert(url.clone());
-        Some((q.list, i, url))
+        q.asked.insert((next.cut, next.url.clone()));
+        Some((q.list, next))
     }
 }
 
-/// A title's poster is here, or not to be had.
-fn arrived(app: &AppWindow, i: usize, poster: Option<WallPoster>) {
+/// A picture is here, or not to be had.
+fn arrived(app: &AppWindow, spot: Spot, poster: Option<LibraryPicture>) {
+    let i = match spot {
+        Spot::Scene(i, n) => return scenes::arrived(app, i, n, poster),
+        Spot::Entry(i) => i,
+    };
     let g = app.global::<Lib>();
     let items = g.get_items();
     let Some(n) = i.checked_sub(g.get_first() as usize) else { return };
@@ -275,11 +327,12 @@ mod tests {
 
     #[test]
     fn the_window_is_whole_rows_around_the_highlight() {
-        assert_eq!(window(0, 240), 0..30);
-        assert_eq!(window(100, 240), 87..129);
-        assert_eq!(window(239, 240), 225..240);
-        assert_eq!(window(0, 2), 0..2);
-        assert_eq!(window(0, 0), 0..0);
+        assert_eq!(window(0, 240, 3), 0..30);
+        assert_eq!(window(100, 240, 3), 87..129);
+        assert_eq!(window(239, 240, 3), 225..240);
+        assert_eq!(window(13, 40, 2), 4..32);
+        assert_eq!(window(0, 2, 3), 0..2);
+        assert_eq!(window(0, 0, 3), 0..0);
     }
 
     /// A finger on the window: where it goes down, how long it rests, and where it is let go.
@@ -300,11 +353,7 @@ mod tests {
     fn a_tap_opens_a_title_and_a_longer_touch_only_highlights_it() {
         use std::cell::RefCell;
         use std::rc::Rc;
-        i_slint_backend_testing::init_no_event_loop();
-        let app = AppWindow::new().unwrap();
-        app.window().set_size(slint::PhysicalSize::new(480, 800));
-        app.show().unwrap();
-        app.global::<crate::Sys>().set_awake(true);
+        let app = a_window();
         let wall = app.global::<Lib>();
         let title = |i: usize| LibItem { title: format!("{i}").into(), ..Default::default() };
         wall.set_items(Rc::new(VecModel::from((0..12).map(title).collect::<Vec<_>>())).into());
@@ -353,31 +402,173 @@ mod tests {
         assert_eq!(did(), ["open"], "the words have moved up for it");
     }
 
-    #[test]
-    fn posters_are_fetched_nearest_first_and_once() {
-        let poster = |i: usize| LibraryItem { poster: if i == 4 { String::new() } else { format!("https://x/{i}.webp?sig=a") }, ..Default::default() };
-        let list = LibraryList { id: 7, revision: 0, heading: String::new(), count: String::new(), items: (0..9).map(poster).collect() };
-        let want = nearest(&list, 0..9, 5);
-        assert_eq!(want.iter().map(|(i, _)| *i).collect::<Vec<_>>(), [5, 6, 3, 7, 2, 8, 1, 0], "and none for a title without one");
-        let posters = Posters::default();
-        posters.queue().keep("https://x/6.webp?sig=old", WallPoster::new(1, 1));
-        posters.want(7, want.clone());
-        let next = |p: &Posters| p.queue().want.front().map(|(i, _)| *i);
-        assert_eq!(next(&posters), Some(5));
-        posters.queue().fetchers = 1;
-        assert_eq!(posters.next().unwrap().1, 5);
-        posters.want(7, want.clone());
-        assert_eq!(next(&posters), Some(3), "5 is on its way, 6 is here under an older signature");
-        posters.want(8, want);
-        assert_eq!(next(&posters), Some(5), "another list starts over");
+    fn a_window() -> AppWindow {
+        i_slint_backend_testing::init_no_event_loop();
+        let app = AppWindow::new().unwrap();
+        app.window().set_size(slint::PhysicalSize::new(480, 800));
+        app.show().unwrap();
+        app.global::<crate::Sys>().set_awake(true);
+        app
     }
 
     #[test]
-    fn the_longest_unused_posters_go_first() {
+    fn a_tap_opens_a_card_and_one_on_the_big_picture_what_that_is_about() {
+        use std::cell::RefCell;
+        use std::rc::Rc;
+        let app = a_window();
+        let lib = app.global::<Lib>();
+        let card = |i: usize| LibItem { title: format!("{i}").into(), ..Default::default() };
+        lib.set_items(Rc::new(VecModel::from((0..11).map(card).collect::<Vec<_>>())).into());
+        lib.set_total(11);
+        lib.set_cards(true);
+        lib.set_mode(LibMode::Wall);
+        let done: Rc<RefCell<Vec<String>>> = Rc::default();
+        lib.on_touch_title({
+            let (done, weak) = (done.clone(), app.as_weak());
+            move |i| {
+                weak.unwrap().global::<Lib>().set_focus(i);
+                done.borrow_mut().push(format!("card {i}"));
+            }
+        });
+        lib.on_touch_open({
+            let done = done.clone();
+            move || done.borrow_mut().push("open".into())
+        });
+        let tap = |x: f32, y: f32| {
+            finger(&app, (x, y), 60, (x, y));
+            std::mem::take(&mut *done.borrow_mut())
+        };
+
+        // Two to a row, the first at 388 and each 130 under the one before.
+        assert_eq!(tap(350.0, 440.0), ["card 1", "open"]);
+        assert_eq!(tap(240.0, 200.0), ["open"], "the big picture is about the highlighted one");
+        assert_eq!(tap(120.0, 80.0), Vec::<String>::new(), "the heading is not the picture's");
+        assert_eq!(tap(120.0, 700.0), ["card 4", "open"]);
+        // Of the six rows the highlighted third now stands in the middle.
+        assert_eq!(tap(120.0, 440.0), ["card 2", "open"]);
+        assert_eq!(tap(350.0, 700.0), ["card 5", "open"], "back at the top");
+        lib.set_focus(10);
+        assert_eq!(tap(350.0, 700.0), Vec::<String>::new(), "beside the last one there is nothing");
+        assert_eq!(tap(350.0, 440.0), ["card 7", "open"]);
+        lib.set_focus(4);
+        finger(&app, (120.0, 440.0), 700, (120.0, 440.0));
+        assert_eq!(std::mem::take(&mut *done.borrow_mut()), ["card 2"], "held, it is only highlighted");
+        finger(&app, (120.0, 700.0), 60, (120.0, 610.0));
+        assert_eq!(std::mem::take(&mut *done.borrow_mut()), ["card 4"], "a drag goes on by a row");
+
+        // What plays takes the foot, and there is room for two rows over it.
+        lib.set_playing(true);
+        assert_eq!(tap(350.0, 440.0), ["card 5", "open"]);
+        assert_eq!(tap(350.0, 640.0), ["card 7", "open"]);
+    }
+
+    #[test]
+    fn the_big_picture_goes_on_by_itself_and_starts_over_with_the_highlight() {
+        let app = a_window();
+        let lib = app.global::<Lib>();
+        lib.set_mode(LibMode::Wall);
+        let scene = |of: &str, n: usize| r3cui_sdk::api::Scene { picture: format!("https://x/{of}{n}.webp?sig=a"), line: format!("{of}{n}") };
+        let card = |of: &str| LibraryItem { scenes: (0..3).map(|n| scene(of, n)).collect(), ..Default::default() };
+        let mut list = LibraryList { id: 7, revision: 0, heading: String::new(), count: String::new(), look: Look::Cards, items: vec![card("a"), card("b"), LibraryItem::default()] };
+        // Told apart by how wide they are.
+        let wide = |w: u32| LibraryPicture::new(w, 1);
+        let pictures = Pictures::default();
+        let here = |of: &str, n: usize, w: u32| pictures.queue().keep(Cut::Scene, &format!("https://x/{of}{n}.webp?sig=b"), wide(w));
+        let up = || {
+            let picture = if lib.get_scene_over_shown() { lib.get_scene_over() } else { lib.get_scene_under() };
+            (lib.get_scene_line().to_string(), lib.get_scene(), picture.size().width)
+        };
+        let wait = |secs| i_slint_backend_testing::mock_elapsed_time(Duration::from_secs(secs));
+
+        scenes::highlight(&app, &list, 0, &pictures);
+        assert_eq!((up(), lib.get_scenes()), (("a0".into(), 0, 0), 3), "the line at once, the picture as it comes");
+        scenes::arrived(&app, 0, 0, Some(wide(10)));
+        assert_eq!(up(), ("a0".into(), 0, 10));
+        wait(6);
+        assert_eq!(up(), ("a0".into(), 0, 10), "no other is here");
+        here("a", 0, 10);
+        here("a", 2, 12);
+        wait(5);
+        assert_eq!(up(), ("a2".into(), 2, 12), "past the one that is not");
+        wait(5);
+        assert_eq!(up(), ("a0".into(), 0, 10), "round again");
+
+        // Read again: other links and another line, the same pictures.
+        list.items[0].scenes = (0..3).map(|n| r3cui_sdk::api::Scene { picture: format!("https://x/a{n}.webp?sig=c"), line: format!("less of a{n}") }).collect();
+        scenes::highlight(&app, &list, 0, &pictures);
+        assert_eq!(up(), ("less of a0".into(), 0, 10), "goes on from where it was");
+
+        app.global::<crate::Sys>().set_awake(false);
+        wait(20);
+        assert_eq!(up().1, 0, "it stands still while nobody can see it");
+        app.global::<crate::Sys>().set_awake(true);
+
+        wait(4);
+        scenes::highlight(&app, &list, 1, &pictures);
+        assert_eq!(up(), ("b0".into(), 0, 10), "the one before stays until the new one is here");
+        scenes::arrived(&app, 0, 1, Some(wide(11)));
+        assert_eq!(up().2, 10, "a late one of the card before is only kept");
+        here("b", 0, 20);
+        here("b", 1, 21);
+        scenes::arrived(&app, 1, 0, Some(wide(20)));
+        wait(4);
+        assert_eq!(up(), ("b0".into(), 0, 20), "a new highlight has its full time");
+        wait(2);
+        assert_eq!(up(), ("b1".into(), 1, 21));
+
+        scenes::highlight(&app, &list, 2, &pictures);
+        assert_eq!((up(), lib.get_scenes()), ((String::new(), 0, 1), 0), "dark where there is nothing to show");
+        scenes::highlight(&app, &list, 0, &pictures);
+        assert_eq!(up().2, 10, "at once when it is here");
+        scenes::off(&app);
+        assert_eq!((lib.get_scene_over().size().width, lib.get_scene_under().size().width), (0, 0), "nothing is held on to");
+        wait(20);
+        assert_eq!(lib.get_scene_over().size().width, 0);
+    }
+
+    #[test]
+    fn posters_are_fetched_nearest_first_and_once() {
+        let poster = |i: usize| LibraryItem { poster: if i == 4 { String::new() } else { format!("https://x/{i}.webp?sig=a") }, ..Default::default() };
+        let list = LibraryList { id: 7, revision: 0, heading: String::new(), count: String::new(), look: Look::Posters, items: (0..9).map(poster).collect() };
+        let want = wanted(&list, 0..9, 5);
+        assert_eq!(want.iter().map(|w| w.spot).collect::<Vec<_>>(), [5, 6, 3, 7, 2, 8, 1, 0].map(Spot::Entry), "and none for a title without one");
+        let posters = Pictures::default();
+        posters.queue().keep(Cut::Wall, "https://x/6.webp?sig=old", LibraryPicture::new(1, 1));
+        posters.want(7, want.clone());
+        let next = |p: &Pictures| p.queue().want.front().map(|w| w.spot);
+        assert_eq!(next(&posters), Some(Spot::Entry(5)));
+        posters.queue().fetchers = 1;
+        assert_eq!(posters.next().unwrap().1.spot, Spot::Entry(5));
+        posters.want(7, want.clone());
+        assert_eq!(next(&posters), Some(Spot::Entry(3)), "5 is on its way, 6 is here under an older signature");
+        posters.want(8, want);
+        assert_eq!(next(&posters), Some(Spot::Entry(5)), "another list starts over");
+    }
+
+    #[test]
+    fn over_cards_the_big_picture_comes_first() {
+        let card = |i: usize| LibraryItem { poster: format!("{i}"), scenes: (0..i).map(|n| r3cui_sdk::api::Scene { picture: format!("{i}/{n}"), ..Default::default() }).collect(), ..Default::default() };
+        let list = LibraryList { id: 7, revision: 0, heading: String::new(), count: String::new(), look: Look::Cards, items: (0..4).map(card).collect() };
+        let want: Vec<String> = wanted(&list, 0..4, 3).into_iter().map(|w| w.url).collect();
+        assert_eq!(want, ["3/0", "3", "2", "1", "0", "2/0", "1/0", "3/1", "3/2"], "then the cards, what the next key shows, and what follows by itself");
+        assert_eq!(wanted(&list, 0..0, 0), [], "an empty list");
+        let pictures = Pictures::default();
+        pictures.queue().keep(Cut::Card, "3/0", LibraryPicture::new(1, 1));
+        assert!(pictures.kept(Cut::Card, "3/0").is_some() && pictures.kept(Cut::Scene, "3/0").is_none(), "one picture, cut in two ways");
+    }
+
+    #[test]
+    fn the_longest_unused_pictures_go_first() {
         let mut q = Queue::default();
-        for i in 0..KEPT + 5 {
-            q.keep(&format!("{i}"), WallPoster::new(1, 1));
+        let mib = || LibraryPicture::new(1024, 1024);
+        let most = KEPT / (3 << 20);
+        for i in 0..most + 5 {
+            q.keep(Cut::Wall, &format!("{i}"), mib());
         }
-        assert_eq!((q.kept.len(), q.kept.contains_key("4"), q.kept.contains_key("5")), (KEPT, false, true));
+        let here = |q: &Queue, i: usize| q.kept.contains_key(&(Cut::Wall, i.to_string()));
+        assert_eq!((q.kept.len(), q.bytes, here(&q, 4), here(&q, 5)), (most, most * (3 << 20), false, true));
+        q.keep(Cut::Wall, "5", mib());
+        q.keep(Cut::Wall, "new", mib());
+        assert_eq!((q.kept.len(), q.bytes, here(&q, 5), here(&q, 6)), (most, most * (3 << 20), true, false), "one that came again counts once, and as just used");
     }
 }

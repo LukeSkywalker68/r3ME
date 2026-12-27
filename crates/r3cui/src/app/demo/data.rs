@@ -122,12 +122,8 @@ pub fn shelf() -> Arc<LibraryList> {
             rating: "8.1".into(),
             tail: "R".into(),
             genre: "Science Fiction".into(),
-            plot: String::new(),
-            detail: String::new(),
-            progress: 0.0,
-            poster: String::new(),
-            wide: false,
+            ..Default::default()
         })
         .collect();
-    Arc::new(LibraryList { id: u64::MAX, revision: 0, heading: MOVIES_HEADING.into(), count: format!("{} films", SHELF.len()), items })
+    Arc::new(LibraryList { id: u64::MAX, revision: 0, heading: MOVIES_HEADING.into(), count: format!("{} films", SHELF.len()), look: Look::Posters, items })
 }

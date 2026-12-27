@@ -208,6 +208,9 @@ export global Motion {
     // How long the voice overlay stays once it has the answer, and how slowly it then goes.
     out property <duration> voice-linger: 4s;
     out property <duration> voice-fade: 1000ms;
+    // How long a library takes to come in, all of it; and how long one big picture over its cards takes to become the next.
+    out property <duration> library-in: 1300ms;
+    out property <duration> scene: 900ms;
     // How long a finger rests on something before that is more than a tap.
     out property <duration> touch-hold: 450ms;
     // How long an activity is under way before the screen says how far it is.

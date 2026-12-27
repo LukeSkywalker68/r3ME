@@ -4,7 +4,7 @@
 
 use super::cursor::{Cursor, Report};
 use super::entry::entry;
-use r3cui_sdk::api::{Library, LibraryList, RemoteKey, MOVIES_HEADING, TV_SHOWS_HEADING};
+use r3cui_sdk::api::{Library, LibraryList, Look, RemoteKey, MOVIES_HEADING, TV_SHOWS_HEADING};
 use crate::browse::Content;
 use crate::methods::library::FileItem;
 use crate::KodiHandle;
@@ -139,6 +139,7 @@ impl Wall {
             revision: 0,
             heading: if shows { TV_SHOWS_HEADING } else { MOVIES_HEADING }.into(),
             count: format!("{} {}", items.len(), if shows { "shows" } else { "films" }),
+            look: Look::Posters,
             items: items.iter().map(|it| entry(it, shows, poster(it))).collect(),
         }
     }

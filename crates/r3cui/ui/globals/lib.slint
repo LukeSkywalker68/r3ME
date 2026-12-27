@@ -18,6 +18,15 @@ export global Lib {
     // The heading leads back.
     in property <bool> can-go-back;
     in property <WallStyle> wall-style: WallStyle.fade;
+    // The entries are lists themselves, shown as cards under a big picture. That one has two layers, the upper one fading
+    // in and out over the lower; a line about what is on it, and which of how many pictures it is.
+    in property <bool> cards;
+    in property <image> scene-under;
+    in property <image> scene-over;
+    in property <bool> scene-over-shown;
+    in property <string> scene-line;
+    in property <int> scene;
+    in property <int> scenes;
     // Touches on the wall: a title to highlight, the highlighted one to open, the heading, and the line of what plays.
     callback touch-title(int);
     callback touch-open();

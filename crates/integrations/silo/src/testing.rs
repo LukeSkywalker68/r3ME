@@ -20,7 +20,7 @@ pub const SERIES: &str = "show-1";
 /// The fake device's own time to answer and to start or stop.
 const ACT: Duration = Duration::from_millis(60);
 
-/// A title for the film library.
+/// A title for a library: a film, or a series.
 #[derive(Debug, Clone, Default)]
 pub struct Film {
     pub title: String,
@@ -30,12 +30,26 @@ pub struct Film {
     pub certificate: String,
     pub genres: Vec<String>,
     pub plot: String,
-    /// A file in the picture folder.
+    /// Files in the picture folder: its poster, and its wide picture.
     pub file: String,
+    pub wide: String,
+    /// The id of the library it is in; one without is in every library of its kind.
+    pub library: String,
+}
+
+/// A library, with a file in the picture folder when it has a picture of its own.
+#[derive(Debug, Clone, Default)]
+pub struct Shelf {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub picture: String,
 }
 
 struct State {
     films: Vec<Film>,
+    shows: Vec<Film>,
+    shelves: Vec<Shelf>,
     pictures: Option<PathBuf>,
     devices: Vec<Value>,
     /// Device id → when its position was true.
@@ -89,7 +103,9 @@ impl FakeSilo {
         let made_up = (0..if films.is_empty() { FILMS } else { 0 }).map(|i| Film { title: format!("{}{:03}", (b'A' + (i * 26 / FILMS) as u8) as char, i), year: 1970 + (i % 50) as i64, minutes: 90 + (i % 60) as i64, rating: 7.5, certificate: "PG-13".into(), ..Default::default() });
         let mut all: Vec<Film> = films.into_iter().chain(made_up).collect();
         all.sort_by_key(|f| f.title.to_lowercase());
-        let state = State { films: all, pictures, devices: vec![json!({ "id": "tv", "name": TV, "platform": "tvos" })], since: BTreeMap::new(), operations: vec![], commands: vec![], calls: vec![], approved: false, signed_out: false, access: 0, unsupported: vec![], asleep: false, pin: None, profile: String::new(), parts_fail: false, redis: true, code_sign_in: true, watchlist: 0, busy: None, proof: "proof".into(), heads: vec![], loans: vec![], code_is_for: "remote_playback".into() };
+        let severance = Film { title: "Severance".into(), year: 2022, rating: 8.7, certificate: "TV-MA".into(), genres: vec!["Drama".into(), "Mystery".into()], plot: "Mark leads a team of office workers whose memories have been surgically divided between their work and personal lives.".into(), ..Default::default() };
+        let shelves = [("1", "Movies", "movies"), ("2", "TV Shows", "series"), ("3", "Books", "ebooks")].map(|(id, name, kind)| Shelf { id: id.into(), name: name.into(), kind: kind.into(), picture: String::new() });
+        let state = State { films: all, shows: vec![severance], shelves: shelves.to_vec(), pictures, devices: vec![json!({ "id": "tv", "name": TV, "platform": "tvos" })], since: BTreeMap::new(), operations: vec![], commands: vec![], calls: vec![], approved: false, signed_out: false, access: 0, unsupported: vec![], asleep: false, pin: None, profile: String::new(), parts_fail: false, redis: true, code_sign_in: true, watchlist: 0, busy: None, proof: "proof".into(), heads: vec![], loans: vec![], code_is_for: "remote_playback".into() };
         let this = Self { addr: listener.local_addr()?, state: Arc::new(Mutex::new(state)), revision: Arc::new(watch::channel(1).0) };
         tokio::spawn({
             let this = this.clone();
@@ -105,6 +121,12 @@ impl FakeSilo {
 
     pub fn address(&self) -> String {
         format!("http://{}", self.addr)
+    }
+
+    /// Other libraries than the three it starts with, and other series than the one.
+    pub fn stock(&self, shelves: Vec<Shelf>, shows: Vec<Film>) {
+        let mut s = self.state();
+        (s.shelves, s.shows) = (shelves, shows);
     }
 
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
@@ -289,12 +311,18 @@ impl FakeSilo {
     async fn answer(&self, method: &str, path: &str, query: &BTreeMap<String, String>, body: &Value) -> Answer {
         let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
         let picture = |file: &str| if file.is_empty() { String::new() } else { format!("/pictures/{file}") };
-        let film = |s: &State, i: usize| {
-            let f = &s.films[i];
-            json!({ "content_id": format!("film-{i}"), "type": "movie", "title": f.title, "year": f.year, "runtime": f.minutes, "overview": f.plot, "genres": f.genres, "content_rating": f.certificate,
-                "rating_imdb": f.rating, "poster_url": picture(&f.file), "backdrop_url": picture(&f.file), "user_state": { "played": false } })
+        let title = |f: &Film| json!({ "title": f.title, "year": f.year, "overview": f.plot, "genres": f.genres, "content_rating": f.certificate, "rating_imdb": f.rating, "poster_url": picture(&f.file), "backdrop_url": picture(if f.wide.is_empty() { &f.file } else { &f.wide }) });
+        let with = |mut of: Value, more: Value| {
+            if let (Some(of), Value::Object(more)) = (of.as_object_mut(), more) {
+                of.extend(more);
+            }
+            of
         };
-        let show_poster = |s: &State| picture(&s.films.iter().find(|f| !f.file.is_empty()).map(|f| f.file.clone()).unwrap_or_default());
+        let film = |s: &State, i: usize| with(title(&s.films[i]), json!({ "content_id": format!("film-{i}"), "type": "movie", "runtime": s.films[i].minutes, "user_state": { "played": false } }));
+        let show_poster = |s: &State| picture(&s.shows.iter().chain(&s.films).find(|f| !f.file.is_empty()).map(|f| f.file.clone()).unwrap_or_default());
+        let show = |s: &State, i: usize| with(title(&s.shows[i]), json!({ "content_id": format!("show-{}", i + 1), "type": "series", "poster_url": show_poster(s), "user_state": { "watched_count": 9, "unplayed_count": 10 } }));
+        // The titles of one library, by their places among all of its kind.
+        let on = |all: &[Film], library: &str| -> Vec<usize> { (0..all.len()).filter(|i| all[*i].library.is_empty() || all[*i].library == library).collect() };
         let number = |key: &str, or: usize| query.get(key).and_then(|v| v.parse().ok()).unwrap_or(or);
         match (method, parts.as_slice()) {
             ("GET", ["system", "identity"]) => (200, json!({ "server_id": IDENTITY })),
@@ -334,13 +362,16 @@ impl FakeSilo {
                 let right = self.state().pin.as_deref() == body["pin"].as_str();
                 (200, json!({ "valid": right, "profile_token": right.then_some(self.state().proof.clone()), "expires_at": null }))
             }
-            ("GET", ["user", "libraries"]) => (200, json!({ "items": [ { "id": "1", "name": "Movies", "type": "movies" }, { "id": "2", "name": "TV Shows", "type": "series" }, { "id": "3", "name": "Books", "type": "ebooks" } ] })),
+            ("GET", ["user", "libraries"]) => {
+                let shelves: Vec<Value> = self.state().shelves.iter().map(|l| json!({ "id": l.id, "name": l.name, "type": l.kind, "poster_url": picture(&l.picture) })).collect();
+                (200, json!({ "items": shelves }))
+            }
             ("GET", ["home", "layout"]) => (200, json!({ "sections": [ { "id": "row-1", "section_type": "recently_added" }, { "id": "row-2", "section_type": "continue_watching" } ] })),
             ("GET", ["home", "sections", "row-2", "items"]) => {
                 let s = self.state();
                 let mut started = film(&s, 4.min(s.films.len() - 1));
                 (started["position_seconds"], started["duration_seconds"]) = (json!(1800), json!(6000));
-                let episode = json!({ "content_id": "ep-1-2", "type": "episode", "title": "Half Loop", "series_title": "Severance", "series_id": SERIES, "season_number": 1, "episode_number": 2, "series_poster_url": show_poster(&s), "poster_url": "/pictures/still.jpg", "poster_is_episode_still": true, "position_seconds": 600, "duration_seconds": 3000 });
+                let episode = json!({ "content_id": "ep-1-2", "type": "episode", "title": "Half Loop", "series_title": s.shows[0].title, "series_id": SERIES, "season_number": 1, "episode_number": 2, "series_poster_url": show_poster(&s), "series_backdrop_url": picture(&s.shows[0].wide), "poster_url": "/pictures/still.jpg", "poster_is_episode_still": true, "position_seconds": 600, "duration_seconds": 3000 });
                 (200, json!({ "items": [episode, started], "total_count": 2 }))
             }
             ("GET", ["catalog"]) if query.get("source").is_some_and(|s| s == "watchlist") => {
@@ -351,26 +382,30 @@ impl FakeSilo {
                 let page = if more { json!({ "has_more": true, "next_cursor": to.to_string() }) } else { json!({ "has_more": false }) };
                 (200, json!({ "items": items, "total": s.watchlist, "page": page }))
             }
-            ("GET", ["catalog"]) if query.get("library_id").is_some_and(|l| l == "2") => {
+            ("GET", ["catalog"]) if query.get("type").is_some_and(|t| t == "series") => {
                 let s = self.state();
-                (200, json!({ "items": [ { "content_id": SERIES, "type": "series", "title": "Severance", "year": 2022, "poster_url": show_poster(&s), "content_rating": "TV-MA", "rating_imdb": 8.7, "genres": ["Drama", "Mystery"], "overview": "Mark leads a team of office workers whose memories have been surgically divided between their work and personal lives.", "user_state": { "watched_count": 9, "unplayed_count": 10 } } ], "total": 1 }))
+                let mine = on(&s.shows, query.get("library_id").map_or("", String::as_str));
+                let items: Vec<Value> = mine.iter().take(number("limit", 50)).map(|i| show(&s, *i)).collect();
+                (200, json!({ "items": items, "total": mine.len() }))
             }
             ("GET", ["catalog"]) if query.contains_key("seek") && self.state().parts_fail => (400, json!({ "detail": "The cursor has expired" })),
             ("GET", ["catalog"]) => {
                 let (from, limit, s) = (number("seek", 0), number("limit", 50), self.state());
-                let items: Vec<Value> = (from..(from + limit).min(s.films.len())).map(|i| film(&s, i)).collect();
-                (200, json!({ "items": items, "total": s.films.len(), "window_cursor": "window" }))
+                let mine = on(&s.films, query.get("library_id").map_or("", String::as_str));
+                let items: Vec<Value> = mine.iter().skip(from).take(limit).map(|i| film(&s, *i)).collect();
+                (200, json!({ "items": items, "total": mine.len(), "window_cursor": "window" }))
             }
             ("POST", ["catalog", "letters"]) => {
                 let s = self.state();
                 let mut runs: Vec<Value> = Vec::new();
-                for (i, f) in s.films.iter().enumerate() {
+                let mine = on(&s.films, body["library_id"].as_str().unwrap_or_default());
+                for (i, f) in mine.iter().map(|i| &s.films[*i]).enumerate() {
                     let letter = f.title.chars().next().filter(|c| c.is_ascii_alphabetic()).map_or("#".to_string(), |c| c.to_ascii_uppercase().to_string());
                     if runs.last().is_none_or(|r| r["letter"] != letter) {
                         runs.push(json!({ "letter": letter, "position": i }));
                     }
                 }
-                (200, json!({ "total": s.films.len(), "letters": [], "runs": runs }))
+                (200, json!({ "total": mine.len(), "letters": [], "runs": runs }))
             }
             ("GET", ["catalog", "series", _, "seasons"]) => {
                 let poster = show_poster(&self.state());

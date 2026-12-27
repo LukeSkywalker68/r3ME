@@ -5,7 +5,7 @@ use r3cui_sdk::infrared::Answer;
 use r3cui_sdk::testing::{entry, until};
 use silo::driver::{field, Silo, SPEC};
 use silo::lan::testing::FakeTv;
-use silo::testing::{FakeSilo, FILMS, IDENTITY, REFRESH, TV};
+use silo::testing::{FakeSilo, Film, Shelf, FILMS, IDENTITY, REFRESH, TV};
 use serde_json::json;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -79,11 +79,11 @@ async fn the_library_opens_from_the_first_list_down_to_a_film_that_plays_on_the_
     let fake = FakeSilo::start().await;
     let (silo, _ui, mut stage) = shown(&fake, &[]).await;
     assert_eq!(titles(&stage.borrow()), ["Continue watching", "Movies", "TV Shows"], "no books, and no empty watchlist");
-    assert_eq!(stage.borrow().library.as_ref().unwrap().list.items[1].meta, "240 films");
+    assert_eq!(stage.borrow().library.as_ref().unwrap().list.items[1].meta, "240 movies");
     press(&silo, &[RemoteKey::Right, RemoteKey::Select]);
     let s = until(&mut stage, |s| heading(s) == "MOVIES").await;
     let lib = s.library.unwrap();
-    assert_eq!((lib.list.items.len(), lib.back, lib.list.count.as_str()), (FILMS, true, "240 films"));
+    assert_eq!((lib.list.items.len(), lib.back, lib.list.count.as_str(), lib.list.look), (FILMS, true, "240 movies", Look::Posters));
     press(&silo, &[RemoteKey::Down, RemoteKey::Right, RemoteKey::Select]);
     let s = until(&mut stage, |s| s.media.is_some()).await;
     let m = s.media.unwrap();
@@ -92,6 +92,31 @@ async fn the_library_opens_from_the_first_list_down_to_a_film_that_plays_on_the_
     assert_eq!(m.total, Duration::from_secs(94 * 60));
     assert_eq!((m.audio.len(), m.audio_current, m.format.as_str()), (2, Some(0), "truehd Atmos 8 channels"));
     assert_eq!(fake.acted_as(), "p1", "the household's main profile");
+}
+
+#[tokio::test]
+async fn the_first_list_is_cards_under_the_newest_of_each() {
+    let film = |title: &str, library: &str, file: &str, wide: &str| Film { title: title.into(), year: 2016, minutes: 100, library: library.into(), file: file.into(), wide: wide.into(), ..Default::default() };
+    let shelf = |id: &str, name: &str, kind: &str, picture: &str| Shelf { id: id.into(), name: name.into(), kind: kind.into(), picture: picture.into() };
+    let mut films: Vec<Film> = ["A", "B", "C", "D", "E", "F", "G"].map(|t| film(t, "1", "", &format!("{t}.jpg"))).into();
+    films[1].wide = String::new();
+    films.extend([film("K1", "4", "k1.jpg", "k1-wide.jpg"), film("K2", "4", "k2.jpg", "k2-wide.jpg")]);
+    let fake = FakeSilo::at("127.0.0.1:0", films, None).await.unwrap();
+    fake.stock(vec![shelf("1", "Movies", "movies", "movies.jpg"), shelf("4", "Kids", "movies", ""), shelf("5", "Nothing yet", "series", "")], vec![Film { title: "Severance".into(), wide: "severance.jpg".into(), library: "2".into(), ..Default::default() }]);
+    fake.watch_later(1);
+    let (_silo, _ui, stage) = shown(&fake, &[]).await;
+    let list = stage.borrow().library.as_ref().unwrap().list.clone();
+    assert_eq!((list.look, list.items.iter().map(|i| i.title.as_str()).collect::<Vec<_>>()), (Look::Cards, vec!["Continue watching", "Movies", "Kids", "Nothing yet", "Watchlist"]));
+    let picture = |file: &str| format!("{}/pictures/{file}", fake.address());
+    let lines = |i: usize| list.items[i].scenes.iter().map(|s| s.line.as_str()).collect::<Vec<_>>();
+    let [started, movies, kids, nothing, watchlist] = [0, 1, 2, 3, 4].map(|i| &list.items[i]);
+    assert_eq!((movies.poster.as_str(), movies.named, movies.meta.as_str()), (picture("movies.jpg").as_str(), false, "7 movies"), "its own picture says what it is");
+    assert_eq!(lines(1), ["New: A (2016)", "New: C (2016)", "New: D (2016)", "New: E (2016)"], "of the five newest the ones with a wide picture");
+    assert_eq!(movies.scenes[1].picture, picture("C.jpg"));
+    assert_eq!((kids.poster.as_str(), kids.named), (picture("k1-wide.jpg").as_str(), true), "without one, its newest title's, and its name");
+    assert_eq!((started.poster.as_str(), lines(0)), (picture("severance.jpg").as_str(), vec!["Severance · S1 E2 · 40 min left", "E · 1h 10m left"]));
+    assert_eq!((nothing.poster.as_str(), nothing.meta.as_str(), nothing.scenes.len()), ("", "", 0));
+    assert_eq!((watchlist.meta.as_str(), lines(4)), ("1 title", vec!["A (2016)"]));
 }
 
 #[tokio::test]

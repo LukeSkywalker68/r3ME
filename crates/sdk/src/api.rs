@@ -228,7 +228,28 @@ pub struct LibraryList {
     pub revision: u64,
     pub heading: String,
     pub count: String,
+    pub look: Look,
     pub items: Vec<LibraryItem>,
+}
+
+/// How a list is laid out.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Look {
+    /// A wall of posters, with what the highlighted title is about under it.
+    #[default]
+    Posters,
+    /// For a list of lists: wide cards, under a big picture that goes through the highlighted one's scenes.
+    Cards,
+}
+
+impl Look {
+    /// So many stand side by side.
+    pub const fn columns(self) -> usize {
+        match self {
+            Self::Posters => 3,
+            Self::Cards => 2,
+        }
+    }
 }
 
 /// By id and revision: a library runs to thousands of titles, and it is compared on every change on screen.
@@ -252,6 +273,17 @@ pub struct LibraryItem {
     pub poster: String,
     /// `poster` is a wide picture, such as an episode's still: the wall shows it whole, over the title.
     pub wide: bool,
+    /// A card whose picture does not say what it is, so its name is written on it.
+    pub named: bool,
+    /// What the big picture over a list of cards goes through while this one is highlighted.
+    pub scenes: Vec<Scene>,
+}
+
+/// A wide picture out of a list, and a line about it ("New: Arrival (2016)").
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Scene {
+    pub picture: String,
+    pub line: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

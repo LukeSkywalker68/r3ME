@@ -5,7 +5,7 @@ use crate::browser::{Card, Contents, Kind, Open, Place, Want, PAGE};
 use crate::entry;
 use crate::labels;
 use crate::wire::{Episode, HomeLayout, Item, Letters, Page, Season, UserLibrary};
-use r3cui_sdk::api::LibraryItem;
+use r3cui_sdk::api::{LibraryItem, Look, Scene};
 use tokio::task::JoinSet;
 
 /// The widths the pictures are drawn at, so the server sends its nearest size up.
@@ -13,6 +13,12 @@ const WALL_POSTER: &str = "136";
 const WALL_STILL: &str = "272";
 const STAGE_POSTER: &str = "384";
 const STAGE_BACKDROP: &str = "300";
+/// The big picture over the first list is 372 high, and only its sides are cut.
+const BIG_PICTURE: &str = "661";
+/// So many titles of a list the big picture goes through, the newest first.
+const SCENES: usize = 5;
+const NEWEST: &str = "5";
+const _: () = assert!(SCENES == 5);
 const PAGE_LIMIT: &str = "60";
 const _: () = assert!(PAGE == 60);
 const CONTINUE: &str = "continue_watching";
@@ -44,55 +50,68 @@ pub async fn home(api: &Api) -> Result<Contents> {
     }
     found.sort_by_key(|(i, _)| *i);
     let cards: Vec<Card> = found.into_iter().map(|(_, c)| c).collect();
-    Ok(Contents { heading: "LIBRARY".into(), total: cards.len(), cards, ..Default::default() })
+    Ok(Contents { heading: "LIBRARY".into(), look: Look::Cards, total: cards.len(), cards, ..Default::default() })
 }
 
-/// A library as a tile: its own poster, or else that of the newest title in it.
+/// A library as a tile: its own picture, or else one of its newest titles'.
 async fn library_tile(api: &Api, l: UserLibrary, kind: Kind) -> Card {
-    let query = [("library_id", l.id.as_str()), ("type", kind.scope()), ("sort", "-added_at"), ("limit", "1"), ("poster_width", WALL_POSTER)];
+    let query = [("library_id", l.id.as_str()), ("type", kind.scope()), ("sort", "-added_at"), ("limit", NEWEST), ("poster_width", WALL_POSTER), ("backdrop_width", BIG_PICTURE)];
     let newest: Page<Item> = api.get("/catalog", &query).await.map_err(|e| tracing::debug!("silo library {}: {e}", l.name)).unwrap_or_default();
-    let own = api.link(&l.poster_url);
-    let poster = if own.is_empty() { newest.items.first().map(|i| api.link(entry::poster(i))).unwrap_or_default() } else { own };
     let meta = if newest.total > 0 { kind.count(newest.total) } else { String::new() };
-    Card { item: LibraryItem { title: l.name.clone(), meta, poster, ..Default::default() }, open: Open::Place(Place::Library { id: l.id, name: l.name, kind }) }
+    let name = l.name.clone();
+    tile(api, name, meta, api.link(&l.poster_url), &newest.items, |i| format!("New: {}", entry::line(i)), Place::Library { id: l.id, name: l.name, kind })
 }
 
 async fn continue_tile(api: &Api) -> Result<Option<Card>> {
     let layout: HomeLayout = api.get("/home/layout", &[]).await?;
     let Some(section) = layout.sections.into_iter().find(|s| s.section_type == CONTINUE) else { return Ok(None) };
     let started = continue_watching(api, &section.id).await?;
-    Ok(tile("Continue watching", started, Place::Continue { section: section.id }))
+    Ok(list_tile(api, "Continue watching", &started, entry::line_left, Place::Continue { section: section.id }))
 }
 
 async fn watchlist_tile(api: &Api) -> Result<Option<Card>> {
-    Ok(tile("Watchlist", watchlist(api).await?, Place::Watchlist))
+    Ok(list_tile(api, "Watchlist", &watchlist(api).await?, entry::line, Place::Watchlist))
 }
 
-/// A list as a tile with its first title's poster; an empty list has none.
-fn tile(name: &str, list: Vec<Card>, place: Place) -> Option<Card> {
-    let poster = list.first()?.item.poster.clone();
-    Some(Card { item: LibraryItem { title: name.into(), meta: labels::count(list.len(), "title", "titles"), poster, ..Default::default() }, open: Open::Place(place) })
+/// A list of titles as a tile; an empty one has none.
+fn list_tile(api: &Api, name: &str, titles: &[Item], line: fn(&Item) -> String, place: Place) -> Option<Card> {
+    (!titles.is_empty()).then(|| tile(api, name.into(), labels::count(titles.len(), "title", "titles"), String::new(), titles, line, place))
 }
 
-async fn continue_watching(api: &Api, section: &str) -> Result<Vec<Card>> {
+/// A list as a tile. Without a picture of its own it has its first title's, under its name.
+fn tile(api: &Api, name: String, meta: String, own: String, titles: &[Item], line: impl Fn(&Item) -> String, place: Place) -> Card {
+    let wide = titles.iter().filter(|i| !entry::backdrop(i).is_empty());
+    let scenes: Vec<Scene> = wide.take(SCENES).map(|i| Scene { picture: api.link(entry::backdrop(i)), line: line(i) }).collect();
+    let named = own.is_empty();
+    let first = || scenes.first().map(|s| s.picture.clone()).or_else(|| titles.first().map(|i| api.link(entry::poster(i))));
+    let poster = if named { first().unwrap_or_default() } else { own };
+    Card { item: LibraryItem { title: name, meta, poster, wide: true, named, scenes, ..Default::default() }, open: Open::Place(place) }
+}
+
+/// The titles a TV can be sent, out of a list with others among them.
+fn playable(items: Vec<Item>) -> impl Iterator<Item = Item> {
+    items.into_iter().filter(|i| entry::card(i).is_some())
+}
+
+async fn continue_watching(api: &Api, section: &str) -> Result<Vec<Item>> {
     // Only a server that says how many it gives takes a wish; an older one refuses the request for it.
     let limit = api.abilities().row_limit.map(|most| most.min(PAGE as u32).to_string());
-    let mut query = vec![("poster_width", WALL_POSTER)];
+    let mut query = vec![("poster_width", WALL_POSTER), ("backdrop_width", BIG_PICTURE)];
     query.extend(limit.as_deref().map(|l| ("item_limit", l)));
     let page: Page<Item> = api.get(&format!("/home/sections/{}/items", escape(section)), &query).await?;
-    Ok(cards(api, &page.items))
+    Ok(playable(page.items).collect())
 }
 
 /// The whole watchlist, a page at a time.
-async fn watchlist(api: &Api) -> Result<Vec<Card>> {
+async fn watchlist(api: &Api) -> Result<Vec<Item>> {
     let (mut all, mut cursor) = (Vec::new(), String::new());
     for _ in 0..WATCHLIST_PAGES {
-        let mut query = vec![("source", "watchlist"), ("limit", PAGE_LIMIT), ("poster_width", WALL_POSTER)];
+        let mut query = vec![("source", "watchlist"), ("limit", PAGE_LIMIT), ("poster_width", WALL_POSTER), ("backdrop_width", BIG_PICTURE)];
         if !cursor.is_empty() {
             query.push(("cursor", &cursor));
         }
         let page: Page<Item> = api.get("/catalog", &query).await?;
-        all.extend(cards(api, &page.items));
+        all.extend(playable(page.items));
         if !page.page.has_more || page.page.next_cursor.is_empty() || page.page.next_cursor == cursor {
             break;
         }
@@ -114,8 +133,8 @@ fn cards(api: &Api, items: &[Item]) -> Vec<Card> {
 pub async fn open(api: &Api, place: Place) -> Result<(Place, Contents)> {
     let contents = match &place {
         Place::Home => home(api).await?,
-        Place::Continue { section } => whole("CONTINUE WATCHING", continue_watching(api, section).await?),
-        Place::Watchlist => whole("WATCHLIST", watchlist(api).await?),
+        Place::Continue { section } => whole("CONTINUE WATCHING", cards(api, &continue_watching(api, section).await?)),
+        Place::Watchlist => whole("WATCHLIST", cards(api, &watchlist(api).await?)),
         Place::Library { id, name, kind } => library(api, id, name, *kind).await?,
         Place::Series { id, title } => {
             let seasons: Page<Season> = api.get(&format!("/catalog/series/{}/seasons", escape(id)), &[("poster_width", WALL_POSTER)]).await?;
@@ -153,7 +172,7 @@ async fn library(api: &Api, id: &str, name: &str, kind: Kind) -> Result<Contents
     let (page, letters) = tokio::join!(api.get::<Page<Item>>("/catalog", &query), letters);
     let page = page?;
     let total = page.total.max(letters.total);
-    Ok(Contents { heading: name.to_uppercase(), count: kind.count(total), total, cards: in_place(api, &page.items), runs: letters.runs, cursor: page.window_cursor, focus: 0 })
+    Ok(Contents { heading: name.to_uppercase(), count: kind.count(total), total, cards: in_place(api, &page.items), runs: letters.runs, cursor: page.window_cursor, ..Default::default() })
 }
 
 /// A part of a library: every title keeps its place, so one that cannot be opened stays as a blank.
