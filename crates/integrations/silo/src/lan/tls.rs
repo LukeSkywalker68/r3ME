@@ -24,6 +24,8 @@ const DATA: u8 = 23;
 
 const CLIENT_HELLO: u8 = 1;
 const SERVER_HELLO: u8 = 2;
+/// Sent by the TV's side alone, which only the tests play.
+#[cfg(feature = "testing")]
 const NEW_SESSION_TICKET: u8 = 4;
 const SERVER_KEY_EXCHANGE: u8 = 12;
 const SERVER_HELLO_DONE: u8 = 14;
