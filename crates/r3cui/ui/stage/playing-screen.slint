@@ -24,6 +24,11 @@ export component PlayingScreen inherits Rectangle {
     in property <string> elapsed;
     in property <string> time-left;
     in property <string> ends-at;
+    // How long it is, is known: there is an end to count to, and a place to seek to.
+    in property <bool> has-length: true;
+    // There are tracks to pick from; music has none.
+    in property <bool> has-audio: true;
+    in property <bool> has-subtitles: true;
     in property <bool> paused;
     in property <FormatMark> format;
     in property <string> format-label;
@@ -38,6 +43,7 @@ export component PlayingScreen inherits Rectangle {
     callback warning-tapped();
     callback subtitles();
     callback audio();
+    callback poster-tapped();
 
     // The backdrop arrives already blurred and darkened; the scrim fades it into black
     // where the controls sit.
@@ -84,6 +90,7 @@ export component PlayingScreen inherits Rectangle {
                 image-fit: cover;
             }
         }
+        TouchArea { mouse-cursor: Theme.cursor; clicked => { root.poster-tapped(); } }
     }
     Text {
         y: Layout.centring + 392px;
@@ -105,7 +112,7 @@ export component PlayingScreen inherits Rectangle {
         font-size: Type.body;
         color: Theme.t2;
     }
-    Bar {
+    if root.has-length: Bar {
         x: Layout.margin;
         y: Layout.centring + 470px;
         value: root.progress;
@@ -114,12 +121,14 @@ export component PlayingScreen inherits Rectangle {
     Text {
         x: Layout.margin;
         y: Layout.centring + 494px;
+        width: Layout.content-w;
+        horizontal-alignment: root.has-length ? left : center;
         text: root.elapsed;
         font-size: Type.body;
         font-weight: 400;
         color: Theme.t2;
     }
-    Text {
+    if root.has-length: Text {
         x: Layout.margin;
         y: Layout.centring + 494px;
         width: Layout.content-w;
@@ -129,7 +138,7 @@ export component PlayingScreen inherits Rectangle {
         color: Theme.t2;
     }
 
-    SkipButton {
+    if root.has-length: SkipButton {
         x: 84px;
         y: Layout.centring + 548px;
         back: true;
@@ -158,7 +167,7 @@ export component PlayingScreen inherits Rectangle {
             clicked => { root.play-pause(); }
         }
     }
-    SkipButton {
+    if root.has-length: SkipButton {
         x: 332px;
         y: Layout.centring + 548px;
         back: false;
@@ -174,7 +183,7 @@ export component PlayingScreen inherits Rectangle {
             mark: root.format;
             label: root.format-label;
         }
-        if root.format-label != "" || root.format.path != "": Text {
+        if root.has-volume && (root.format-label != "" || root.format.path != ""): Text {
             text: "·";
             font-size: 22px;
             color: Theme.t3;
@@ -191,15 +200,16 @@ export component PlayingScreen inherits Rectangle {
         message: root.warning;
         tapped => { root.warning-tapped(); }
     }
-    TrackButton {
-        x: 32px;
+    // One alone stands in the middle.
+    if root.has-subtitles: TrackButton {
+        x: root.has-audio ? 32px : 140px;
         y: Layout.centring + 716px;
         icon: Icons.subtitles;
         label: @tr("Subtitles");
         tapped => { root.subtitles(); }
     }
-    TrackButton {
-        x: 248px;
+    if root.has-audio: TrackButton {
+        x: root.has-subtitles ? 248px : 140px;
         y: Layout.centring + 716px;
         icon: Icons.audio;
         label: @tr("Audio");

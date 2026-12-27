@@ -1,0 +1,258 @@
+//! `FakeAdb`: a box's debugging bridge, for tests and the desktop app. It checks keys as a box does, asks a made-up
+//! user about one it does not know, and answers the few commands this client sends, in the words of Android 11.
+
+use super::key::{signed_by, TOKEN};
+use super::shell;
+use super::wire::{read, write, Kind, Message, AUTH_PUBLIC_KEY, AUTH_SIGNATURE, AUTH_TOKEN};
+use std::collections::HashSet;
+use std::io;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{broadcast, watch};
+use tokio::task::JoinHandle;
+
+/// What the box's user makes of a client it does not know.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FakeUser {
+    /// Has not answered yet.
+    Thinking,
+    /// Allows it, and always.
+    Allows,
+    Refuses,
+}
+
+/// An app's media session.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FakeSession {
+    pub package: String,
+    pub title: String,
+    /// Empty for none.
+    pub subtitle: String,
+    pub paused: bool,
+    pub position_seconds: u64,
+}
+
+struct Shared {
+    known: Mutex<HashSet<String>>,
+    user: watch::Sender<FakeUser>,
+    asked: AtomicUsize,
+    let_in: AtomicUsize,
+    clients: AtomicUsize,
+    tokens: AtomicUsize,
+    apps: Mutex<Vec<String>>,
+    opened: Mutex<Vec<String>>,
+    session: Mutex<Option<FakeSession>>,
+    looks: AtomicUsize,
+    kick: broadcast::Sender<()>,
+    started: Instant,
+}
+
+pub struct FakeAdb {
+    port: u16,
+    shared: Arc<Shared>,
+    task: JoinHandle<()>,
+}
+
+/// How long the fake has been up when it starts.
+const UPTIME: Duration = Duration::from_secs(5000);
+
+impl FakeAdb {
+    pub async fn start() -> Self {
+        Self::start_at("127.0.0.1:0").await
+    }
+
+    pub async fn start_at(addr: &str) -> Self {
+        let listener = TcpListener::bind(addr).await.expect("bind the fake's debugging port");
+        let port = listener.local_addr().unwrap().port();
+        let shared = Arc::new(Shared {
+            known: Mutex::default(),
+            user: watch::channel(FakeUser::Thinking).0,
+            asked: AtomicUsize::new(0),
+            let_in: AtomicUsize::new(0),
+            clients: AtomicUsize::new(0),
+            tokens: AtomicUsize::new(0),
+            apps: Mutex::default(),
+            opened: Mutex::default(),
+            session: Mutex::default(),
+            looks: AtomicUsize::new(0),
+            kick: broadcast::channel(1).0,
+            started: Instant::now(),
+        });
+        let task = tokio::spawn(accept(listener, shared.clone()));
+        Self { port, shared, task }
+    }
+
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
+    pub fn set_user(&self, user: FakeUser) {
+        self.shared.user.send_replace(user);
+    }
+
+    /// How often its user was asked about a client.
+    pub fn asked(&self) -> usize {
+        self.shared.asked.load(Ordering::SeqCst)
+    }
+
+    /// How many connections were let in.
+    pub fn let_in(&self) -> usize {
+        self.shared.let_in.load(Ordering::SeqCst)
+    }
+
+    /// The clients connected now.
+    pub fn clients(&self) -> usize {
+        self.shared.clients.load(Ordering::SeqCst)
+    }
+
+    /// The apps it has, each as `package/activity`.
+    pub fn set_apps(&self, activities: &[&str]) {
+        *self.shared.apps.lock().unwrap() = activities.iter().map(|a| a.to_string()).collect();
+    }
+
+    /// The packages opened, in order.
+    pub fn opened(&self) -> Vec<String> {
+        self.shared.opened.lock().unwrap().clone()
+    }
+
+    pub fn play(&self, session: Option<FakeSession>) {
+        *self.shared.session.lock().unwrap() = session;
+    }
+
+    /// How often it was asked what plays.
+    pub fn looks(&self) -> usize {
+        self.shared.looks.load(Ordering::SeqCst)
+    }
+}
+
+/// Debugging is turned off: nothing answers any more, and whoever is connected is hung up on.
+impl Drop for FakeAdb {
+    fn drop(&mut self) {
+        self.task.abort();
+        let _ = self.shared.kick.send(());
+    }
+}
+
+async fn accept(listener: TcpListener, shared: Arc<Shared>) {
+    loop {
+        let Ok((tcp, _)) = listener.accept().await else { return };
+        let shared = shared.clone();
+        tokio::spawn(async move {
+            let mut kicked = shared.kick.subscribe();
+            shared.clients.fetch_add(1, Ordering::SeqCst);
+            tokio::select! {
+                _ = client(tcp, &shared) => {}
+                _ = kicked.recv() => {}
+            }
+            shared.clients.fetch_sub(1, Ordering::SeqCst);
+        });
+    }
+}
+
+async fn client(mut tcp: TcpStream, shared: &Shared) -> io::Result<()> {
+    if read(&mut tcp).await?.kind != Kind::Connect {
+        return Ok(());
+    }
+    if !authorise(&mut tcp, shared).await? {
+        return Ok(());
+    }
+    shared.let_in.fetch_add(1, Ordering::SeqCst);
+    write(&mut tcp, Message::connect(b"device::ro.product.name=fake;ro.product.model=FakeTV;ro.product.device=fake;features=cmd,shell_v2")).await?;
+    let mut streams = 100;
+    loop {
+        let message = read(&mut tcp).await?;
+        if message.kind != Kind::Open {
+            continue;
+        }
+        let (theirs, destination) = (message.arg0, String::from_utf8_lossy(&message.payload).into_owned());
+        let Some(command) = destination.strip_prefix("shell:").and_then(|c| c.strip_suffix('\0')) else {
+            write(&mut tcp, Message::new(Kind::Close, 0, theirs, [])).await?;
+            continue;
+        };
+        streams += 1;
+        write(&mut tcp, Message::new(Kind::Okay, streams, theirs, [])).await?;
+        let answer = run(command, shared);
+        // In two parts: a box waits for each to be taken before it sends the next.
+        let (first, second) = answer.as_bytes().split_at(answer.len() / 2);
+        for part in [first, second] {
+            write(&mut tcp, Message::new(Kind::Write, streams, theirs, part)).await?;
+            let taken = read(&mut tcp).await?;
+            if (taken.kind, taken.arg0, taken.arg1) != (Kind::Okay, theirs, streams) {
+                return Ok(());
+            }
+        }
+        write(&mut tcp, Message::new(Kind::Close, streams, theirs, [])).await?;
+    }
+}
+
+/// Whether the client is let in: by a key known, or by the user.
+async fn authorise(tcp: &mut TcpStream, shared: &Shared) -> io::Result<bool> {
+    loop {
+        let token = [shared.tokens.fetch_add(1, Ordering::SeqCst) as u8; TOKEN];
+        write(tcp, Message::new(Kind::Auth, AUTH_TOKEN, 0, token)).await?;
+        let answer = read(tcp).await?;
+        match (answer.kind, answer.arg0) {
+            (Kind::Auth, AUTH_SIGNATURE) => {
+                if shared.known.lock().unwrap().iter().any(|key| signed_by(key, &token, &answer.payload)) {
+                    return Ok(true);
+                }
+            }
+            (Kind::Auth, AUTH_PUBLIC_KEY) => {
+                let key = String::from_utf8_lossy(&answer.payload).trim_end_matches('\0').to_string();
+                shared.asked.fetch_add(1, Ordering::SeqCst);
+                let mut user = shared.user.subscribe();
+                let allowed = tokio::select! {
+                    answered = user.wait_for(|user| *user != FakeUser::Thinking) => matches!(answered.as_deref(), Ok(FakeUser::Allows)),
+                    // Nothing more is said to a box that asks, so this is the client hanging up.
+                    _ = read(tcp) => false,
+                };
+                if allowed {
+                    shared.known.lock().unwrap().insert(key);
+                    return Ok(true);
+                }
+                return Ok(false);
+            }
+            _ => return Ok(false),
+        }
+    }
+}
+
+fn run(command: &str, shared: &Shared) -> String {
+    match command {
+        shell::APPS => {
+            let apps = shared.apps.lock().unwrap();
+            let one = |(i, app): (usize, &String)| format!("  Activity #{i}:\n    priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false\n    {app}\n");
+            format!("{} activities found:\n{}", apps.len(), apps.iter().enumerate().map(one).collect::<String>())
+        }
+        shell::PLAYING => {
+            shared.looks.fetch_add(1, Ordering::SeqCst);
+            sessions(shared.session.lock().unwrap().as_ref(), UPTIME + shared.started.elapsed())
+        }
+        _ => match command.strip_prefix("monkey ").and_then(|rest| rest.split(' ').skip_while(|word| *word != "-p").nth(1)) {
+            Some(package) if shared.apps.lock().unwrap().iter().any(|app| app.split('/').next() == Some(package)) => {
+                shared.opened.lock().unwrap().push(package.to_string());
+                "Events injected: 1\n## Network stats: elapsed time=12ms (0ms mobile, 0ms wifi, 12ms not connected)\n".into()
+            }
+            Some(_) => "** No activities found to run, monkey aborted.\n".into(),
+            None => format!("/system/bin/sh: {command}: not found\n"),
+        },
+    }
+}
+
+fn sessions(session: Option<&FakeSession>, up: Duration) -> String {
+    let record = session.map_or_else(String::new, |s| {
+        let or_null = |text: &str| if text.is_empty() { "null".to_string() } else { text.to_string() };
+        let (state, speed) = if s.paused { (2, "0.0") } else { (3, "1.0") };
+        format!(
+            "    {0} {0}/media (userId=0)\n      ownerPid=2817, ownerUid=10088, userId=0\n      package={0}\n      launchIntent=null\n      mediaButtonReceiver=null\n      active=true\n      flags=3\n      rating type=0\n      controllers: 4\n      state=PlaybackState {{state={state}, position={1}, buffered position=0, speed={speed}, updated={2}, actions=1078, custom actions=[], active item id=-1, error=null}}\n      audioAttrs=AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_MOVIE flags=0x0 tags= bundle=null\n      volumeType=1, controlType=2, max=0, current=0\n      metadata: size=6, description={3}, {4}, null\n      queueTitle=null, size=0\n",
+            s.package,
+            s.position_seconds * 1000,
+            up.as_millis(),
+            or_null(&s.title),
+            or_null(&s.subtitle),
+        )
+    });
+    format!("{:.2} 9000.50\nMEDIA SESSION SERVICE (dumpsys media_session)\n\n1 sessions listeners.\nGlobal priority session is null\nUser Records:\nRecord for full_user=0\n  Media button session is null\n  Sessions Stack - have {} sessions:\n{record}\nAudio playback (lastly played comes first)\n", up.as_secs_f64(), usize::from(session.is_some()))
+}

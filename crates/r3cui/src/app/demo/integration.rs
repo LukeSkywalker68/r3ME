@@ -5,7 +5,7 @@ use host::{Binding, HoldAction, Modules, Role, Slot};
 use r3cui_sdk::api::*;
 use r3cui_sdk::{DriverEntry, Integration};
 use super::data;
-use super::data::{COLUMNS, INPUTS, KODI, LEVEL_LIMIT, RECEIVER, SHELF, START_INPUT, START_LEVEL, SWITCH};
+use super::data::{COLUMNS, INPUTS, SILO, LEVEL_LIMIT, RECEIVER, SHELF, START_INPUT, START_LEVEL, SWITCH};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, watch};
@@ -18,9 +18,11 @@ pub static SPEC: Spec = Spec {
     // A play mark in a rounded square.
     icon: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm5 5v8l6-4z",
     fields: &[],
-    provides: Provides { global: true, remote: true, ui: true, power: false, voice: true, actions: true },
+    provides: Provides { global: true, remote: true, ui: true, voice: true, actions: &[TargetKind::Script, TargetKind::Button, TargetKind::Scene], ..Provides::NOTHING },
     address: None,
     pairing: None,
+    many: false,
+    taught: None,
 };
 
 struct State {
@@ -57,7 +59,7 @@ pub fn modules() -> Modules {
     for input in INPUTS {
         m.set_slot(input, Slot::Remote, Some(id.clone()));
     }
-    m.set_slot(KODI, Slot::Ui, Some(id.clone()));
+    m.set_slot(SILO, Slot::Ui, Some(id.clone()));
     for (button, (target, name), mark) in data::HOLDS {
         m.set_hold(button, HoldAction { binding: Binding { driver: id.clone(), target: target.into() }, name: name.into(), mark: mark.into() });
     }
@@ -67,7 +69,7 @@ pub fn modules() -> Modules {
 impl Demo {
     pub fn start(_: &DriverEntry) -> Self {
         let state = Arc::new(Mutex::new(State {
-            volume: Volume { level: START_LEVEL, max: LEVEL_LIMIT, muted: false },
+            volume: Volume { level: START_LEVEL, max: LEVEL_LIMIT, muted: false, floor_db: Some(-80), blind: false },
             sources: Sources { current: START_INPUT.into(), list: INPUTS.map(String::from).to_vec() },
             power: Power { on: true },
             media: Some(data::film(Instant::now())),
@@ -87,7 +89,7 @@ impl Demo {
                 volume_tx.send_replace(Some(s.volume.clone()));
                 source_tx.send_replace(Some(s.sources.clone()));
                 power_tx.send_replace(Some(s.power));
-                let library = (s.shown && s.media.is_none()).then(|| Library { list: shelf.clone(), focus: s.focus });
+                let library = (s.shown && s.media.is_none()).then(|| Library { list: shelf.clone(), focus: s.focus, notice: String::new(), back: false });
                 stage_tx.send_replace(Stage { media: s.media.clone(), library, app: None });
             }
         };
@@ -202,6 +204,9 @@ fn ui_intent(s: &mut State, i: UiIntent) {
                 m.subtitle_current = i.filter(|i| *i < m.subtitles.len());
             }
         }
+        UiIntent::Focus(at) => s.focus = at.min(SHELF.len() - 1),
+        UiIntent::Select => key(s, RemoteKey::Select),
+        UiIntent::Back => {}
     }
 }
 
@@ -249,8 +254,8 @@ impl Driver for Demo {
     }
 
     fn mark(&self, input: &str) -> &'static str {
-        if input == KODI {
-            kodi::driver::SPEC.icon
+        if input == SILO {
+            silo::driver::SPEC.icon
         } else {
             ""
         }
@@ -303,7 +308,7 @@ mod tests {
         assert!(m.global.volume.is_some() && m.global.source.is_some() && m.global.power.is_some());
         for input in INPUTS {
             let e = m.input(input).unwrap();
-            assert_eq!((e.remote.as_deref(), e.ui.as_deref()), (Some(SPEC.id), (input == KODI).then_some(SPEC.id)), "{input}");
+            assert_eq!((e.remote.as_deref(), e.ui.as_deref()), (Some(SPEC.id), (input == SILO).then_some(SPEC.id)), "{input}");
         }
     }
 
@@ -323,8 +328,8 @@ mod tests {
         assert_eq!(volume.get().unwrap().level, START_LEVEL);
         volume.send(VolumeIntent::Up);
         until(&mut volume.view.clone(), |v| v.as_ref().is_some_and(|v| v.level == START_LEVEL + 1)).await;
-        source.send(SourceIntent::Select("KODI".into()));
-        until(&mut source.view.clone(), |s| s.as_ref().is_some_and(|s| s.current == "KODI")).await;
+        source.send(SourceIntent::Select(SILO.into()));
+        until(&mut source.view.clone(), |s| s.as_ref().is_some_and(|s| s.current == SILO)).await;
 
         let power = d.power("x").unwrap();
         power.send(PowerIntent::Set(false));

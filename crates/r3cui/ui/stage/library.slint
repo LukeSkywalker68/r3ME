@@ -1,20 +1,22 @@
 import { Theme, Layout, Type } from "../theme.slint";
+import { Glyph, Icons } from "../marks/icons.slint";
 
 import { LibItem, LibMode, WallStyle } from "../types.slint";
 
 // Prototype library views for the Movies and TV menus, fed by a driver's library. Exploration only:
 // `mode` picks the variation.
 
-// A library poster; until it arrives, a frosted stand-in with the title and a spinner.
+// A library poster; until it arrives, a frosted stand-in with the title, and a spinner while it is awaited.
 component PosterTile inherits Rectangle {
     in property <image> poster;
     in property <string> title;
+    in property <bool> awaited;
     property <bool> loaded: root.poster.width > 0;
     clip: true;
     background: @linear-gradient(165deg, #3A3E45 0%, #25282D 55%, #1A1C20 100%);
     Rectangle { background: @linear-gradient(135deg, #FFFFFF12 0%, #FFFFFF00 45%, #FFFFFF08 100%); }
     Rectangle { border-width: 1px; border-color: #FFFFFF10; }
-    if !root.loaded: Rectangle {
+    if !root.loaded && root.awaited: Rectangle {
         x: (parent.width - 24px) / 2;
         y: parent.height * 0.34 - 12px;
         width: 24px;
@@ -59,6 +61,35 @@ component PosterTile inherits Rectangle {
         source: root.poster;
         opacity: root.loaded ? 1 : 0;
         animate opacity { duration: 220ms; }
+    }
+}
+
+// An episode: its still, whole, over its number and title.
+component StillTile inherits Rectangle {
+    in property <image> still;
+    in property <string> title;
+    clip: true;
+    background: @linear-gradient(165deg, #3A3E45 0%, #25282D 55%, #1A1C20 100%);
+    Rectangle { border-width: 1px; border-color: #FFFFFF10; }
+    Image {
+        y: 0;
+        width: parent.width;
+        height: parent.width * 9 / 16;
+        image-fit: cover;
+        source: root.still;
+        opacity: root.still.width > 0 ? 1 : 0;
+        animate opacity { duration: 220ms; }
+    }
+    Text {
+        x: 10px;
+        y: parent.width * 9 / 16 + 12px;
+        width: parent.width - 20px;
+        height: parent.height - self.y - 10px;
+        text: root.title;
+        font-size: 15px;
+        color: Theme.t2;
+        wrap: word-wrap;
+        overflow: elide;
     }
 }
 
@@ -246,12 +277,20 @@ export component Library inherits Rectangle {
     in property <string> count;
     in property <[image]> posters;
     in property <[LibItem]> items;
+    // The items are the ones from `first` on out of `total`; `at` counts in the whole list.
+    in property <int> first;
+    in property <int> total: root.items.length;
     in property <int> at;
+    in property <string> notice;
+    in property <bool> can-go-back;
+    callback touch-title(int);
+    callback touch-open();
+    callback touch-back();
     in property <WallStyle> wall-style: WallStyle.fade;
     in property <color> accent: Theme.accent;
     property <float> pos: root.at;
     animate pos { duration: 320ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
-    property <LibItem> current: root.items.length == 0 ? { } : root.items[root.at];
+    property <LibItem> current: root.at < root.first || root.at >= root.first + root.items.length ? { } : root.items[root.at - root.first];
     background: #000000;
 
     // The wall's entrance: tiles fade and rise in along the diagonals, top left first. `hold`
@@ -353,7 +392,7 @@ export component Library inherits Rectangle {
 
     // The wall: posters with the highlight lifted out of it, and what the highlighted title is
     // about along the bottom, as `wall-style` says.
-    if root.mode == LibMode.wall: Rectangle {
+    if root.mode == LibMode.wall: grid := Rectangle {
         clip: true;
         property <int> focus-row: floor(root.at / 3);
         // Follows the row the highlight is going to, not its animated position, so the wall starts moving
@@ -362,20 +401,21 @@ export component Library inherits Rectangle {
         animate scroll { duration: 460ms; easing: cubic-bezier(0.65, 0, 0.35, 1); }
         // Where the highlighted row sits: high up, just a sliver of the row before showing.
         property <float> first: root.wall-style == WallStyle.sheet ? 140 : root.wall-style == WallStyle.fade ? 110 : 120;
-        for it[i] in root.items: cell := Rectangle {
-            property <bool> on: i == root.at;
-            property <float> below: root.wall-style == WallStyle.inline && floor(i / 3) > parent.focus-row ? 1 : 0;
+        for it[n] in root.items: cell := Rectangle {
+            property <int> i: root.first + n;
+            property <bool> on: self.i == root.at;
+            property <float> below: root.wall-style == WallStyle.inline && floor(self.i / 3) > parent.focus-row ? 1 : 0;
             animate below { duration: 320ms; easing: ease-out; }
-            property <float> top: (floor(i / 3) - parent.scroll) * 222 + parent.first + self.below * 300;
+            property <float> top: (floor(self.i / 3) - parent.scroll) * 222 + parent.first + self.below * 300;
             visible: self.top > -240 && self.top * 1px < root.height + 20px;
-            x: (24 + mod(i, 3) * 148) * 1px;
+            x: (24 + mod(self.i, 3) * 148) * 1px;
             y: self.top * 1px;
             width: 136px;
             height: 204px;
             transform-origin: { x: self.width / 2, y: self.height / 2 };
             transform-scale: self.on ? 1.07 : 1;
             animate transform-scale { duration: 200ms; easing: ease-out; }
-            property <float> diagonal: max(0, floor(i / 3) - floor(parent.scroll) + 1) + mod(i, 3);
+            property <float> diagonal: max(0, floor(self.i / 3) - floor(parent.scroll) + 1) + mod(self.i, 3);
             property <float> t: clamp((root.entrance * 1300ms - 80ms - self.diagonal * 55ms) / 420ms, 0, 1);
             property <float> e: 1 - pow(1 - self.t, 3);
             Rectangle {
@@ -384,7 +424,8 @@ export component Library inherits Rectangle {
                 y: (1 - cell.e) * 22px;
                 transform-origin: { x: self.width / 2, y: self.height / 2 };
                 transform-scale: 0.92 + 0.08 * cell.e;
-                PosterTile { poster: it.poster; title: it.title; }
+                if !it.wide: PosterTile { poster: it.poster; title: it.title; awaited: it.awaited; }
+                if it.wide: StillTile { still: it.poster; title: it.title; }
                 Rectangle { background: #000000; opacity: cell.on ? 0 : 0.5; animate opacity { duration: 200ms; } }
             }
             Rectangle {
@@ -398,7 +439,61 @@ export component Library inherits Rectangle {
                 border-color: root.accent;
             }
         }
-        Rectangle { y: 0; height: 104px; background: @linear-gradient(180deg, #000000 0%, #000000 62%, #00000000 100%); }
+        // A finger on the grid: a drag moves the highlight by rows, a tap on a title highlights it, and a tap on the
+        // highlighted one opens it.
+        grid-touch := TouchArea {
+            property <int> from;
+            property <bool> dragged;
+            pure function title-at(x: length, y: length) -> int {
+                let row = floor((y / 1px - grid.first) / 222);
+                let under = root.wall-style == WallStyle.inline && row > 0 ? floor((y / 1px - grid.first - 300) / 222) : row;
+                let column = clamp(floor((x / 1px - 24) / 148), 0, 2);
+                return (grid.focus-row + under) * 3 + column;
+            }
+            mouse-cursor: Theme.cursor;
+            enabled: root.total > 0;
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down) {
+                    self.from = root.at;
+                    self.dragged = false;
+                }
+            }
+            moved => {
+                let rows = round((self.pressed-y - self.mouse-y) / 80px);
+                if (rows != 0) { self.dragged = true; }
+                if (self.dragged) {
+                    let to = clamp(self.from + rows * 3, 0, root.total - 1);
+                    if (to != root.at) { root.touch-title(to); }
+                }
+            }
+            clicked => {
+                let to = self.title-at(self.mouse-x, self.mouse-y);
+                if (!self.dragged && to >= 0 && to < root.total) {
+                    if (to == root.at) { root.touch-open(); } else { root.touch-title(to); }
+                }
+            }
+        }
+        Rectangle { y: 0; height: 104px; background: @linear-gradient(180deg, #000000 0%, #000000 86%, #00000000 100%); }
+        // What the list is, under the clock; a touch on it leads back out.
+        Rectangle {
+            y: 58px;
+            height: 40px;
+            if root.can-go-back: Glyph { x: 18px; y: (parent.height - self.height) / 2; size: 22px; commands: Icons.left; }
+            Text {
+                x: root.can-go-back ? 46px : 24px;
+                width: root.width - self.x - count-text.preferred-width - 40px;
+                height: 100%;
+                vertical-alignment: center;
+                text: root.heading;
+                overflow: elide;
+                font-size: 15px;
+                font-weight: 600;
+                letter-spacing: 1.5px;
+                color: Theme.t2;
+            }
+            count-text := Text { x: 24px; width: root.width - 48px; height: 100%; vertical-alignment: center; horizontal-alignment: right; text: root.count; font-size: 15px; color: Theme.t3; }
+            TouchArea { mouse-cursor: Theme.cursor; enabled: root.can-go-back; clicked => { root.touch-back(); } }
+        }
 
         // 1: a solid sheet, the grid stopping above it.
         if root.wall-style == WallStyle.sheet: Rectangle {
@@ -426,5 +521,26 @@ export component Library inherits Rectangle {
             lines: 5;
         }
         Rectangle { y: root.height - 40px; height: 40px; background: @linear-gradient(180deg, #00000000 0%, #000000 100%); visible: root.wall-style == WallStyle.inline; }
+        if root.notice != "": Rectangle {
+            y: root.height - (root.wall-style == WallStyle.inline ? 84px : root.wall-style == WallStyle.sheet ? 520px : 300px);
+            width: min(root.width - 48px, notice-text.preferred-width + 40px);
+            x: (root.width - self.width) / 2;
+            height: 48px;
+            border-radius: 24px;
+            background: #16181BF2;
+            border-width: 1px;
+            border-color: Theme.track;
+            notice-text := Text {
+                x: 20px;
+                width: parent.width - 40px;
+                height: 100%;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+                text: root.notice;
+                font-size: Type.body;
+                color: Theme.text;
+            }
+        }
     }
 }

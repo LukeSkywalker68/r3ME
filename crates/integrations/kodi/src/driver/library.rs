@@ -109,7 +109,7 @@ impl Wall {
                             tokio::time::sleep(UNSETTLED_RECHECK).await;
                             continue;
                         }
-                        let next = Library { list: items.clone(), focus: at };
+                        let next = Library { list: items.clone(), focus: at, notice: String::new(), back: false };
                         self.shared.view.send_if_modified(|v| {
                             let changed = v.as_ref() != Some(&next);
                             *v = Some(next);
@@ -136,6 +136,7 @@ impl Wall {
         let poster = |it: &FileItem| it.art.poster.as_ref().or(it.art.thumb.as_ref()).map(|a| kodi.image_url(a, Some(POSTER))).unwrap_or_default();
         LibraryList {
             id: LISTS.fetch_add(1, Ordering::Relaxed),
+            revision: 0,
             heading: if shows { TV_SHOWS_HEADING } else { MOVIES_HEADING }.into(),
             count: format!("{} {}", items.len(), if shows { "shows" } else { "films" }),
             items: items.iter().map(|it| entry(it, shows, poster(it))).collect(),

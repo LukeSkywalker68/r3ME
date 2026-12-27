@@ -3,7 +3,7 @@ use super::shelf::shelf;
 use buttons::Button;
 use crate::view::screen::Screen;
 use crate::{AppWindow, Control, Lib, LibMode, Nav, PageId, Prefs, UiAction};
-use crate::app::demo::data::KODI;
+use crate::app::demo::data::SILO;
 use slint::ComponentHandle;
 use std::rc::Rc;
 
@@ -14,7 +14,7 @@ use std::rc::Rc;
 pub(super) const SITE_LEAD: u64 = 2500;
 
 pub(super) fn site_script(name: &str) -> Vec<(u64, Act)> {
-    let start = std::env::var("UC_SITE_SOURCE").unwrap_or_else(|_| KODI.into());
+    let start = std::env::var("UC_SITE_SOURCE").unwrap_or_else(|_| SILO.into());
     let first: Act = Box::new(move |_, tx| {
         let _ = tx.send(UiAction::SelectInput(start.clone()));
     });

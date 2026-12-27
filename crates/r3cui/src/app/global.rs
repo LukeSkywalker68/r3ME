@@ -31,6 +31,10 @@ pub(crate) struct Global {
 pub(crate) struct View {
     pub(crate) volume: i32,
     pub(crate) volume_max: i32,
+    /// What level 0 is in decibels, when the device reads so.
+    pub(crate) floor_db: Option<i32>,
+    /// The volume only goes up and down: there is no level to show or to slide to.
+    pub(crate) blind: bool,
     pub(crate) muted: bool,
     /// The input on now, by id.
     pub(crate) input: String,
@@ -53,13 +57,15 @@ impl Default for Global {
 
 impl Global {
     pub(crate) fn view(&self, host: &Host) -> View {
-        let v = host.volume().unwrap_or(Volume { level: 0, max: MAX_VOLUME, muted: false });
+        let v = host.volume().unwrap_or(Volume { level: 0, max: MAX_VOLUME, muted: false, floor_db: None, blind: false });
         let s: Option<Sources> = host.sources();
         let reported = s.as_ref().map(|s| s.current.clone()).unwrap_or_default();
         let chosen = host.chosen();
         View {
             volume: self.volume.resolve(v.level),
             volume_max: v.max,
+            floor_db: v.floor_db,
+            blind: v.blind,
             muted: self.mute.resolve(v.muted),
             switching: chosen.is_none() && self.input.pending(&reported),
             input: chosen.unwrap_or_else(|| self.input.resolve(reported)),
@@ -70,9 +76,9 @@ impl Global {
     }
 
     /// Whether the device has moved to another input since it was last asked, as when someone uses its own remote.
-    /// The first report is only noted.
+    /// The first report is only noted, and one that names no input is none.
     pub(crate) fn device_moved(&mut self, host: &Host) -> bool {
-        let Some(now) = host.sources().map(|s| s.current) else { return false };
+        let Some(now) = host.sources().map(|s| s.current).filter(|now| !now.is_empty()) else { return false };
         self.seen.replace(now.clone()).is_some_and(|before| before != now)
     }
 
@@ -169,12 +175,22 @@ pub(crate) fn slide(from: i32, steps: i32, max: i32) -> i32 {
     let by = if by == 0 { steps.signum() } else { by };
     (from + by).clamp(0, max)
 }
+/// How far the strip moves for one press of a volume that only goes up and down, in its 100 steps.
+const STEPS_A_PRESS: i32 = 5;
+/// The presses a slide of `steps` makes, with what earlier slides left over: up above zero, down below.
+pub(crate) fn presses(left_over: &mut i32, steps: i32) -> i32 {
+    *left_over += steps;
+    let presses = *left_over / STEPS_A_PRESS;
+    *left_over %= STEPS_A_PRESS;
+    presses
+}
 pub(crate) fn volume_percent(volume: i32, max: i32) -> i32 {
     ((volume.max(0) as f64 / max.max(1) as f64) * 100.0).round().min(100.0) as i32
 }
-/// Receivers that report volume as dB + 80 (Denon, Marantz): their own dB reading is the level minus 80.
-pub(crate) fn volume_db(volume: i32) -> String {
-    match volume - 80 {
+/// The device's own reading of `volume`, whose level 0 is `floor` decibels; empty for one that has none.
+pub(crate) fn volume_db(volume: i32, floor: Option<i32>) -> String {
+    let Some(floor) = floor else { return String::new() };
+    match volume + floor {
         db if db < 0 => format!("−{} dB", -db),
         0 => "0 dB".to_string(),
         db => format!("+{db} dB"),
@@ -187,14 +203,17 @@ mod tests {
 
     #[test]
     fn volume_scale() {
-        assert_eq!(volume_db(62), "−18 dB");
-        assert_eq!(volume_db(80), "0 dB");
+        assert_eq!(volume_db(62, Some(-80)), "−18 dB");
+        assert_eq!(volume_db(80, Some(-80)), "0 dB");
+        assert_eq!(volume_db(62, None), "", "a player that knows no decibels");
         assert_eq!(volume_percent(72, 72), 100);
         assert_eq!(volume_percent(36, 72), 50);
         assert_eq!(volume_percent(80, 72), 100);
         assert_eq!(slide(0, 100, 72), 72);
         assert_eq!(slide(36, 1, 72), 37);
         assert_eq!(slide(36, -50, 72), 0);
+        let mut left = 0;
+        assert_eq!([3, 3, 9, -20, -1].map(|n| presses(&mut left, n)), [0, 1, 2, -4, 0], "a volume without a level is pressed up and down");
     }
 
     fn bound(health: Health) -> Option<Source> {

@@ -6,7 +6,7 @@ use crate::command::open_keyboard;
 use crate::view::screen::Screen;
 use crate::NavKey as N;
 use crate::{AppWindow, Capture, Control, Fx, InputKind, JoinFail, JoinState, Kb, Onboard, OnboardStep, PageId, Picker, Power, PowerSaving, PowerSetting, Sys, Wifi};
-use crate::app::demo::data::{ANDROID_TV, KODI, PLAYSTATION, START_INPUT, WIFI_HOME, XBOX};
+use crate::app::demo::data::{ANDROID_TV, SILO, PLAYSTATION, START_INPUT, WIFI_HOME, XBOX};
 use slint::{ComponentHandle, Model as _};
 use std::time::Duration;
 
@@ -26,7 +26,7 @@ macro_rules! codec {
         ($name, |app, m| {
             app.go_to(PageId::Home, 0);
             m.charging = false;
-            m.input = KODI.into();
+            m.input = SILO.into();
             m.play();
             m.media_format = $format.into();
         })
@@ -58,7 +58,7 @@ pub(super) const STEPS: &[Step] = &[
     ("02-inputs", |app, _| app.go_to(PageId::Inputs, app.global::<Control>().get_input_index())),
     ("03-kodi-playing", |app, m| {
         app.go_to(PageId::Home, 0);
-        m.input = KODI.into();
+        m.input = SILO.into();
     }),
     ("03b-audio", |app, _| open_picker(app, Picker::Audio)),
     ("03c-subtitles", |app, _| open_picker(app, Picker::Subtitles)),
@@ -88,7 +88,7 @@ pub(super) const STEPS: &[Step] = &[
     }),
     ("07b-menu-playstation", |_, m| m.input = PLAYSTATION.into()),
     ("07c-menu-xbox", |_, m| m.input = XBOX.into()),
-    ("07d-menu-kodi", |_, m| m.input = KODI.into()),
+    ("07d-menu-kodi", |_, m| m.input = SILO.into()),
     ("08-menu-hardware", |app, _| app.go_to(PageId::Hardware, 0)),
     ("08b-display", |app, _| app.go_to(PageId::Display, 0)),
     ("08b-display-sleep", |app, _| {
@@ -107,7 +107,7 @@ pub(super) const STEPS: &[Step] = &[
     ("11-xbox", |_, m| m.input = XBOX.into()),
     ("12-android-tv", |_, m| m.input = ANDROID_TV.into()),
     ("13-receiver-off", |_, m| {
-        m.input = KODI.into();
+        m.input = SILO.into();
         m.power_on = false;
     }),
     ("14-wifi", |app, m| {
@@ -195,7 +195,7 @@ pub(super) const STEPS: &[Step] = &[
     }),
     ("22-charging-home", |app, _| app.global::<Sys>().set_charge_card(false)),
     ("23-charging-kodi", |_, m| {
-        m.input = KODI.into();
+        m.input = SILO.into();
         m.play();
     }),
     codec!("30-codec-00", "TrueHD Atmos 7.1"),

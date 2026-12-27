@@ -11,6 +11,9 @@ pub(crate) struct Model {
     pub volume: i32,
     /// Something is set up as global volume.
     pub has_volume: bool,
+    /// The volume only goes up and down.
+    pub volume_blind: bool,
+    pub floor_db: Option<i32>,
     /// Whether global control's volume, power and voice can be used, or why not.
     pub volume_reach: Reach,
     pub power_reach: Reach,
@@ -38,6 +41,9 @@ pub(crate) struct Model {
     pub position: f64,
     pub media_format: String,
     pub media_sub: String,
+    /// There are tracks to pick from.
+    pub has_audio: bool,
+    pub has_subtitles: bool,
     /// The app in front on the input's screen slot, when it has one.
     pub app: String,
     pub battery: i32,

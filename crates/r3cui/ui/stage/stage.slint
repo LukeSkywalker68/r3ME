@@ -46,7 +46,14 @@ export component Stage inherits Rectangle {
         count: Lib.count;
         posters: Lib.posters;
         items: Lib.items;
+        first: Lib.first;
+        total: Lib.total;
         at: Lib.focus;
+        notice: Lib.notice;
+        can-go-back: Lib.can-go-back;
+        touch-title(i) => { Lib.touch-title(i); }
+        touch-open => { Lib.touch-open(); }
+        touch-back => { Lib.touch-back(); }
         wall-style: Lib.wall-style;
         opacity: Home.view == HomeView.wall ? 1 : 0;
         visible: self.opacity > 0 && Lib.mode != LibMode.off;

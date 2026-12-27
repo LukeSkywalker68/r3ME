@@ -5,11 +5,65 @@ import { PageId } from "../types.slint";
 import { ChoiceList } from "../widgets/choice-list.slint";
 import { Layer } from "../widgets/layer.slint";
 import { TileGrid } from "../widgets/tile-grid.slint";
+import { Caption } from "../widgets/caption.slint";
+import { NoticeView } from "../widgets/notice.slint";
+import { PageBody, Gap, Inset, Spring } from "../widgets/page-body.slint";
+import { PageHeader } from "../widgets/page-header.slint";
+import { Spinner } from "../widgets/spinner.slint";
+import { Layout, Theme, Type } from "../theme.slint";
 import { KeyActionsScreen } from "key-actions.slint";
+
+// A code to approve where the user is signed in already: to scan, or to type in.
+component ApproveCode inherits Rectangle {
+    PageHeader {
+        title: Cfg.title;
+        back => { Nav.back(); }
+    }
+    PageBody {
+        Gap { size: Layout.gap-l; }
+        Caption { horizontal-alignment: center; text: @tr("Code"); }
+        Gap { size: Layout.gap-s; }
+        Text { horizontal-alignment: center; text: Cfg.code; font-size: Type.display; font-weight: Type.value-weight; color: Theme.text; }
+        Gap { size: Layout.gap-xl; }
+        HorizontalLayout {
+            alignment: center;
+            Image { width: self.source.width * 1px; height: self.source.height * 1px; source: Cfg.code-qr; image-rendering: pixelated; }
+        }
+        Gap { size: Layout.gap-l; }
+        Inset {
+            Text { horizontal-alignment: center; wrap: word-wrap; text: @tr("Scan this with your phone, or open the address below on any device, and approve the sign-in."); font-size: Type.body; color: Theme.text-dim; }
+        }
+        Gap { size: Layout.gap-m; }
+        Inset {
+            Text { horizontal-alignment: center; wrap: char-wrap; text: Cfg.code-page; font-size: Type.small; color: Theme.t2; }
+        }
+        Rectangle { vertical-stretch: 1; }
+    }
+}
+
+// Something to do elsewhere first: the page goes on by itself once it is done.
+component WaitingFor inherits Rectangle {
+    PageHeader {
+        title: Cfg.title;
+        back => { Nav.back(); }
+    }
+    PageBody {
+        Spring { }
+        NoticeView { notice: Cfg.waiting; }
+        Gap { size: Layout.gap-xl; }
+        HorizontalLayout {
+            alignment: center;
+            Spinner { }
+        }
+        Spring { }
+    }
+}
 
 // The screen Rust has drawn into `Cfg`: tiles or rows. The action screens over the keypad are this too.
 export component CfgScreen inherits Rectangle {
-    if Cfg.tiles.length > 0: TileGrid {
+    if Cfg.code != "": ApproveCode { }
+    if Cfg.waiting.shown: WaitingFor { }
+    if Cfg.code == "" && Cfg.tiles.length > 0: TileGrid {
         title: Cfg.title;
         tiles: Cfg.tiles;
         columns: Cfg.columns;
@@ -17,7 +71,7 @@ export component CfgScreen inherits Rectangle {
         pick(i) => { Nav.activate(i); }
         back => { Nav.back(); }
     }
-    if Cfg.tiles.length == 0: ChoiceList {
+    if Cfg.code == "" && !Cfg.waiting.shown && Cfg.tiles.length == 0: ChoiceList {
         title: Cfg.title;
         rows: Cfg.rows;
         note: Cfg.note;

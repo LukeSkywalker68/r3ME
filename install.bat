@@ -7,7 +7,7 @@ rem
 rem Installing a custom UI voids the remote's warranty (the remote keeps a permanent record of it).
 setlocal EnableExtensions
 
-set "REPO=jackhric/r3cui"
+set "REPO=LukeSkywalker68/r3ME"
 rem The archive is named for its version, so the latest release is asked which one it has.
 set "LATEST=https://api.github.com/repos/%REPO%/releases/latest"
 set "PAUSE="

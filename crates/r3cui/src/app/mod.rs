@@ -21,6 +21,7 @@ pub(crate) mod session;
 pub(crate) mod settings;
 pub(crate) mod software;
 pub(crate) mod swatch;
+pub(crate) mod teaching;
 pub(crate) mod voice;
 pub(crate) mod webconfig;
 
@@ -57,6 +58,8 @@ pub(crate) enum UiAction {
     WifiCancel,
     Backlight(backlight::Light),
     Seek(i32),
+    /// A touch on the library wall, for the input's UI slot.
+    Library(r3cui_sdk::api::UiIntent),
     OpenPicker(Picker),
     /// A row of the picker, by position.
     PickTrack(Picker, usize),
@@ -115,6 +118,10 @@ pub(crate) enum Later {
     PairStarted(Result<Box<dyn r3cui_sdk::api::Pairer>, r3cui_sdk::api::PairError>),
     /// The pairing's verdict on a code, with the pairing handed back for another try.
     PairChecked(Result<r3cui_sdk::api::Paired, r3cui_sdk::api::PairError>, Box<dyn r3cui_sdk::api::Pairer>),
+    /// What a device learned from another remote: the key's code, or why there is none.
+    Learned(Result<String, String>),
+    /// Whether a learned key could be sent, to try it.
+    Tried(Result<(), String>),
     /// What the System pages asked the remote or the net for.
     Software(software::Event),
     /// The bridge did not end a session's audio in time after the key was let go.

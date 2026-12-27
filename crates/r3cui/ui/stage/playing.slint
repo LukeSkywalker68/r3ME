@@ -2,6 +2,7 @@ import { Cfg } from "../globals/cfg.slint";
 import { Control } from "../globals/control.slint";
 import { Fx } from "../globals/fx.slint";
 import { Health } from "../globals/health.slint";
+import { Lib } from "../globals/lib.slint";
 import { Nav } from "../globals/nav.slint";
 import { Playback } from "../globals/playback.slint";
 import { Tracks } from "../globals/tracks.slint";
@@ -19,6 +20,9 @@ export component PlayingView inherits PlayingScreen {
     elapsed: Playback.elapsed;
     time-left: Playback.time-left;
     ends-at: Playback.ends-at;
+    has-length: Playback.has-length;
+    has-audio: Playback.has-audio;
+    has-subtitles: Playback.has-subtitles;
     paused: Playback.paused;
     format: Playback.format;
     format-label: Playback.format-label;
@@ -28,6 +32,7 @@ export component PlayingView inherits PlayingScreen {
     warning: Health.warning;
     seek(seconds) => { Control.seek(seconds); }
     play-pause => { Control.play-pause(); }
+    poster-tapped => { Lib.touch-back(); }
     warning-tapped => {
         Cfg.open();
         Nav.go(PageId.integrations, 0);

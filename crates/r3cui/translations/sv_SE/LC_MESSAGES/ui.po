@@ -111,19 +111,19 @@ msgstr "Avbryt"
 msgid "{}% Charged"
 msgstr "{}% laddat"
 
-#: ui/overlays/hold.slint ui/pages/inputs.slint ui/pages/onboarding/global-control.slint ui/widgets/mini-screen.slint src/app/integrations.rs src/view/mod.rs
+#: ui/overlays/hold.slint ui/pages/inputs.slint ui/pages/onboarding/global-control.slint ui/widgets/mini-screen.slint src/app/integrations.rs src/app/teaching.rs src/view/mod.rs
 msgid "Inputs"
 msgstr "Ingångar"
 
-#: ui/overlays/hold.slint ui/pages/menu.slint ui/pages/onboarding/keys.slint ui/widgets/mini-screen.slint src/app/keypad.rs
+#: ui/overlays/hold.slint ui/pages/menu.slint ui/pages/onboarding/keys.slint ui/widgets/mini-screen.slint src/app/keypad.rs src/app/teaching.rs
 msgid "Menu"
 msgstr "Meny"
 
-#: ui/overlays/hold.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint ui/stage/off.slint src/app/integrations.rs src/app/session.rs src/remote/power_saving.rs src/view/clock.rs
+#: ui/overlays/hold.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint ui/stage/off.slint src/app/integrations.rs src/app/session.rs src/app/teaching.rs src/remote/power_saving.rs src/view/clock.rs
 msgid "Off"
 msgstr "Av"
 
-#: ui/overlays/hold.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint src/app/integrations.rs src/app/software.rs src/view/clock.rs
+#: ui/overlays/hold.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint src/app/integrations.rs src/app/software.rs src/app/teaching.rs src/view/clock.rs
 msgid "On"
 msgstr "På"
 
@@ -163,6 +163,14 @@ msgstr "Automatisk"
 msgid "Auto brightness"
 msgstr "Automatisk ljusstyrka"
 
+#: ui/pages/integrations.slint
+msgid "Code"
+msgstr "Kod"
+
+#: ui/pages/integrations.slint
+msgid "Scan this with your phone, or open the address below on any device, and approve the sign-in."
+msgstr "Skanna detta med telefonen, eller öppna adressen nedan på valfri enhet, och godkänn inloggningen."
+
 #: ui/pages/keyboard.slint
 msgid "Wrong password"
 msgstr "Fel lösenord"
@@ -179,7 +187,7 @@ msgstr "Global styrning"
 msgid "Pick the device that runs your room, usually a receiver or TV. Four things then answer from any screen in {}."
 msgstr "Välj enheten som styr ditt rum, oftast en receiver eller TV. Fyra saker svarar sedan från alla skärmar i {}."
 
-#: ui/pages/onboarding/global-control.slint ui/pages/onboarding/keys.slint src/app/integrations.rs
+#: ui/pages/onboarding/global-control.slint ui/pages/onboarding/keys.slint src/app/integrations.rs src/app/teaching.rs
 msgid "Volume"
 msgstr "Volym"
 
@@ -195,7 +203,7 @@ msgstr "Knapparna + och -."
 msgid "Hold Home, then pick one."
 msgstr "Håll Home och välj sedan en."
 
-#: ui/pages/onboarding/global-control.slint ui/pages/onboarding/keys.slint src/app/integrations.rs src/app/keypad.rs
+#: ui/pages/onboarding/global-control.slint ui/pages/onboarding/keys.slint src/app/integrations.rs src/app/keypad.rs src/app/teaching.rs
 msgid "Power"
 msgstr "Ström"
 
@@ -223,7 +231,7 @@ msgstr "Den pratar själv med dina enheter. Den använder inte längre Unfolded 
 msgid "More on the way"
 msgstr "Mer på väg"
 
-#: ui/pages/onboarding/keys.slint src/app/keypad.rs
+#: ui/pages/onboarding/keys.slint src/app/keypad.rs src/app/teaching.rs
 msgid "Home"
 msgstr "Home"
 
@@ -291,7 +299,7 @@ msgstr "Lägg till integration"
 msgid "Anonymous statistics"
 msgstr "Anonym statistik"
 
-#: ui/pages/onboarding.slint src/app/keypad.rs
+#: ui/pages/onboarding.slint src/app/keypad.rs src/app/teaching.rs
 msgid "Back"
 msgstr "Tillbaka"
 
@@ -299,7 +307,7 @@ msgstr "Tillbaka"
 msgid "Skip"
 msgstr "Hoppa över"
 
-#: ui/pages/onboarding.slint src/app/keypad.rs src/view/keyboard.rs
+#: ui/pages/onboarding.slint src/app/keypad.rs src/app/teaching.rs src/view/keyboard.rs
 msgid "Next"
 msgstr "Nästa"
 
@@ -595,7 +603,7 @@ msgstr "Nätverket svarade inte i tid."
 msgid "The remote couldn’t start joining it."
 msgstr "Fjärrkontrollen kunde inte börja ansluta."
 
-#: ui/pages/wifi/join-failed.slint src/app/integrations.rs
+#: ui/pages/wifi/join-failed.slint src/app/integrations.rs src/app/teaching.rs
 msgid "Try again"
 msgstr "Försök igen"
 
@@ -760,12 +768,28 @@ msgid "Activate a scene"
 msgstr ""
 
 #: src/app/integrations.rs
+msgid "Open an app"
+msgstr "Öppna en app"
+
+#: src/app/integrations.rs
+msgid "Send a command"
+msgstr "Skicka ett kommando"
+
+#: src/app/integrations.rs
 msgid "Presses"
 msgstr ""
 
 #: src/app/integrations.rs
 msgid "Activates"
 msgstr ""
+
+#: src/app/integrations.rs
+msgid "Opens"
+msgstr "Öppnar"
+
+#: src/app/integrations.rs
+msgid "Sends"
+msgstr "Skickar"
 
 #: src/app/integrations.rs
 msgid "Runs"
@@ -778,6 +802,14 @@ msgstr ""
 #: src/app/integrations.rs
 msgid "Activates {}"
 msgstr ""
+
+#: src/app/integrations.rs
+msgid "Opens an app on {}"
+msgstr "Öppnar en app på {}"
+
+#: src/app/integrations.rs
+msgid "Sends a command to {}"
+msgstr "Skickar ett kommando till {}"
 
 #: src/app/integrations.rs
 msgid "Runs {}"
@@ -804,6 +836,10 @@ msgid "{} keys run an action"
 msgstr ""
 
 #: src/app/integrations.rs
+msgid "Keys"
+msgstr "Knappar"
+
+#: src/app/integrations.rs
 msgid "Manage integrations"
 msgstr "Hantera integrationer"
 
@@ -815,7 +851,7 @@ msgstr "Radera ingång"
 msgid "Waiting for the source's inputs"
 msgstr "Väntar på källans ingångar"
 
-#: src/app/integrations.rs
+#: src/app/integrations.rs src/app/teaching.rs
 msgid "None"
 msgstr "Inget"
 
@@ -876,6 +912,42 @@ msgid "Access token"
 msgstr "Åtkomsttoken"
 
 #: src/app/integrations.rs
+msgid "Profile"
+msgstr "Profil"
+
+#: src/app/integrations.rs
+msgid "Profile PIN"
+msgstr "Profilens PIN-kod"
+
+#: src/app/integrations.rs
+msgid "Play on"
+msgstr "Spela på"
+
+#: src/app/integrations.rs
+msgid "Send from"
+msgstr "Skicka från"
+
+#: src/app/integrations.rs
+msgid "Global Caché address"
+msgstr "Global Caché-adress"
+
+#: src/app/integrations.rs
+msgid "Developer access (ADB)"
+msgstr "Utvecklaråtkomst (ADB)"
+
+#: src/app/integrations.rs
+msgid "Add Home Assistant first"
+msgstr "Lägg först till Home Assistant"
+
+#: src/app/integrations.rs
+msgid "Home Assistant, a receiver, a player or infrared"
+msgstr "Home Assistant, en receiver, en spelare eller infrarött"
+
+#: src/app/integrations.rs
+msgid "Add a device for it first"
+msgstr "Lägg först till en enhet för det"
+
+#: src/app/integrations.rs
 msgid "Unknown type"
 msgstr "Okänd typ"
 
@@ -904,10 +976,6 @@ msgid "Custom"
 msgstr ""
 
 #: src/app/integrations.rs
-msgid "Add Home Assistant first"
-msgstr "Lägg först till Home Assistant"
-
-#: src/app/integrations.rs
 msgid "Set"
 msgstr "Angiven"
 
@@ -916,16 +984,24 @@ msgid "Not set"
 msgstr "Inte inställd"
 
 #: src/app/integrations.rs
-msgid "Needed"
-msgstr "Krävs"
-
-#: src/app/integrations.rs
 msgid "Type the code the device shows"
 msgstr "Ange koden som enheten visar"
+
+#: src/app/integrations.rs
+msgid "Shows a code to approve"
+msgstr "Visar en kod att godkänna"
+
+#: src/app/integrations.rs
+msgid "Needed"
+msgstr "Krävs"
 
 #: src/app/integrations.rs src/view/keyboard.rs
 msgid "Pair"
 msgstr "Para"
+
+#: src/app/integrations.rs
+msgid "Learned from another remote"
+msgstr "Inlärda från en annan fjärrkontroll"
 
 #: src/app/integrations.rs
 msgid "Remove {}"
@@ -1063,59 +1139,59 @@ msgstr "Fel kod"
 msgid "{} shown"
 msgstr "{} visas"
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Volume up"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Volume down"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Channel up"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Channel down"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Up"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Down"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Left"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Right"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "OK"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Mute"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Record"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Stop"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Previous"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Play"
 msgstr ""
 
@@ -1255,6 +1331,74 @@ msgstr "Rosa"
 msgid "White"
 msgstr "Vit"
 
+#: src/app/teaching.rs
+msgid "More keys"
+msgstr "Fler knappar"
+
+#: src/app/teaching.rs
+msgid "Add a key"
+msgstr "Lägg till en knapp"
+
+#: src/app/teaching.rs
+msgid "Learned"
+msgstr "Inlärd"
+
+#: src/app/teaching.rs
+msgid "Navigation"
+msgstr "Navigering"
+
+#: src/app/teaching.rs
+msgid "Channels"
+msgstr "Kanaler"
+
+#: src/app/teaching.rs
+msgid "Playback"
+msgstr "Uppspelning"
+
+#: src/app/teaching.rs
+msgid "{} learned"
+msgstr "{} inlärda"
+
+#: src/app/teaching.rs
+msgid "Press the key on the other remote"
+msgstr "Tryck på knappen på den andra fjärrkontrollen"
+
+#: src/app/teaching.rs
+msgid "Point it at your dock or blaster from a few centimetres away, and press the key briefly."
+msgstr "Rikta den mot dockan eller blastern på några centimeters avstånd och tryck kort på knappen."
+
+#: src/app/teaching.rs
+msgid "Next key"
+msgstr "Nästa knapp"
+
+#: src/app/teaching.rs
+msgid "Learned. Go on with the next one"
+msgstr "Inlärd. Fortsätt med nästa"
+
+#: src/app/teaching.rs
+msgid "Try it"
+msgstr "Prova"
+
+#: src/app/teaching.rs
+msgid "Sends it now"
+msgstr "Skickar den nu"
+
+#: src/app/teaching.rs
+msgid "Learn again"
+msgstr "Lär in igen"
+
+#: src/app/teaching.rs
+msgid "From the other remote"
+msgstr "Från den andra fjärrkontrollen"
+
+#: src/app/teaching.rs
+msgid "Learn"
+msgstr "Lär in"
+
+#: src/app/teaching.rs
+msgid "Forget"
+msgstr "Glöm"
+
 #: src/main.rs src/view/clock.rs
 msgid "Time server"
 msgstr ""
@@ -1282,6 +1426,30 @@ msgstr "{} kan inte nås"
 #: src/remote/health.rs
 msgid "{}: {}"
 msgstr "{}: {}"
+
+#: src/remote/infrared.rs
+msgid "The dock does not answer"
+msgstr "Dockan svarar inte"
+
+#: src/remote/infrared.rs
+msgid "The dock is no longer there"
+msgstr "Dockan finns inte längre"
+
+#: src/remote/infrared.rs
+msgid "The remote refused it: {}"
+msgstr "Fjärrkontrollen nekade: {}"
+
+#: src/remote/infrared.rs
+msgid "The remote did not answer"
+msgstr "Fjärrkontrollen svarade inte"
+
+#: src/remote/infrared.rs
+msgid "Infrared needs firmware 2.10.2 or newer; this remote has {}"
+msgstr "Infrarött kräver firmware 2.10.2 eller nyare; den här fjärrkontrollen har {}"
+
+#: src/remote/infrared.rs
+msgid "The dock stopped listening"
+msgstr "Dockan slutade lyssna"
 
 #: src/remote/power_saving.rs
 msgid "Never"

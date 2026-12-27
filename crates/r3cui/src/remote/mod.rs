@@ -2,6 +2,7 @@
 //! screen depends on is doing. Other programs are integrations (`docs/drivers.md`), not here.
 
 pub(crate) mod health;
+pub(crate) mod infrared;
 pub(crate) mod link;
 pub(crate) mod logshare;
 pub(crate) mod model;

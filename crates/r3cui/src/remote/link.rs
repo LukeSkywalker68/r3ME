@@ -31,6 +31,15 @@ impl Link {
         }
     }
 
+    /// What sends and learns infrared: the core's emitters, or in the demo a made-up dock.
+    pub(crate) fn infrared(&self) -> std::sync::Arc<dyn r3cui_sdk::infrared::Infrared> {
+        match self {
+            Self::Core(core) => std::sync::Arc::new(crate::remote::infrared::CoreInfrared(core.clone())),
+            #[cfg(feature = "demo")]
+            Self::Demo(_) => std::sync::Arc::new(crate::app::demo::infrared::Dock::default()),
+        }
+    }
+
     /// How long to wait before looking again at the Wi-Fi: the core's `wait`, or less in the demo.
     pub(crate) fn settle(&self, wait: Duration) -> Duration {
         match self {

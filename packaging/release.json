@@ -4,7 +4,7 @@
   },
   "version": "0.7.0",
   "description": {
-    "en": "Single-purpose theater remote: receiver volume and input, Kodi, in Rust."
+    "en": "A home theater remote: receiver volume and inputs, your Silo library, streamers, TV boxes and infrared."
   },
   "developer": {
     "name": "Jack Hric"

@@ -1,0 +1,24 @@
+[package]
+name = "eversolo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "r3cui's own client for Eversolo music streamers, over the web interface their own app uses (port 9529)."
+
+[dependencies]
+r3cui-sdk = { path = "../../sdk" }
+tokio = { workspace = true, features = ["io-util"] }
+ureq = { version = "2", default-features = false }
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+eversolo = { path = ".", features = ["testing"] }
+r3cui-sdk = { path = "../../sdk", features = ["testing"] }
+tokio = { workspace = true, features = ["test-util", "signal"] }
+tracing-subscriber.workspace = true
+
+[features]
+# FakeStreamer: an in-process Eversolo for tests and for trying the app on a desktop.
+testing = []

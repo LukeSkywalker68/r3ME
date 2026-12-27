@@ -3,10 +3,11 @@ import { Control } from "../globals/control.slint";
 import { Fx } from "../globals/fx.slint";
 import { Health } from "../globals/health.slint";
 import { Nav } from "../globals/nav.slint";
-import { Icons } from "../marks/icons.slint";
+import { Art, Icons, Logo } from "../marks/icons.slint";
 import { Theme, Layout } from "../theme.slint";
 import { PageId } from "../types.slint";
 import { NoticeScreen } from "../widgets/notice.slint";
+import { Spinner } from "../widgets/spinner.slint";
 import { VolumeChip } from "volume-chip.slint";
 import { WarningRow } from "warning-row.slint";
 
@@ -41,7 +42,8 @@ export component MarkView inherits Rectangle {
 
     // While the input is still switching, a faint sheen sweeps across the mark.
     property <float> sheen: mod(animation-tick() / 1400ms, 1.0) * 1.6 - 0.3;
-    if !root.no-inputs: Path {
+    property <bool> art: Art.is(Control.input-icon);
+    if !root.no-inputs && !root.art: Path {
         y: Layout.centring + 330px;
         width: 140px;
         height: 140px;
@@ -54,6 +56,18 @@ export component MarkView inherits Rectangle {
             #9DA3A6 clamp(parent.sheen, 0, 1) * 100%,
             Theme.t2-muted clamp(parent.sheen + 0.18, 0, 1) * 100%,
             Theme.t2-muted 100%);
+    }
+    // Artwork stands as its owner supplies it: no sheen, but a spinner under it while the input is switching.
+    if !root.no-inputs && root.art: Logo {
+        y: Layout.centring + 330px;
+        size: 140px;
+        alone: true;
+        commands: Control.input-icon;
+    }
+    if !root.no-inputs && root.art && Control.switching: Spinner {
+        y: Layout.centring + 506px;
+        size: 28px;
+        tint: Theme.t2;
     }
     // The app in front on the input's screen, under the mark.
     if Control.app != "" && !root.no-inputs: Text {

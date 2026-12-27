@@ -5,6 +5,7 @@
 #![allow(dead_code)] // the whole client surface, not only what the app calls today
 
 mod events;
+mod infrared;
 pub mod messages;
 mod system;
 mod voice;
@@ -12,6 +13,7 @@ mod voice;
 pub mod testing;
 
 pub use events::*;
+pub use infrared::*;
 pub use system::*;
 pub use voice::*;
 

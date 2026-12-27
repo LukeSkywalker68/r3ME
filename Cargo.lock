@@ -91,6 +91,7 @@ name = "androidtv"
 version = "0.7.0"
 dependencies = [
  "androidtv",
+ "base64 0.22.1",
  "prost",
  "r3cui-sdk",
  "rand_core",
@@ -962,6 +963,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 
 [[package]]
+name = "denon"
+version = "0.7.0"
+dependencies = [
+ "denon",
+ "r3cui-sdk",
+ "roxmltree",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "ureq",
+]
+
+[[package]]
 name = "der"
 version = "0.7.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1230,6 +1244,20 @@ checksum = "8be9f3dfaaffdae2972880079a491a1a8bb7cbed0b8dd7a347f668b4150a3b93"
 dependencies = [
  "event-listener",
  "pin-project-lite",
+]
+
+[[package]]
+name = "eversolo"
+version = "0.7.0"
+dependencies = [
+ "eversolo",
+ "r3cui-sdk",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "ureq",
 ]
 
 [[package]]
@@ -2367,6 +2395,7 @@ checksum = "85ab80394333c02fe689eaf900ab500fbd0c2213da414687ebf995a65d5a6104"
 dependencies = [
  "bytemuck",
  "byteorder-lite",
+ "image-webp",
  "moxcms",
  "num-traits",
  "png",
@@ -2404,6 +2433,17 @@ checksum = "cc4e190f5d26ca7051642629da2c52fc03bde85a03197c99408dcd291734c855"
 dependencies = [
  "equivalent",
  "hashbrown 0.17.1",
+]
+
+[[package]]
+name = "infrared"
+version = "0.7.0"
+dependencies = [
+ "infrared",
+ "r3cui-sdk",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -3836,7 +3876,9 @@ dependencies = [
  "chrono-tz",
  "clock",
  "coreapi",
+ "denon",
  "evdev",
+ "eversolo",
  "futures-util",
  "getrandom 0.2.17",
  "homeassistant",
@@ -3844,6 +3886,7 @@ dependencies = [
  "i-slint-backend-testing",
  "i18n",
  "image",
+ "infrared",
  "kodi",
  "libc",
  "marks",
@@ -3857,6 +3900,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "silo",
  "slint",
  "statistics",
  "tokio",
@@ -4456,6 +4500,25 @@ checksum = "77549399552de45a898a580c1b41d445bf730df867cc44e6c0233bbc4b8329de"
 dependencies = [
  "digest",
  "rand_core",
+]
+
+[[package]]
+name = "silo"
+version = "0.7.0"
+dependencies = [
+ "base64 0.22.1",
+ "getrandom 0.2.17",
+ "r3cui-sdk",
+ "ring",
+ "serde",
+ "serde_json",
+ "silo",
+ "socket2",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "ureq",
 ]
 
 [[package]]

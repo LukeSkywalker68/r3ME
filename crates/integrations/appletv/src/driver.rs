@@ -30,9 +30,11 @@ pub static SPEC: Spec = Spec {
         Field { key: field::CREDENTIALS, label: "Credentials", kind: FieldKind::Credential, required: false, default: None },
         Field { key: field::PORT, label: "Port", kind: FieldKind::Credential, required: false, default: None },
     ],
-    provides: Provides { global: false, remote: true, ui: true, power: true, voice: false, actions: false },
+    provides: Provides { remote: true, ui: true, power: true, ..Provides::NOTHING },
     address: Some(field::HOST),
-    pairing: Some(CodePairing { code_len: CODE_LEN }),
+    pairing: Some(r3cui_sdk::api::Pairing::Typed { code_len: CODE_LEN }),
+    many: false,
+    taught: None,
 };
 
 /// What the app lists to carry this integration.
@@ -90,7 +92,7 @@ impl AppleTv {
                         UiIntent::PlayPause => act(&tv, Action::Press(HidCommand::PlayPause)),
                         UiIntent::Seek(by) => act(&tv, Action::Skip(by)),
                         // The box picks its own audio and subtitles, and plays on whether or not it is watched.
-                        UiIntent::Audio(_) | UiIntent::Subtitle(_) | UiIntent::Shown(_) => {}
+                        UiIntent::Audio(_) | UiIntent::Subtitle(_) | UiIntent::Shown(_) | UiIntent::Focus(_) | UiIntent::Select | UiIntent::Back => {}
                     }
                 }
             }

@@ -7,7 +7,7 @@
 # Installing a custom UI voids the remote's warranty (the remote keeps a permanent record of it).
 set -eu
 
-REPO=jackhric/r3cui
+REPO=LukeSkywalker68/r3ME
 # The archive is named for its version, so the latest release is asked which one it has.
 LATEST="https://api.github.com/repos/$REPO/releases/latest"
 ip=${1:-${R3_IP:-}}

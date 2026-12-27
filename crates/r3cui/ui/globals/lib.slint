@@ -5,7 +5,19 @@ export global Lib {
     in property <string> heading;
     in property <string> count;
     in property <[image]> posters;
+    // The titles around the highlight: a library can hold thousands, so only these are drawn. `first` is the place of
+    // the first of them in the whole list, `total` how long that is, and `focus` counts in it.
     in property <[LibItem]> items;
+    in property <int> first;
+    in property <int> total;
     in property <int> focus;
+    // A line over the wall, such as why a title did not start.
+    in property <string> notice;
+    // The heading leads back.
+    in property <bool> can-go-back;
     in property <WallStyle> wall-style: WallStyle.fade;
+    // Touches on the wall: a title to highlight, the highlighted one to open, and the heading.
+    callback touch-title(int);
+    callback touch-open();
+    callback touch-back();
 }

@@ -29,7 +29,7 @@ const MATRIX_POSITION: f64 = 54.0 * 60.0 + 34.0;
 const MATRIX_DURATION: f64 = 2.0 * 3600.0 + 16.0 * 60.0 + 20.0;
 const VOLUME: i32 = 53;
 /// The inputs the tour's small screen lists on a remote that has none yet.
-const INPUTS: [(&str, &Mark); 4] = [("KODI", &marks::KODI), ("PLAYSTATION 5", &marks::PLAYSTATION), ("APPLE TV", &marks::TV), ("XBOX", &marks::XBOX)];
+const INPUTS: [(&str, &Mark); 4] = [("Silo", &marks::SILO), ("PLAYSTATION 5", &marks::PLAYSTATION), ("APPLE TV", &marks::TV), ("XBOX", &marks::XBOX)];
 
 #[derive(serde::Deserialize)]
 struct Shelf {

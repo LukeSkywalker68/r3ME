@@ -8,6 +8,7 @@ const FETCH_TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_IMAGE_BYTES: u64 = 24 << 20;
 const POSTER_SIZE: (u32, u32) = (384, 576);
 const WALL_POSTER_SIZE: (u32, u32) = (136, 204);
+const WALL_STILL_SIZE: (u32, u32) = (136, 77);
 const BACKDROP_SIZE: (u32, u32) = (120, 200);
 
 /// An address without the login it may carry (`http://name:password@host/...`), and that login as the header that
@@ -54,15 +55,20 @@ fn embedded(url: &str) -> Option<anyhow::Result<Vec<u8>>> {
     Some(base64::engine::general_purpose::STANDARD.decode(encoded).map_err(Into::into))
 }
 
-/// Plain HTTP (Kodi serves its artwork from its own web server on the LAN), or the image itself in a `data:`
-/// address.
+/// The connections pictures come over, kept open from one to the next: a wall is dozens of them from one server.
+fn agent() -> &'static ureq::Agent {
+    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    AGENT.get_or_init(|| ureq::AgentBuilder::new().max_idle_connections_per_host(4).build())
+}
+
+/// Over HTTP or HTTPS, or the image itself in a `data:` address.
 pub(crate) fn fetch_image(url: &str) -> anyhow::Result<image::DynamicImage> {
     use std::io::Read;
     if let Some(bytes) = embedded(url) {
         return Ok(image::load_from_memory(&bytes?)?);
     }
     let (url, login) = login(url);
-    let mut request = ureq::get(&url).timeout(FETCH_TIMEOUT);
+    let mut request = agent().get(&url).timeout(FETCH_TIMEOUT);
     if let Some(login) = &login {
         request = request.set("Authorization", login);
     }
@@ -78,9 +84,11 @@ pub(crate) fn pixels(img: image::RgbaImage) -> Pixels {
 pub(crate) fn poster_pixels(img: &image::DynamicImage) -> Pixels {
     pixels(img.resize_to_fill(POSTER_SIZE.0, POSTER_SIZE.1, image::imageops::FilterType::Triangle).to_rgba8())
 }
-/// A poster at the size the library wall draws it; the wall holds many, so no alpha channel.
-pub(crate) fn wall_poster_pixels(img: &image::DynamicImage) -> slint::SharedPixelBuffer<slint::Rgb8Pixel> {
-    let (w, h) = WALL_POSTER_SIZE;
+pub(crate) type WallPoster = slint::SharedPixelBuffer<slint::Rgb8Pixel>;
+/// A poster at the size the library wall draws it, or a wide picture as wide as one; the wall holds many, so no alpha
+/// channel.
+pub(crate) fn wall_poster_pixels(img: &image::DynamicImage) -> WallPoster {
+    let (w, h) = if img.width() > img.height() { WALL_STILL_SIZE } else { WALL_POSTER_SIZE };
     let small = img.resize_to_fill(w, h, image::imageops::FilterType::Triangle).to_rgb8();
     slint::SharedPixelBuffer::clone_from_slice(small.as_raw(), w, h)
 }
@@ -128,6 +136,16 @@ mod tests {
         assert_eq!(login("http://10.0.0.5:8080/image/x"), ("http://10.0.0.5:8080/image/x".to_string(), None));
         assert_eq!(shown("http://kodi:secret@host/x"), "http://host/x");
         assert_eq!(shown("data:image;base64,AAAA"), "data:(22 characters)");
+    }
+
+    #[test]
+    fn webp_is_read_as_silo_serves_all_its_pictures() {
+        let mut webp = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(20, 30, image::Rgb([200, 30, 40])).write_to(&mut webp, image::ImageFormat::WebP).unwrap();
+        let img = image::load_from_memory(webp.get_ref()).unwrap();
+        assert_eq!((img.width(), img.height(), img.to_rgb8().get_pixel(3, 3).0), (20, 30, [200, 30, 40]));
+        assert_eq!(wall_poster_pixels(&img).height(), 204);
+        assert_eq!(wall_poster_pixels(&image::DynamicImage::new_rgb8(320, 180)).height(), 77, "a still stays wide");
     }
 
     #[test]

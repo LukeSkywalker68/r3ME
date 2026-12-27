@@ -3,13 +3,14 @@
 //! says what to show and what to do, and the session does it.
 
 use crate::{Dot, InputKind, KeyBadge, NavKey, PhysicalKey, RowGlyph};
-use r3cui_sdk::api::{Field, FieldKind, Health, PairError, Paired, Spec, Target, TargetKind};
+use r3cui_sdk::api::{Field, FieldKind, Health, PairError, Paired, Pairing, Provides, ShownCode, Spec, Target, TargetKind, Taught, TAUGHT_INPUT, TAUGHT_KEY};
 use crate::app::keypad::{self, Place};
 use host::{Binding, HoldAction, Host, Input, KnownTargets, Modules, Role, Slot};
 use buttons::Button;
 use crate::view::{add_input, inputs_place, status_word};
 use crate::app::global::own_mark;
 use crate::app::swatch::{self, SWATCHES};
+use crate::app::teaching::{self, Act, Entry, Lesson};
 
 #[derive(Debug, Clone, PartialEq)]
 enum Screen {
@@ -33,8 +34,12 @@ enum Screen {
     Keys,
     /// What holding one key does, over the keypad.
     KeyAction(Button),
-    /// The scripts, buttons or scenes to run when the key is held.
-    PickAction { key: Button, kind: TargetKind },
+    /// What `driver` lists of this kind, to run when the key is held.
+    PickAction { key: Button, driver: String, kind: TargetKind },
+    /// The keys of a device that learns them from another remote.
+    Keyed(String),
+    /// One of them: learning it, trying it, forgetting it.
+    LearnKey { driver: String, key: String },
 }
 
 /// Whose mark the icon picker sets.
@@ -103,9 +108,22 @@ pub(crate) struct Page {
     pub keypad: Option<Keypad>,
     /// The screen is a grid of these instead of rows.
     pub grid: Vec<GridItem>,
+    /// The screen is this code, for the user to approve elsewhere.
+    pub code: Option<ShownCode>,
+    /// The screen is this, until what it waits for happens.
+    pub waiting: Option<Waiting>,
     pub focus: usize,
     /// How many screens deep: the page slides as this changes.
     pub depth: usize,
+}
+
+/// What the user is to do elsewhere before the screen goes on.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Waiting {
+    /// The mark of the integration that waits.
+    pub icon: &'static str,
+    pub headline: String,
+    pub message: String,
 }
 
 /// The keypad's own content. An action screen over it takes the page's title and rows, so the keypad keeps these.
@@ -138,6 +156,8 @@ enum Phase {
     /// The device shows its code; the keyboard is up, or was and was left.
     Waiting,
     Checking,
+    /// r3cui shows a code, and waits for it to be approved.
+    Showing(ShownCode),
     Failed(String),
 }
 
@@ -175,8 +195,14 @@ pub(crate) enum Effect {
     Code { title: String, caption: String, len: usize },
     /// Start pairing `driver`, once `apply` (if any) has restarted it with what it needs.
     Pair { driver: String, apply: Option<Modules> },
-    /// Give the code to the pairing under way.
+    /// Give the code to the pairing under way; an empty one waits for the shown code to be approved.
     Finish { code: String },
+    /// Drop the pairing or the lesson under way.
+    GiveUp,
+    /// Have `driver` learn the next key pressed on another remote; `key_learned` brings it.
+    Learn { driver: String },
+    /// Have `driver` send its key; `key_tried` says how it went.
+    Try { driver: String, key: String },
     Leave,
     /// Open the configurator's page.
     OpenConfigurator,
@@ -188,6 +214,8 @@ enum Editing {
     Name(String),
     Hold(Button),
     NewName,
+    /// A key of the user's own for a device that learns them; its id begins with this.
+    NewKey { driver: String, prefix: &'static str },
     Code,
 }
 
@@ -202,6 +230,7 @@ pub(crate) struct Integrations {
     known: KnownTargets,
     editing: Option<Editing>,
     phase: Phase,
+    lesson: Lesson,
     draft: Draft,
     /// The key the keypad's ring is on.
     key: PhysicalKey,
@@ -210,15 +239,16 @@ pub(crate) struct Integrations {
 /// The rows of Global control, in order.
 pub(crate) const GLOBAL_ROLES: [Role; 4] = [Role::Volume, Role::Source, Role::Power, Role::Voice];
 
-/// What a key can be set to run when held, in the order the action screen offers them, and the domain a target's id begins
-/// with, which says which of them it is.
-const ACTIONS: [(TargetKind, &str); 3] = [(TargetKind::Script, "script"), (TargetKind::Button, "button"), (TargetKind::Scene, "scene")];
+/// What a key can be set to run when held.
+const ACTIONS: [TargetKind; 5] = [TargetKind::Script, TargetKind::Button, TargetKind::Scene, TargetKind::App, TargetKind::Command];
 
 fn run_label(kind: TargetKind) -> &'static str {
     match kind {
         TargetKind::Script => i18n::tr("Run a script"),
         TargetKind::Button => i18n::tr("Press a button"),
         TargetKind::Scene => i18n::tr("Activate a scene"),
+        TargetKind::App => i18n::tr("Open an app"),
+        TargetKind::Command => i18n::tr("Send a command"),
         _ => "",
     }
 }
@@ -227,13 +257,16 @@ fn verb(kind: TargetKind) -> &'static str {
     match kind {
         TargetKind::Button => i18n::tr("Presses"),
         TargetKind::Scene => i18n::tr("Activates"),
+        TargetKind::App => i18n::tr("Opens"),
+        TargetKind::Command => i18n::tr("Sends"),
         _ => i18n::tr("Runs"),
     }
 }
 
+/// Which kind of thing the id of something a key runs names.
 fn kind_of(target: &str) -> TargetKind {
     let domain = target.split_once('.').map_or(target, |(domain, _)| domain);
-    ACTIONS.iter().find(|(_, d)| *d == domain).map_or(TargetKind::Script, |(kind, _)| *kind)
+    ACTIONS.into_iter().find(|k| k.domain() == domain).unwrap_or(TargetKind::Script)
 }
 
 /// The mark a new action wears until it is given another.
@@ -245,12 +278,16 @@ fn default_mark(kind: TargetKind) -> &'static marks::Mark {
     }
 }
 
-/// "Runs script.movie_night": what holding the key does, as the keypad's row says it.
-fn runs(id: &str) -> String {
+/// "Runs script.movie_night": what holding the key does, as the keypad's row says it. An app's or a command's id says
+/// nothing to a person, so those name the device.
+fn runs(host: &Host, b: &Binding) -> String {
+    let id = &b.target;
     match kind_of(id) {
-        TargetKind::Button => i18n::trf("Presses {}", &[&id]),
-        TargetKind::Scene => i18n::trf("Activates {}", &[&id]),
-        _ => i18n::trf("Runs {}", &[&id]),
+        TargetKind::Button => i18n::trf("Presses {}", &[id]),
+        TargetKind::Scene => i18n::trf("Activates {}", &[id]),
+        TargetKind::App => i18n::trf("Opens an app on {}", &[&name_of(host, &b.driver)]),
+        TargetKind::Command => i18n::trf("Sends a command to {}", &[&name_of(host, &b.driver)]),
+        _ => i18n::trf("Runs {}", &[id]),
     }
 }
 
@@ -265,12 +302,15 @@ fn key_count(count: usize) -> String {
     if count == 0 { no_inputs_shown().to_string() } else { count.to_string() }
 }
 fn key_actions_detail(host: &Host) -> String {
-    match (host.modules().global.holds.len(), actions_driver(host)) {
-        (0, Some(driver)) => i18n::trf("Hold a key to run {}", &[&name_of(host, &driver)]),
-        (0, None) => i18n::tr("Hold a key to run an action").to_string(),
+    match (host.modules().global.holds.len(), actions(host).as_slice()) {
+        (0, [(driver, _), rest @ ..]) if rest.iter().all(|(d, _)| d == driver) => i18n::trf("Hold a key to run {}", &[&name_of(host, driver)]),
+        (0, _) => i18n::tr("Hold a key to run an action").to_string(),
         (1, _) => i18n::tr("1 key runs an action").to_string(),
         (n, _) => i18n::trf("{} keys run an action", &[&n]),
     }
+}
+fn learned_keys() -> &'static str {
+    i18n::tr("Keys")
 }
 fn manage_row() -> &'static str {
     i18n::tr("Manage integrations")
@@ -293,6 +333,13 @@ fn colour_row() -> &'static str {
 /// A grid picker's first tile, and the value of its row: the input keeps the mark or colour it would have anyway.
 fn automatic() -> &'static str {
     i18n::tr("Automatic")
+}
+/// What a field left empty does: a driver finds its own profile and player, and goes without anything else.
+fn unset(kind: FieldKind) -> &'static str {
+    match kind {
+        FieldKind::Target(TargetKind::Profile | TargetKind::MediaPlayer | TargetKind::Emitter) => automatic(),
+        _ => i18n::tr("None"),
+    }
 }
 /// Manage integrations lists one row per driver, then Add and the web row.
 fn add_row() -> &'static str {
@@ -318,6 +365,13 @@ fn field_label(f: &Field) -> &'static str {
         "Certificate" => i18n::tr("Certificate"),
         "Allow self-signed certificate" => i18n::tr("Allow self-signed certificate"),
         "Access token" => i18n::tr("Access token"),
+        "Profile" => i18n::tr("Profile"),
+        "Profile PIN" => i18n::tr("Profile PIN"),
+        "Play on" => i18n::tr("Play on"),
+        "Name" => i18n::tr("Name"),
+        "Send from" => i18n::tr("Send from"),
+        "Global Caché address" => i18n::tr("Global Caché address"),
+        "Developer access (ADB)" => i18n::tr("Developer access (ADB)"),
         other => other,
     }
 }
@@ -343,12 +397,18 @@ fn icon_of(host: &Host, driver: &str) -> &'static str {
 }
 
 pub(crate) fn name_of(host: &Host, driver: &str) -> String {
-    spec_of(host, driver).map_or_else(|| driver.to_string(), |s| s.name.to_string())
+    host.name_of(driver)
 }
 
-/// The integrations not set up yet; one instance per type.
+/// The integrations that can be added: those not set up yet, and those there can be several of.
 pub(crate) fn addable(host: &Host) -> impl Iterator<Item = &'static Spec> + '_ {
-    host.registry().specs().filter(move |s| !host.modules().drivers.values().any(|d| d.kind == s.id))
+    host.registry().specs().filter(move |s| s.many || !host.modules().drivers.values().any(|d| d.kind == s.id))
+}
+
+/// Adds one of type `spec` to `m`, with its defaults: the one there is, or another of a type there can be several of.
+pub(crate) fn add_one(m: &mut Modules, host: &Host, spec: &Spec) -> String {
+    let defaults = host.registry().defaults(spec.id);
+    if spec.many { m.add_another(spec.id, defaults) } else { m.add_driver(spec.id, defaults) }
 }
 
 /// The drivers that can fill an input's slot.
@@ -366,19 +426,40 @@ pub(crate) fn role_kind(role: Role) -> TargetKind {
     if role == Role::Voice { TargetKind::Pipeline } else { TargetKind::MediaPlayer }
 }
 
-/// The driver that can be global control. Home Assistant is the only one so far; one instance per type.
+/// The driver that lists media players for global control to pick from. Home Assistant is the only one; one instance
+/// per type.
 pub(crate) fn global_driver(host: &Host) -> Option<String> {
     host.modules().drivers.keys().find(|id| spec_of(host, id).is_some_and(|s| s.provides.global)).cloned()
 }
 
-/// The driver that lists the scripts, buttons and scenes a key can run. One instance per type.
-pub(crate) fn actions_driver(host: &Host) -> Option<String> {
-    host.modules().drivers.keys().find(|id| spec_of(host, id).is_some_and(|s| s.provides.actions)).cloned()
+/// What a key can be set to run when held: each kind of thing each driver lists.
+pub(crate) fn actions(host: &Host) -> Vec<(String, TargetKind)> {
+    let kinds = |id: &String| spec_of(host, id).map_or(&[][..], |s| s.provides.actions);
+    host.modules().drivers.keys().flat_map(|id| kinds(id).iter().map(|k| (id.clone(), *k))).collect()
 }
 
-/// The drivers that can be global power without being global control.
-pub(crate) fn power_providers(host: &Host) -> Vec<String> {
-    host.modules().drivers.keys().filter(|id| spec_of(host, id).is_some_and(|s| s.provides.power && !s.provides.global)).cloned().collect()
+/// The drivers that can take `role` by themselves, with nothing to pick.
+pub(crate) fn providers(host: &Host, role: Role) -> Vec<String> {
+    let takes = |p: &Provides| match role {
+        Role::Volume => p.volume,
+        Role::Source => p.source,
+        Role::Power => p.power,
+        Role::Voice => false,
+    };
+    host.modules().drivers.keys().filter(|id| spec_of(host, id).is_some_and(|s| takes(&s.provides))).cloned().collect()
+}
+
+/// What a picker says when nothing set up can fill it.
+fn nothing_for(role: Option<Role>) -> Row {
+    match role {
+        Some(Role::Voice) => row(i18n::tr("Add Home Assistant first")),
+        _ => Row { detail: i18n::tr("Home Assistant, a receiver, a player or infrared").into(), ..row(i18n::tr("Add a device for it first")) },
+    }
+}
+
+/// The keys the driver `id` is taught, if it is taught any.
+fn taught_of(host: &Host, id: &str) -> Option<&'static Taught> {
+    spec_of(host, id)?.taught.as_ref()
 }
 
 /// What a binding points at, as a person would say it: the target's name as its driver last gave it, or the driver
@@ -399,6 +480,7 @@ impl Integrations {
     /// Opens on the first screen.
     pub(crate) fn open(&mut self) {
         (self.stack, self.targets, self.saved, self.editing, self.phase) = (vec![(Screen::Root, 0)], None, None, None, Phase::default());
+        self.lesson = Lesson::Idle;
         self.key = PhysicalKey::Play;
     }
 
@@ -514,12 +596,12 @@ impl Integrations {
                     Role::Power => i18n::tr("Power"),
                     Role::Voice => i18n::tr("Voice"),
                 };
-                let providers = if *role == Role::Power { power_providers(host) } else { Vec::new() };
+                let providers = providers(host, *role);
                 let on_provider = bound.as_ref().is_some_and(|b| providers.contains(&b.driver));
                 let global = global_driver(host);
                 let mut rows = match &global {
                     Some(d) => self.target_rows(d, bound.as_ref().filter(|_| !on_provider).map(|b| b.target.as_str()), Some(!on_provider && bound.is_none())),
-                    None if providers.is_empty() => vec![row(i18n::tr("Add Home Assistant first"))],
+                    None if providers.is_empty() => vec![nothing_for(Some(*role))],
                     None => vec![Row { checked: bound.is_none(), ..row(i18n::tr("None")) }],
                 };
                 rows.extend(providers.iter().map(|id| Row { icon: icon_of(host, id), checked: bound.as_ref().is_some_and(|b| b.driver == *id), ..row(name_of(host, id)) }));
@@ -527,15 +609,15 @@ impl Integrations {
             }
             Screen::Keys => (key_actions().to_string(), vec![self.key_row(host, self.key)]),
             Screen::KeyAction(button) => (keypad::name(keypad::key_of(*button)).to_string(), self.key_action_rows(host, *button)),
-            Screen::PickAction { key, kind } => {
-                let driver = actions_driver(host);
-                let current = m.global.holds.get(key).filter(|h| driver.as_deref() == Some(h.binding.driver.as_str())).map(|h| h.binding.target.as_str());
-                let rows = match &driver {
-                    Some(d) => self.target_rows(d, current, None),
-                    None => vec![row(i18n::tr("Add Home Assistant first"))],
-                };
-                (self.offline_title(host, run_label(*kind), driver.as_deref()), rows)
+            Screen::PickAction { key, driver, kind } => {
+                let current = m.global.holds.get(key).filter(|h| h.binding.driver == *driver).map(|h| h.binding.target.as_str());
+                (self.offline_title(host, run_label(*kind), Some(driver)), self.target_rows(driver, current, None))
             }
+            Screen::Keyed(id) => (name_of(host, id), taught_of(host, id).map_or_else(Vec::new, |t| teaching::list_rows(t, &m.drivers[id]))),
+            Screen::LearnKey { driver, key } => match taught_of(host, driver) {
+                Some(t) => (teaching::name(t, key), teaching::key_rows(t, &m.drivers[driver], key, &self.lesson)),
+                None => (name_of(host, driver), Vec::new()),
+            },
             Screen::Driver(id) => {
                 let entry = &m.drivers[id];
                 let spec = spec_of(host, id);
@@ -549,15 +631,22 @@ impl Integrations {
                         let value = match (f.kind, entry.text(f.key)) {
                             (FieldKind::Secret, Some(_)) => i18n::tr("Set").to_string(),
                             (FieldKind::Secret, None) | (_, None) if f.required => i18n::tr("Not set").to_string(),
-                            (_, None) => i18n::tr("None").to_string(),
+                            (_, None) => unset(f.kind).to_string(),
                             (_, Some(v)) => v,
                         };
                         Row { value, chevron: true, ..row(field_label(f)) }
                     })
                     .collect();
-                if spec.is_some_and(|s| s.pairing.is_some()) {
+                if let Some(pairing) = spec.and_then(|s| s.pairing) {
                     let needed = host.statuses().iter().any(|(d, _, s)| d == id && s.health == Health::NotPaired);
-                    rows.push(Row { value: if needed { i18n::tr("Needed").into() } else { String::new() }, chevron: true, detail: i18n::tr("Type the code the device shows").into(), ..row(i18n::tr("Pair")) });
+                    let how = match pairing {
+                        Pairing::Typed { .. } => i18n::tr("Type the code the device shows"),
+                        Pairing::Shown => i18n::tr("Shows a code to approve"),
+                    };
+                    rows.push(Row { value: if needed { i18n::tr("Needed").into() } else { String::new() }, chevron: true, detail: how.into(), ..row(i18n::tr("Pair")) });
+                }
+                if spec.is_some_and(|s| s.taught.is_some()) {
+                    rows.push(Row { value: teaching::count(entry), chevron: true, detail: i18n::tr("Learned from another remote").into(), ..row(learned_keys()) });
                 }
                 rows.push(row(i18n::trf("Remove {}", &[&name_of(host, id)])));
                 (name_of(host, id), rows)
@@ -568,6 +657,7 @@ impl Integrations {
                     Phase::Starting => vec![row(i18n::trf("Contacting {}…", &[&name]))],
                     Phase::Waiting => vec![Row { detail: i18n::tr("Shown on the device").into(), chevron: true, ..row(i18n::tr("Enter the code")) }],
                     Phase::Checking => vec![row(i18n::tr("Checking the code…"))],
+                    Phase::Showing(_) => vec![],
                     Phase::Failed(why) => vec![Row { detail: why.clone(), ..row(i18n::tr("Try again")) }],
                 };
                 (i18n::trf("Pair {}", &[&name]), rows)
@@ -575,15 +665,21 @@ impl Integrations {
             Screen::PickField { driver, key } => {
                 let label = spec_of(host, driver).and_then(|s| s.fields.iter().find(|f| f.key == *key)).map_or(*key, field_label);
                 let current = m.drivers.get(driver).and_then(|d| d.text(key));
-                (self.offline_title(host, label, Some(driver)), self.target_rows(driver, current.as_deref(), Some(current.is_none())))
+                let mut rows = self.target_rows(driver, current.as_deref(), Some(current.is_none()));
+                if let (Some(first), Some(f)) = (rows.first_mut(), spec_of(host, driver).and_then(|s| s.field(key))) {
+                    first.label = unset(f.kind).into();
+                }
+                (self.offline_title(host, label, Some(driver)), rows)
             }
             Screen::Remove(id) => (i18n::trf("Remove {}?", &[&name_of(host, id)]), vec![row(i18n::trf("Remove {}", &[&name_of(host, id)])), row(i18n::tr("Cancel"))]),
             Screen::Add => {
                 let rows = self
                     .addable(host)
                     .map(|s| {
-                        let jobs: Vec<&str> =
-                            [(s.provides.global, i18n::tr("volume, inputs and power")), (s.provides.remote, i18n::tr("buttons")), (s.provides.ui, i18n::tr("screen")), (s.provides.power && !s.provides.global, i18n::tr("power"))].into_iter().filter(|(y, _)| *y).map(|(_, j)| j).collect();
+                        let p = &s.provides;
+                        let all = p.global || (p.volume && p.source && p.power);
+                        let jobs = [(all, i18n::tr("volume, inputs and power")), (p.remote, i18n::tr("buttons")), (p.ui, i18n::tr("screen")), (p.power && !all, i18n::tr("power"))];
+                        let jobs: Vec<&str> = jobs.into_iter().filter(|(y, _)| *y).map(|(_, j)| j).collect();
                         Row { icon: s.icon, detail: capitalise(&jobs.join(", ")), chevron: true, ..row(s.title()) }
                     })
                     .collect();
@@ -665,7 +761,15 @@ impl Integrations {
             }
             _ => String::new(),
         };
-        Page { title, rows, note, reset: matches!(self.top(), Screen::Global), keypad: self.keypad(host), grid, focus, depth: self.stack.len() }
+        let code = match (&self.phase, self.top()) {
+            (Phase::Showing(code), Screen::Pairing(_)) => Some(code.clone()),
+            _ => None,
+        };
+        let waiting = match self.top() {
+            Screen::LearnKey { driver, .. } if self.lesson == Lesson::Listening => Some(teaching::waiting(icon_of(host, driver))),
+            _ => None,
+        };
+        Page { title, rows, note, reset: matches!(self.top(), Screen::Global), keypad: self.keypad(host), grid, code, waiting, focus, depth: self.stack.len() }
     }
 
     /// The keypad, while it or an action screen over it is open.
@@ -707,7 +811,7 @@ impl Integrations {
         match host.modules().global.holds.get(&button) {
             Some(h) => {
                 let replaces = keypad::repeats(button);
-                let detail = if replaces { i18n::tr("Replaces: holding keeps changing channel").to_string() } else { runs(&h.binding.target) };
+                let detail = if replaces { i18n::tr("Replaces: holding keeps changing channel").to_string() } else { runs(host, &h.binding) };
                 Row { icon: marks::by_id(&h.mark).map_or(marks::GENERIC.path, |m| m.path), detail, warn: replaces, chevron: true, ..row(h.name.clone()) }
             }
             None => Row { detail: i18n::tr("OK to set one").into(), chevron: true, ..row(i18n::tr("No action")) },
@@ -720,15 +824,25 @@ impl Integrations {
             Some(h) => {
                 let target = self.known.name(&h.binding.driver, &h.binding.target).map_or_else(|| h.name.clone(), str::to_string);
                 let mark = marks::by_id(&h.mark);
+                let kind = kind_of(&h.binding.target);
+                let detail = if matches!(kind, TargetKind::App | TargetKind::Command) { name_of(host, &h.binding.driver) } else { h.binding.target.clone() };
                 vec![
-                    Row { value: target, detail: h.binding.target.clone(), chevron: true, ..row(verb(kind_of(&h.binding.target))) },
+                    Row { value: target, detail, chevron: true, ..row(verb(kind)) },
                     Row { value: h.name.clone(), chevron: true, ..row(name_caption()) },
                     Row { icon: mark.map_or(marks::GENERIC.path, |m| m.path), value: mark.map_or("", |m| m.label()).into(), chevron: true, ..row(icon_row()) },
                     Row { danger: true, ..row(i18n::tr("Remove")) },
                 ]
             }
-            None if actions_driver(host).is_none() => vec![row(i18n::tr("Add Home Assistant first"))],
-            None => ACTIONS.iter().enumerate().map(|(i, (kind, _))| Row { head: if i == 0 { i18n::tr("When held") } else { "" }, chevron: true, ..row(run_label(*kind)) }).collect(),
+            None => {
+                let all = actions(host);
+                if all.is_empty() {
+                    return vec![nothing_for(None)];
+                }
+                // Whose it is matters once there is more than one to choose from.
+                let several = all.iter().any(|(d, _)| *d != all[0].0);
+                let detail = |d: &str| if several { name_of(host, d) } else { String::new() };
+                all.iter().enumerate().map(|(i, (d, kind))| Row { head: if i == 0 { i18n::tr("When held") } else { "" }, detail: detail(d), chevron: true, ..row(run_label(*kind)) }).collect()
+            }
         }
     }
 
@@ -737,8 +851,7 @@ impl Integrations {
         match self.top() {
             Screen::PickIcon(Marked::Hold(button)) => {
                 let current = host.modules().global.holds.get(button).map(|h| h.mark.as_str());
-                let marks = marks::SECTIONS.iter().flat_map(|s| s.marks.iter().map(move |m| (s.label(), m)));
-                marks.map(|(section, m)| GridItem { section, name: m.label(), mark: m.path, checked: current == Some(m.id), ..Default::default() }).collect()
+                action_marks().map(|(section, m)| GridItem { section, name: m.label(), mark: m.path, checked: current == Some(m.id), ..Default::default() }).collect()
             }
             Screen::PickIcon(Marked::Input(id)) => {
                 let Some(input) = input_of(host, id) else { return Vec::new() };
@@ -779,11 +892,13 @@ impl Integrations {
     /// With nothing to list, what is bound still shows, by the name its driver last gave it.
     fn target_rows(&self, driver: &str, current: Option<&str>, none_checked: Option<bool>) -> Vec<Row> {
         let mut rows: Vec<Row> = none_checked.map(|checked| Row { checked, ..row(i18n::tr("None")) }).into_iter().collect();
-        let bound = current.map(|id| Row { checked: true, detail: id.to_string(), ..row(target_name(&self.known, driver, id)) });
+        // An id that is the name says nothing more under it.
+        let named = |id: &str, name: String| Row { detail: if id == name { String::new() } else { id.to_string() }, ..row(name) };
+        let bound = current.map(|id| Row { checked: true, ..named(id, target_name(&self.known, driver, id)) });
         match &self.targets {
             None => rows.push(bound.unwrap_or_else(|| row(i18n::tr("Loading…")))),
             Some(t) if t.is_empty() => rows.push(bound.unwrap_or_else(|| row(i18n::tr("Nothing found")))),
-            Some(t) => rows.extend(t.iter().map(|t| Row { detail: t.id.clone(), checked: current == Some(t.id.as_str()), ..row(t.name.clone()) })),
+            Some(t) => rows.extend(t.iter().map(|t| Row { checked: current == Some(t.id.as_str()), ..named(&t.id, t.name.clone()) })),
         }
         rows
     }
@@ -842,7 +957,7 @@ impl Integrations {
             }
             Screen::PickRole(role) => {
                 let rows_before_providers = if global_driver(host).is_some() { self.targets.as_ref().map_or(1, |t| t.len().max(1)) } else { 0 };
-                let provider = at.checked_sub(rows_before_providers + 1).and_then(|i| power_providers(host).get(i).cloned()).filter(|_| role == Role::Power);
+                let provider = at.checked_sub(rows_before_providers + 1).and_then(|i| providers(host, role).get(i).cloned());
                 let binding = match (at, provider) {
                     (0, _) => None,
                     (_, Some(driver)) => Some(Binding { target: driver.clone(), driver }),
@@ -865,7 +980,7 @@ impl Integrations {
                 Some(hold) => match at {
                     0 => {
                         let (driver, kind) = (hold.binding.driver, kind_of(&hold.binding.target));
-                        self.push(Screen::PickAction { key: button, kind });
+                        self.push(Screen::PickAction { key: button, driver: driver.clone(), kind });
                         Effect::Load { driver, kind }
                     }
                     1 => {
@@ -882,16 +997,56 @@ impl Integrations {
                         Effect::Apply(m)
                     }
                 },
-                None => match (ACTIONS.get(at), actions_driver(host)) {
-                    (Some(&(kind, _)), Some(driver)) => {
-                        self.push(Screen::PickAction { key: button, kind });
+                None => match actions(host).into_iter().nth(at) {
+                    Some((driver, kind)) => {
+                        self.push(Screen::PickAction { key: button, driver: driver.clone(), kind });
                         Effect::Load { driver, kind }
                     }
-                    _ => Effect::Stay,
+                    None => Effect::Stay,
                 },
             },
-            Screen::PickAction { key, kind } => {
-                let (Some(driver), Some(target)) = (actions_driver(host), self.targets.as_ref().and_then(|t| t.get(at)).cloned()) else { return Effect::Stay };
+            Screen::Keyed(id) => {
+                let Some(taught) = taught_of(host, &id) else { return Effect::Stay };
+                let ask = |ui: &mut Self, prefix, title: &str| {
+                    ui.editing = Some(Editing::NewKey { driver: id.clone(), prefix });
+                    Effect::Text { title: title.into(), caption: name_caption().into(), text: String::new(), kind: InputKind::Text }
+                };
+                match teaching::entries(taught, &m.drivers[&id]).into_iter().nth(at) {
+                    Some(Entry::Key(key)) => {
+                        self.push(Screen::LearnKey { driver: id.clone(), key: key.id });
+                        if key.learned { self.settle(Lesson::Idle) } else { self.listen(id) }
+                    }
+                    Some(Entry::AddInput) => ask(self, TAUGHT_INPUT, add_input()),
+                    Some(Entry::AddKey) => ask(self, TAUGHT_KEY, teaching::add_key()),
+                    None => Effect::Stay,
+                }
+            }
+            Screen::LearnKey { driver, key } => {
+                let Some(taught) = taught_of(host, &driver) else { return Effect::Stay };
+                match teaching::acts(taught, &m.drivers[&driver], &key, &self.lesson).get(at) {
+                    Some(Act::Next(next)) => {
+                        // The list behind goes along, so leaving returns to the key worked on last.
+                        let entries = teaching::entries(taught, &m.drivers[&driver]);
+                        let to = entries.iter().position(|e| matches!(e, Entry::Key(k) if k.id == *next)).unwrap_or(0);
+                        self.pop();
+                        if let Some((_, focus)) = self.stack.last_mut() {
+                            *focus = to;
+                        }
+                        self.push(Screen::LearnKey { driver: driver.clone(), key: next.to_string() });
+                        self.listen(driver)
+                    }
+                    Some(Act::Try) => Effect::Try { driver, key },
+                    Some(Act::Learn) => self.listen(driver),
+                    Some(Act::Forget) => {
+                        m.set_code(&driver, &key, None);
+                        self.pop();
+                        Effect::Apply(m)
+                    }
+                    None => Effect::Stay,
+                }
+            }
+            Screen::PickAction { key, driver, kind } => {
+                let Some(target) = self.targets.as_ref().and_then(|t| t.get(at)).cloned() else { return Effect::Stay };
                 let binding = Binding { driver, target: target.id };
                 let action = match m.global.holds.get(&key) {
                     Some(hold) => HoldAction { binding, ..hold.clone() },
@@ -906,6 +1061,11 @@ impl Integrations {
                 let fields: Vec<&Field> = spec.into_iter().flat_map(|s| s.visible_fields()).collect();
                 if spec.is_some_and(|s| s.pairing.is_some()) && at == fields.len() {
                     return self.start_pairing(id, None);
+                }
+                let keyed = fields.len() + usize::from(spec.is_some_and(|s| s.pairing.is_some()));
+                if spec.is_some_and(|s| s.taught.is_some()) && at == keyed {
+                    self.push(Screen::Keyed(id));
+                    return Effect::Stay;
                 }
                 match fields.get(at).copied() {
                     Some(f) => match f.kind {
@@ -948,7 +1108,7 @@ impl Integrations {
             }
             Screen::Add => {
                 let Some(spec) = self.addable(host).nth(at) else { return Effect::Stay };
-                let id = m.add_driver(spec.id, host.registry().defaults(spec.id));
+                let id = add_one(&mut m, host, spec);
                 self.pop();
                 self.push(Screen::Driver(id));
                 Effect::Apply(m)
@@ -1046,7 +1206,7 @@ impl Integrations {
                 Effect::Apply(m)
             }
             Screen::PickIcon(Marked::Hold(button)) => {
-                if let (Some(hold), Some(mark)) = (m.global.holds.get(&button).cloned(), marks::all().nth(at)) {
+                if let (Some(hold), Some(mark)) = (m.global.holds.get(&button).cloned(), action_marks().nth(at).map(|(_, m)| m)) {
                     m.set_hold(button, HoldAction { mark: mark.id.into(), ..hold });
                 }
                 self.pop();
@@ -1060,7 +1220,7 @@ impl Integrations {
             Screen::Pairing(id) => match self.phase.clone() {
                 Phase::Waiting => self.ask_code(&id, host, code_caption()),
                 Phase::Failed(_) => self.start_pairing(id, None),
-                Phase::Starting | Phase::Checking => Effect::Stay,
+                Phase::Starting | Phase::Checking | Phase::Showing(_) => Effect::Stay,
             },
             Screen::PickSlot { input, slot } => {
                 let driver = match at {
@@ -1105,6 +1265,16 @@ impl Integrations {
                 self.draft.name = text.trim().to_string();
                 return Effect::Stay;
             }
+            Some(Editing::NewKey { driver, prefix }) => {
+                let name = text.trim();
+                if name.is_empty() {
+                    return Effect::Stay;
+                }
+                let key = format!("{prefix}{name}");
+                let known = m.drivers.get(&driver).is_some_and(|d| d.code(&key).is_some());
+                self.push(Screen::LearnKey { driver: driver.clone(), key });
+                return if known { self.settle(Lesson::Idle) } else { self.listen(driver) };
+            }
             Some(Editing::Field { driver, key }) => {
                 set_field(&mut m, host, &driver, key, text);
                 if needs_pairing(&m, &driver, host) {
@@ -1120,6 +1290,45 @@ impl Integrations {
         Effect::Text { title: add_input().into(), caption: name_caption().into(), text: self.draft.name.clone(), kind: InputKind::Text }
     }
 
+    fn settle(&mut self, lesson: Lesson) -> Effect {
+        self.lesson = lesson;
+        Effect::Stay
+    }
+
+    fn listen(&mut self, driver: String) -> Effect {
+        self.lesson = Lesson::Listening;
+        Effect::Learn { driver }
+    }
+
+    /// The lesson is over: the key's code is kept, or it says why there is none.
+    pub(crate) fn key_learned(&mut self, heard: Result<String, String>, host: &Host) -> Effect {
+        let Screen::LearnKey { driver, key } = self.top().clone() else { return Effect::Stay };
+        match heard {
+            Ok(code) => {
+                let mut m = host.modules().clone();
+                m.set_code(&driver, &key, Some(&code));
+                self.lesson = Lesson::Heard;
+                if let Some((_, focus)) = self.stack.last_mut() {
+                    *focus = 0;
+                }
+                Effect::Apply(m)
+            }
+            Err(why) => self.settle(Lesson::Failed(why)),
+        }
+    }
+
+    /// Sending a key to try it went well, or did not.
+    pub(crate) fn key_tried(&mut self, sent: Result<(), String>) {
+        if !matches!(self.top(), Screen::LearnKey { .. }) || self.lesson == Lesson::Listening {
+            return;
+        }
+        match sent {
+            Err(why) => self.lesson = Lesson::NotSent(why),
+            Ok(()) if matches!(self.lesson, Lesson::NotSent(_)) => self.lesson = Lesson::Idle,
+            Ok(()) => {}
+        }
+    }
+
     fn start_pairing(&mut self, driver: String, apply: Option<Modules>) -> Effect {
         if self.stack.last().is_none_or(|(s, _)| !matches!(s, Screen::Pairing(_))) {
             self.push(Screen::Pairing(driver.clone()));
@@ -1128,11 +1337,15 @@ impl Integrations {
         Effect::Pair { driver, apply }
     }
 
-    /// The device answered and shows its code, or it did not.
-    pub(crate) fn pair_started(&mut self, started: Result<(), PairError>, host: &Host) -> Effect {
-        let Screen::Pairing(driver) = self.top().clone() else { return Effect::Stay };
+    /// The device answered and shows its code, or gave the one to show here, or it did neither.
+    pub(crate) fn pair_started(&mut self, started: Result<Option<ShownCode>, PairError>, host: &Host) -> Effect {
+        let Screen::Pairing(driver) = self.top().clone() else { return Effect::GiveUp };
         match started {
-            Ok(()) => self.ask_code(&driver, host, code_caption()),
+            Ok(Some(code)) => {
+                self.phase = Phase::Showing(code);
+                Effect::Finish { code: String::new() }
+            }
+            Ok(None) => self.ask_code(&driver, host, code_caption()),
             Err(e) => {
                 self.phase = Phase::Failed(pair_failure(e));
                 Effect::Stay
@@ -1161,10 +1374,10 @@ impl Integrations {
     }
 
     fn ask_code(&mut self, driver: &str, host: &Host, caption: &str) -> Effect {
-        let Some(pairing) = spec_of(host, driver).and_then(|s| s.pairing) else { return Effect::Stay };
+        let Some(Pairing::Typed { code_len }) = spec_of(host, driver).and_then(|s| s.pairing) else { return Effect::Stay };
         self.phase = Phase::Waiting;
         self.editing = Some(Editing::Code);
-        Effect::Code { title: code_title().into(), caption: caption.into(), len: pairing.code_len }
+        Effect::Code { title: code_title().into(), caption: caption.into(), len: code_len }
     }
 
     fn pop(&mut self) {
@@ -1207,9 +1420,23 @@ impl Integrations {
 
     /// One screen back; `Leave` from the first.
     pub(crate) fn back(&mut self) -> Effect {
+        let waiting = matches!(self.top(), Screen::Pairing(_) | Screen::LearnKey { .. });
         self.pop();
-        if self.stack.is_empty() { Effect::Leave } else { Effect::Stay }
+        if self.stack.is_empty() {
+            Effect::Leave
+        } else if waiting {
+            (self.phase, self.lesson) = Default::default();
+            Effect::GiveUp
+        } else {
+            Effect::Stay
+        }
     }
+}
+
+/// The marks a key's action can wear, with their sections: all but an owner's artwork, which stands for that owner's
+/// program and nothing else.
+fn action_marks() -> impl Iterator<Item = (&'static str, &'static marks::Mark)> {
+    marks::SECTIONS.iter().flat_map(|s| s.marks.iter().filter(|m| !m.is_art()).map(move |m| (s.label(), m)))
 }
 
 /// Whether `driver` can be paired, has all it needs to be, and has nothing paired yet.
@@ -1254,7 +1481,7 @@ mod tests {
     use super::*;
     use r3cui_sdk::api::Sources;
     use r3cui_sdk::api::PairError;
-    use host::testing::{Fakes, FAKE_PAIRABLE, FAKE_PAIRABLE_CREDENTIAL};
+    use host::testing::{Fakes, FAKE_DEVICE, FAKE_PAIRABLE, FAKE_PAIRABLE_CREDENTIAL};
 
     fn setup() -> (Host, Fakes, Integrations) {
         let fakes = Fakes::default();
@@ -1630,7 +1857,7 @@ mod tests {
         assert_eq!(ui.page(&host).title, "Pair Pairable");
         assert_eq!(labels(&ui.page(&host)), ["Contacting Pairable…"]);
 
-        let Effect::Code { len, .. } = ui.pair_started(Ok(()), &host) else { panic!("asks for the code") };
+        let Effect::Code { len, .. } = ui.pair_started(Ok(None), &host) else { panic!("asks for the code") };
         assert_eq!(len, 6);
         assert_eq!(ui.text_entered("1A2B3C", &host), Effect::Finish { code: "1A2B3C".into() });
         assert_eq!(labels(&ui.page(&host)), ["Checking the code…"]);
@@ -1643,6 +1870,26 @@ mod tests {
         host.apply(m);
         assert_eq!(host.modules().drivers[FAKE_PAIRABLE.id].text(FAKE_PAIRABLE_CREDENTIAL).as_deref(), Some("secret"));
         assert_eq!(ui.page(&host).title, "Pairable", "back on the driver's page");
+    }
+
+    #[tokio::test]
+    async fn a_code_to_approve_elsewhere_is_shown_until_it_is() {
+        let (mut host, mut ui) = pairable();
+        tap(&mut ui, &mut host, manage_row());
+        tap(&mut ui, &mut host, "Pairable");
+        let shown = ShownCode { code: "4821 7730".into(), page: "https://x/activate".into(), link: "https://x/activate?code=48217730".into() };
+        let start = |ui: &mut Integrations, host: &mut Host| {
+            tap(ui, host, "Pair");
+            assert_eq!(ui.pair_started(Ok(Some(shown.clone())), host), Effect::Finish { code: String::new() }, "waits at once");
+            assert_eq!(ui.page(host).code.as_ref(), Some(&shown));
+        };
+        start(&mut ui, &mut host);
+        assert_eq!(ui.back(), Effect::GiveUp, "leaving the page drops it");
+        assert_eq!(ui.page(&host).code, None);
+        start(&mut ui, &mut host);
+        let Effect::Apply(m) = ui.pair_checked(Ok(vec![(FAKE_PAIRABLE_CREDENTIAL, "session".into())]), &host) else { panic!("stores the session") };
+        assert_eq!(m.drivers[FAKE_PAIRABLE.id].text(FAKE_PAIRABLE_CREDENTIAL).as_deref(), Some("session"));
+        assert_eq!((ui.page(&host).title.as_str(), ui.page(&host).code), ("Pairable", None));
     }
 
     #[tokio::test]
@@ -1725,7 +1972,7 @@ mod tests {
 
         tap(&mut ui, &mut host, icon_row());
         let page = ui.page(&host);
-        assert!(page.rows.is_empty() && page.grid.len() == marks::all().count(), "every mark, and no Automatic");
+        assert!(page.rows.is_empty() && page.grid.len() == action_marks().count(), "every mark an action can wear, and no Automatic");
         let tv = page.grid.iter().position(|t| t.name == "TV").unwrap();
         pick_tile(&mut ui, &mut host, tv);
         assert_eq!(host.modules().global.holds[&Button::Stop].mark, "tv");
@@ -1786,7 +2033,7 @@ mod tests {
     async fn without_a_driver_for_actions_the_screen_says_to_add_one() {
         let (mut host, _fakes, mut ui) = without_a_source();
         open_key(&mut ui, &mut host, PhysicalKey::Play);
-        assert_eq!(labels(&ui.page(&host)), ["Add Home Assistant first"]);
+        assert_eq!(labels(&ui.page(&host)), ["Add a device for it first"]);
         assert_eq!(ui.pick(0, &host), Effect::Stay);
     }
 
@@ -1833,5 +2080,138 @@ mod tests {
         assert!(matches!(ui.page(&host).keypad, Some(Keypad { sheet: true, .. })), "and a second opens the key");
         ui.step(NavKey::Left, &places);
         assert_eq!(ui.key, PhysicalKey::Next, "the ring stays put under an action screen");
+    }
+
+    /// The list of keys, or a key's page, as (label, value) pairs.
+    fn listed(ui: &Integrations, host: &Host) -> Vec<(String, String)> {
+        ui.page(host).rows.into_iter().map(|r| (r.label, r.value)).collect()
+    }
+
+    fn with_device() -> (Host, Fakes, Integrations) {
+        let (mut host, fakes, mut ui) = setup();
+        tap(&mut ui, &mut host, manage_row());
+        tap(&mut ui, &mut host, add_row());
+        tap(&mut ui, &mut host, "Device");
+        (host, fakes, ui)
+    }
+
+    #[tokio::test]
+    async fn a_device_by_itself_can_be_volume_inputs_and_power_beside_the_media_players() {
+        let (mut host, _fakes, mut ui) = with_device();
+        ui.open();
+        tap(&mut ui, &mut host, "Global control");
+        for (row, role) in [("Volume", Role::Volume), ("Inputs", Role::Source), ("Power", Role::Power)] {
+            assert!(matches!(tap(&mut ui, &mut host, row), Effect::Load { .. }));
+            ui.targets_loaded("fake-global", TargetKind::MediaPlayer, vec![Target { id: "media_player.a".into(), name: "Receiver".into() }, Target { id: "media_player.b".into(), name: "Speaker".into() }]);
+            assert_eq!(labels(&ui.page(&host)), ["None", "Receiver", "Speaker", "Device"], "{row}");
+            tap(&mut ui, &mut host, "Device");
+            assert_eq!(host.modules().binding(role), Some(&Binding { driver: FAKE_DEVICE.id.into(), target: FAKE_DEVICE.id.into() }));
+            assert!(host.bound(role), "{row}");
+        }
+        assert_eq!(ui.page(&host).rows[0].value, "Device");
+        tap(&mut ui, &mut host, "Volume");
+        ui.targets_loaded("fake-global", TargetKind::MediaPlayer, vec![Target { id: "media_player.b".into(), name: "Speaker".into() }]);
+        tap(&mut ui, &mut host, "Speaker");
+        assert_eq!(host.modules().global.volume.as_ref().map(|b| b.target.as_str()), Some("media_player.b"), "the rows above still pick a player");
+    }
+
+    #[tokio::test]
+    async fn there_can_be_several_of_a_device_each_by_its_own_name() {
+        let (mut host, _fakes, mut ui) = with_device();
+        assert_eq!(ui.page(&host).title, "Device");
+        tap(&mut ui, &mut host, "Name");
+        type_text(&mut ui, &mut host, "TV");
+        ui.back();
+        tap(&mut ui, &mut host, add_row());
+        tap(&mut ui, &mut host, "Device");
+        ui.back();
+        assert_eq!(host.modules().drivers.keys().collect::<Vec<_>>(), ["fake-device", "fake-device-2", "fake-global"]);
+        assert_eq!(&labels(&ui.page(&host))[..3], ["TV", "Device", "Fake"]);
+        tap(&mut ui, &mut host, "Device");
+        tap(&mut ui, &mut host, "Remove Device");
+        tap(&mut ui, &mut host, "Remove Device");
+        assert_eq!(host.statuses().iter().map(|(_, name, _)| name.as_str()).collect::<Vec<_>>(), ["TV", "Fake"], "only that one is gone");
+    }
+
+    #[tokio::test]
+    async fn a_key_is_learned_tried_learned_again_and_forgotten() {
+        let (mut host, fakes, mut ui) = with_device();
+        let learn = |ui: &mut Integrations, host: &mut Host, heard: Result<&str, &str>| {
+            assert!(ui.page(host).waiting.is_some() && ui.page(host).rows.is_empty(), "it waits for the key");
+            let Effect::Apply(m) = ui.key_learned(heard.map(str::to_string).map_err(str::to_string), host) else { return };
+            host.apply(m);
+        };
+        assert_eq!(ui.page(&host).rows[1].value, "None");
+        tap(&mut ui, &mut host, "Keys");
+        assert_eq!(labels(&ui.page(&host)), ["Up", "Down", "Add input", "Add a key"]);
+        assert_eq!(ui.page(&host).rows.iter().map(|r| r.head).collect::<Vec<_>>(), ["Arrows", "", "Inputs", "More keys"]);
+
+        assert_eq!(tap(&mut ui, &mut host, "Up"), Effect::Learn { driver: "fake-device".into() }, "a key without a code is learned at once");
+        learn(&mut ui, &mut host, Err("Nothing was heard"));
+        assert_eq!((labels(&ui.page(&host)), ui.page(&host).rows[0].detail.as_str()), (vec!["Try again"], "Nothing was heard"));
+        tap(&mut ui, &mut host, "Try again");
+        learn(&mut ui, &mut host, Ok("HEX:1"));
+        assert_eq!(ui.page(&host).waiting, None);
+        assert_eq!(listed(&ui, &host), [("Next key", "Down"), ("Try it", ""), ("Learn again", ""), ("Forget", "")].map(|(a, b)| (a.into(), b.into())));
+        assert_eq!(tap(&mut ui, &mut host, "Try it"), Effect::Try { driver: "fake-device".into(), key: "up".into() });
+        ui.key_tried(Err("The dock is not there".into()));
+        assert_eq!((ui.page(&host).rows[0].label.as_str(), ui.page(&host).rows[0].warn), ("Try it", true));
+        ui.key_tried(Ok(()));
+        assert!(!ui.page(&host).rows[0].warn);
+
+        tap(&mut ui, &mut host, "Learn again");
+        learn(&mut ui, &mut host, Err("Nothing was heard"));
+        assert_eq!(host.modules().drivers["fake-device"].code("up"), Some("HEX:1"), "the old code stays until there is a new one");
+        tap(&mut ui, &mut host, "Try again");
+        learn(&mut ui, &mut host, Ok("HEX:2"));
+        assert_eq!(host.modules().drivers["fake-device"].code("up"), Some("HEX:2"));
+
+        assert_eq!(tap(&mut ui, &mut host, "Next key"), Effect::Learn { driver: "fake-device".into() });
+        assert_eq!(ui.page(&host).title, "Down");
+        assert_eq!(ui.back(), Effect::GiveUp, "leaving ends the lesson");
+        assert_eq!((listed(&ui, &host)[0].1.as_str(), ui.page(&host).focus), ("Learned", 1));
+        tap(&mut ui, &mut host, "Up");
+        tap(&mut ui, &mut host, "Forget");
+        assert_eq!(host.modules().drivers["fake-device"].taught().count(), 0);
+        assert_eq!(fakes.started("fake-device"), 4, "one start, and one for each change of a code");
+    }
+
+    #[tokio::test]
+    async fn inputs_and_keys_of_ones_own_are_learned_under_their_names() {
+        let (mut host, _fakes, mut ui) = with_device();
+        tap(&mut ui, &mut host, "Keys");
+        for (add, name) in [("Add input", "HDMI 1"), ("Add a key", "Zoom")] {
+            assert!(matches!(tap(&mut ui, &mut host, add), Effect::Text { title, .. } if title == add));
+            assert_eq!(type_text(&mut ui, &mut host, name), Effect::Learn { driver: "fake-device".into() });
+            assert_eq!(ui.page(&host).title, name);
+            let Effect::Apply(m) = ui.key_learned(Ok("HEX:7".into()), &host) else { panic!("kept") };
+            host.apply(m);
+            assert_eq!(labels(&ui.page(&host)), ["Try it", "Learn again", "Forget"], "one of one's own is followed by none");
+            ui.back();
+        }
+        assert_eq!(labels(&ui.page(&host)), ["Up", "Down", "HDMI 1", "Add input", "Zoom", "Add a key"]);
+        assert_eq!(ui.page(&host).rows.iter().map(|r| r.head).collect::<Vec<_>>(), ["Arrows", "", "Inputs", "", "More keys", ""]);
+        assert_eq!(host.modules().drivers["fake-device"].taught().collect::<Vec<_>>(), ["input.HDMI 1", "key.Zoom"]);
+        tap(&mut ui, &mut host, "Add input");
+        assert_eq!(type_text(&mut ui, &mut host, " HDMI 1 "), Effect::Stay, "a name there is already opens that key");
+        assert_eq!(labels(&ui.page(&host)), ["Try it", "Learn again", "Forget"]);
+    }
+
+    #[tokio::test]
+    async fn a_held_key_picks_from_every_driver_that_lists_something() {
+        let (mut host, _fakes, mut ui) = with_device();
+        ui.open();
+        tap(&mut ui, &mut host, "Global control");
+        tap(&mut ui, &mut host, key_actions());
+        ui.pick(0, &host);
+        let rows = ui.page(&host).rows;
+        assert_eq!(rows.iter().map(|r| (r.label.as_str(), r.detail.as_str())).collect::<Vec<_>>(), [("Send a command", "Device"), ("Run a script", "Fake"), ("Press a button", "Fake"), ("Activate a scene", "Fake")]);
+        assert_eq!(tap(&mut ui, &mut host, "Send a command"), Effect::Load { driver: "fake-device".into(), kind: TargetKind::Command });
+        ui.targets_loaded("fake-device", TargetKind::Command, vec![Target { id: "command.zoom".into(), name: "Zoom".into() }]);
+        tap(&mut ui, &mut host, "Zoom");
+        let rows = ui.page(&host).rows;
+        assert_eq!((rows[0].label.as_str(), rows[0].value.as_str(), rows[0].detail.as_str()), ("Sends", "Zoom", "Device"));
+        ui.back();
+        assert_eq!(ui.page(&host).rows[0].detail, "Sends a command to Device");
     }
 }

@@ -1,5 +1,5 @@
 import { UcMark } from "../marks/brand.slint";
-import { Glyph, Icons, Logo } from "../marks/icons.slint";
+import { Art, Glyph, Icons, Logo } from "../marks/icons.slint";
 import { Theme, Layout, Type, Motion } from "../theme.slint";
 import { RoundButton } from "round-button.slint";
 import { Choice, Dot, RowSize } from "../types.slint";
@@ -32,6 +32,7 @@ export component Row inherits Rectangle {
     property <bool> compact: root.size == RowSize.compact;
     property <length> mark-w: root.choice.icon != "" ? 32px : root.uc-mark ? 27px : root.glyph != "" ? 24px : root.choice.dot != Dot.none ? Layout.dot-size : 0px;
     property <length> lead: root.mark-w > 0 ? Layout.margin + root.mark-w + Layout.lead-gap : Layout.margin;
+    property <bool> dot-in-detail: root.choice.dot != Dot.none && root.choice.detail != "" && Art.is(root.choice.icon);
     property <length> bars-shift: root.bars-flush ? Layout.value-edge - (Layout.bars-x + 3 * Layout.bar-pitch + Layout.bar-w) : 0px;
     property <length> edge: (root.choice.bars > 0 ? (root.choice.locked ? Layout.lock-x : Layout.bars-x) + root.bars-shift - Layout.lead-gap : root.choice.checked || root.choice.chevron ? Layout.value-edge-trailing : Layout.value-edge) - root.trailing - (root.stepper ? Layout.stepper-w + Layout.value-gap : 0px);
     // The focused or hovered row lifts very slightly; the others settle back.
@@ -78,14 +79,15 @@ export component Row inherits Rectangle {
         commands: root.glyph;
         tint: root.danger ? Theme.off : root.focused ? Theme.text : Theme.t2;
     }
-    // Beside the label, or as a badge on the icon's corner when there is one.
+    // Beside the label, or as a badge on the icon's corner when there is one. Nothing may cover artwork: its dot goes
+    // before the second line.
     if root.choice.dot != Dot.none: Rectangle {
-        x: root.choice.icon != "" ? Layout.margin + 20px : Layout.margin;
-        y: root.choice.icon != "" ? parent.height / 2 + 4px : (parent.height - self.height) / 2;
-        width: Layout.dot-size;
-        height: Layout.dot-size;
+        x: root.dot-in-detail ? root.lead : root.choice.icon != "" ? Layout.margin + 20px : Layout.margin;
+        y: root.dot-in-detail ? detail-text.y + (detail-text.height - self.height) / 2 : root.choice.icon != "" ? parent.height / 2 + 4px : (parent.height - self.height) / 2;
+        width: root.dot-in-detail ? 10px : Layout.dot-size;
+        height: self.width;
         border-radius: self.width / 2;
-        border-width: root.choice.icon != "" ? 2px : 0px;
+        border-width: root.choice.icon != "" && !root.dot-in-detail ? 2px : 0px;
         border-color: Theme.bg;
         background: root.choice.dot == Dot.up ? Theme.good : root.down ? Theme.off : root.choice.dot == Dot.changed ? Theme.accent : Theme.t3;
     }
@@ -105,9 +107,9 @@ export component Row inherits Rectangle {
     }
     detail-text := Text {
         visible: root.choice.detail != "";
-        x: root.lead;
+        x: root.lead + (root.dot-in-detail ? 18px : 0px);
         y: label-text.y + label-text.height;
-        width: root.edge - root.lead - (root.choice.value == "" ? 0px : value-text.width + Layout.value-gap);
+        width: root.edge - self.x - (root.choice.value == "" ? 0px : value-text.width + Layout.value-gap);
         overflow: elide;
         text: root.choice.detail;
         font-size: Type.detail;

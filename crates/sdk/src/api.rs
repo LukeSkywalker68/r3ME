@@ -41,6 +41,11 @@ pub struct Volume {
     pub level: i32,
     pub max: i32,
     pub muted: bool,
+    /// What level 0 is in decibels, for a device that shows its volume so.
+    pub floor_db: Option<i32>,
+    /// The device only takes up and down and never says where it is, as over infrared: `level` means nothing, and
+    /// `VolumeIntent::Set` is not sent.
+    pub blind: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -160,7 +165,7 @@ pub struct App {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Media {
     pub title: String,
-    /// "Season 1 · Episode 4" and the like; empty for a film.
+    /// "Season 1 · Episode 4", a film's year, or nothing.
     pub subtitle: String,
     pub paused: bool,
     pub position: Duration,
@@ -182,7 +187,14 @@ impl Media {
         if self.paused {
             return self.position;
         }
-        (self.position + now.saturating_duration_since(self.measured_at)).min(self.total.max(self.position))
+        let at = self.position + now.saturating_duration_since(self.measured_at);
+        match (self.position.is_zero(), self.total.is_zero()) {
+            // Neither is known: there is nothing to count.
+            (true, true) => Duration::ZERO,
+            // Of unknown length, it has no end to stop at.
+            (false, true) => at,
+            _ => at.min(self.total.max(self.position)),
+        }
     }
 }
 
@@ -197,21 +209,34 @@ pub struct Track {
 pub struct Library {
     pub list: Arc<LibraryList>,
     pub focus: usize,
+    /// A line for the user over the wall, such as why a title did not start; empty for none.
+    pub notice: String,
+    /// There is something `UiIntent::Back` returns to: the list this one was opened from, or what plays.
+    pub back: bool,
 }
 
 pub const MOVIES_HEADING: &str = "MOVIES";
 pub const TV_SHOWS_HEADING: &str = "TV SHOWS";
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub struct LibraryList {
-    /// Changes whenever the list does, so the frontend reloads only then.
+    /// Changes whenever the list is another one, so the frontend reloads only then.
     pub id: u64,
+    /// Goes up as titles of the same list arrive: the ones not there yet are default items, in their places.
+    pub revision: u64,
     pub heading: String,
     pub count: String,
     pub items: Vec<LibraryItem>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+/// By id and revision: a library runs to thousands of titles, and it is compared on every change on screen.
+impl PartialEq for LibraryList {
+    fn eq(&self, other: &Self) -> bool {
+        (self.id, self.revision) == (other.id, other.revision)
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct LibraryItem {
     pub title: String,
     pub meta: String,
@@ -223,6 +248,8 @@ pub struct LibraryItem {
     pub detail: String,
     pub progress: f32,
     pub poster: String,
+    /// `poster` is a wide picture, such as an episode's still: the wall shows it whole, over the title.
+    pub wide: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -233,6 +260,12 @@ pub enum UiIntent {
     Seek(i32),
     Audio(usize),
     Subtitle(Option<usize>),
+    /// The library was touched: highlight this entry.
+    Focus(usize),
+    /// Open or play the highlighted entry.
+    Select,
+    /// Leave the list on show for the one it was opened from; on Now Playing, open the library over it.
+    Back,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -304,6 +337,14 @@ pub enum TargetKind {
     Script,
     Button,
     Scene,
+    /// Whose library and history a media server shows.
+    Profile,
+    /// A program on a box that runs them.
+    App,
+    /// Anything else a device can be told: an output, a sound mode, a key it was taught.
+    Command,
+    /// What infrared is sent from.
+    Emitter,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -338,21 +379,80 @@ pub struct Field {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Provides {
+    /// Lists media players, any of which can be global volume, inputs and power.
     pub global: bool,
     pub remote: bool,
     pub ui: bool,
-    /// Can stand as global power without being global control.
+    /// Can be global volume by itself, with nothing to pick.
+    pub volume: bool,
+    /// Can be the inputs device by itself.
+    pub source: bool,
+    /// Can be global power by itself.
     pub power: bool,
     /// Takes voice: where the remote's microphone goes.
     pub voice: bool,
-    /// Lists scripts, buttons and scenes a key can be set to run.
-    pub actions: bool,
+    /// What it lists that a key can be set to run when held. A target's id begins with its kind's `domain`.
+    pub actions: &'static [TargetKind],
 }
 
-/// A driver that has to be paired with its device: the device shows a code, the user types it in.
+impl Provides {
+    /// To name only what a driver does provide.
+    pub const NOTHING: Self = Self { global: false, remote: false, ui: false, volume: false, source: false, power: false, voice: false, actions: &[] };
+}
+
+impl TargetKind {
+    /// What the id of something a key can run begins with, up to a dot: it says which kind it is.
+    pub fn domain(self) -> &'static str {
+        match self {
+            Self::Script => "script",
+            Self::Button => "button",
+            Self::Scene => "scene",
+            Self::App => "app",
+            Self::Command => "command",
+            _ => "",
+        }
+    }
+}
+
+/// A key a device only has once it was taught it, from another remote: what its setup keeps the code under, and what it
+/// is called.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CodePairing {
-    pub code_len: usize,
+pub struct TaughtKey {
+    pub id: &'static str,
+    pub label: &'static str,
+    /// The caption of the section it starts; empty for none.
+    pub section: &'static str,
+}
+
+/// The keys a device is taught.
+#[derive(Debug, Clone, Copy)]
+pub struct Taught {
+    pub keys: &'static [TaughtKey],
+}
+
+/// Waits for one key of the other remote, and gives the code for the setup to keep; dropping it ends the waiting.
+pub type Lesson = Pin<Box<dyn Future<Output = Result<String, String>> + Send>>;
+
+/// Sends one code, to see whether the device takes it.
+pub type Trial = Pin<Box<dyn Future<Output = Result<(), String>> + Send>>;
+
+/// How a driver is paired with its device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pairing {
+    /// The device shows a code, the user types it in.
+    Typed { code_len: usize },
+    /// r3cui shows a code (`Pairer::shown`), the user approves it where they are signed in already.
+    Shown,
+}
+
+/// The code of a `Pairing::Shown`, and where to approve it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShownCode {
+    pub code: String,
+    /// The page that takes the code.
+    pub page: String,
+    /// The same page with the code filled in, for a QR code.
+    pub link: String,
 }
 
 /// Whose name an integration carries, marked where it stands as a title.
@@ -382,14 +482,26 @@ pub struct Spec {
     /// Plain, for sentences and matching; `title` carries the trademark sign.
     pub name: &'static str,
     pub trademark: Trademark,
-    /// Its mark: 24×24 SVG path data, filled in one colour.
+    /// Its mark: 24×24 SVG path data, filled in one colour. Or `art:<name>`, for a mark its owner allows only as
+    /// supplied: artwork the app carries (`Art` in `ui/marks/icons.slint`).
     pub icon: &'static str,
     pub fields: &'static [Field],
     /// The field that says where the device is, named when it cannot be reached.
     pub address: Option<&'static str>,
     pub provides: Provides,
-    pub pairing: Option<CodePairing>,
+    pub pairing: Option<Pairing>,
+    /// It can be added again for another device: each then goes by its own name, the field `NAME`.
+    pub many: bool,
+    /// Its keys are taught rather than known.
+    pub taught: Option<Taught>,
 }
+
+/// The field a `Spec::many` driver keeps its name in.
+pub const NAME: &str = "name";
+
+/// What the ids of the keys the user names begin with, before the name: an input of the device, and any other key.
+pub const TAUGHT_INPUT: &str = "input.";
+pub const TAUGHT_KEY: &str = "key.";
 
 impl Spec {
     /// The name where it stands as a title: in a list of integrations, never in a sentence.
@@ -418,8 +530,13 @@ pub enum PairError {
 /// What a finished pairing leaves in the driver's setup, by field key.
 pub type Paired = Vec<(&'static str, String)>;
 
-/// A pairing under way: the device is showing its code.
+/// A pairing under way: the device is showing its code, or r3cui is to show `shown`.
 pub trait Pairer: Send {
+    /// The code to show, for a `Pairing::Shown`. `finish` is then called at once, with no code, and waits for the
+    /// approval; dropping it gives the pairing up.
+    fn shown(&self) -> Option<ShownCode> {
+        None
+    }
     fn finish<'a>(&'a mut self, code: &'a str) -> Pin<Box<dyn Future<Output = Result<Paired, PairError>> + Send + 'a>>;
 }
 
@@ -460,6 +577,20 @@ pub trait Driver: Send + Sync {
     fn key_light(&self) -> Option<watch::Receiver<Option<KeyLight>>> {
         None
     }
+    /// Credentials the driver has renewed by itself, for its setup to keep. It goes on running with them.
+    fn renewed(&self) -> Option<watch::Receiver<Paired>> {
+        None
+    }
+    /// For a driver whose keys are taught: learns the next key pressed on another remote.
+    fn learn(&self) -> Option<Lesson> {
+        None
+    }
+    /// Sends the code its setup keeps for the key `id`.
+    fn try_key(&self, _id: &str) -> Option<Trial> {
+        None
+    }
+    /// The remote's own infrared, for a driver that sends with it: handed over as the remote's core comes and goes.
+    fn infrared(&self, _remote: Option<Arc<dyn crate::infrared::Infrared>>) {}
     /// The mark shown for `input` while this driver fills its slot; by default the driver's own, empty for none.
     fn mark(&self, _input: &str) -> &'static str {
         self.spec().icon
@@ -476,7 +607,7 @@ mod tests {
 
     #[test]
     fn title_carries_the_trademark_and_the_name_does_not() {
-        let spec = |trademark| Spec { id: "x", name: "Box", trademark, icon: "", fields: &[], address: None, provides: Provides { global: false, remote: false, ui: false, power: false, voice: false, actions: false }, pairing: None };
+        let spec = |trademark| Spec { id: "x", name: "Box", trademark, icon: "", fields: &[], address: None, provides: Provides::NOTHING, pairing: None, many: false, taught: None };
         let titles = [Trademark::None, Trademark::Unregistered, Trademark::Registered].map(|t| spec(t).title());
         assert_eq!(titles, ["Box".to_string(), "Box™".into(), "Box®".into()]);
         assert_eq!(spec(Trademark::Registered).name, "Box");
@@ -504,5 +635,9 @@ mod tests {
         assert_eq!(m.position_at(t + Duration::from_secs(9)), Duration::from_secs(12), "stops at the end");
         m.paused = true;
         assert_eq!(m.position_at(t + Duration::from_secs(1)), Duration::from_secs(10));
+        (m.paused, m.total) = (false, Duration::ZERO);
+        assert_eq!(m.position_at(t + Duration::from_secs(9)), Duration::from_secs(19), "a live one runs on");
+        m.position = Duration::ZERO;
+        assert_eq!(m.position_at(t + Duration::from_secs(9)), Duration::ZERO, "one that says neither is not given a time");
     }
 }

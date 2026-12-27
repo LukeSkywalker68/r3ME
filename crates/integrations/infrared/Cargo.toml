@@ -1,0 +1,21 @@
+[package]
+name = "infrared"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Infrared for r3cui: a device whose keys are learned from its own remote, sent by the Remote 3, a dock, or a Global Caché blaster."
+
+[dependencies]
+r3cui-sdk = { path = "../../sdk" }
+tokio = { workspace = true, features = ["io-util"] }
+tracing.workspace = true
+
+[dev-dependencies]
+infrared = { path = ".", features = ["testing"] }
+r3cui-sdk = { path = "../../sdk", features = ["testing"] }
+tokio = { workspace = true, features = ["test-util", "signal"] }
+tracing-subscriber.workspace = true
+
+[features]
+# FakeBlaster (a Global Caché iTach) and FakeInfrared (the remote's own), for tests and for trying the app on a desktop.
+testing = []

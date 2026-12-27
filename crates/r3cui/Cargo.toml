@@ -24,6 +24,11 @@ host = { path = "host" }
 statistics = { path = "statistics" }
 # The integrations this build carries: each is listed once, in src/app/registry.rs.
 homeassistant = { path = "../integrations/homeassistant" }
+denon = { path = "../integrations/denon" }
+eversolo = { path = "../integrations/eversolo" }
+infrared = { path = "../integrations/infrared" }
+silo = { path = "../integrations/silo" }
+# Not one of the integrations: the tour's sample library and the preview tools read titles as Kodi gives them.
 kodi = { path = "../integrations/kodi" }
 androidtv = { path = "../integrations/androidtv" }
 appletv = { path = "../integrations/appletv" }
@@ -36,7 +41,8 @@ tracing-subscriber.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock", "unstable-locales"] }
 # The IANA zones, built in: the sandbox may not reach the remote's own zone files.
 chrono-tz = "0.10"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+# `webp`: every picture Silo serves is one.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 # `tls`: the release check and download go to GitHub over https.
 ureq = { version = "2", default-features = false, features = ["tls"] }
 base64 = "0.22"

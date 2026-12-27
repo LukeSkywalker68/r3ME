@@ -2,6 +2,7 @@
 //! the core, so there is nothing to connect to. The made-up data itself is `data`.
 
 pub(crate) mod data;
+pub(crate) mod infrared;
 pub(crate) mod integration;
 pub(crate) mod software;
 pub(crate) mod voice;

@@ -1,9 +1,10 @@
 {
   "accent": "#F1F3F3",
   "source_accents": {
-    "kodi": "#E8343A",
+    "silo": "#FA7604",
     "playstation": "#2E7BFF",
     "xbox": "#4CD137",
+    "shield": "#76B900",
     "android": "#2ED9E6"
   },
   "hidden_sources": ["NET", "HEOS Music", "Bluetooth", "Source"]

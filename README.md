@@ -7,46 +7,182 @@
 </p>
 
 <p align="center">
-  A simplified <a href="https://www.unfoldedcircle.com/">Unfolded Circle Remote 3</a> interface for your big ass home theater setup
+  <b>r3ME</b>: a simplified <a href="https://www.unfoldedcircle.com/">Unfolded Circle Remote 3</a> interface for a home theater
 </p>
 
 <p align="center">
-  <a href="https://www.unfoldedcircle.com/"><img alt="Unfolded Circle Remote 3" src="https://img.shields.io/badge/Unfolded%20Circle-Remote%203-000000?logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjIyIDIyIDIxMiAyMTIiPjxwYXRoIGZpbGw9IiNmZmYiIGQ9Ik0yMiAxMjhoMTQyYTcxIDcxIDAgMCAxLTE0MiAwek0yMzQgNTd2MTQyYTcxIDcxIDAgMCAxIDAtMTQyeiIvPjwvc3ZnPgo="></a>
   <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/License-GPL--3.0-blue"></a>
-  <a href="https://github.com/jackhric/r3cui/releases"><img alt="Release" src="https://img.shields.io/github/v/release/jackhric/r3cui?include_prereleases&sort=semver&label=Release&color=E8343A"></a>
   <img alt="Status: beta" src="https://img.shields.io/badge/Status-beta-orange">
   <a href="https://www.rust-lang.org"><img alt="Rust" src="https://img.shields.io/badge/Rust-B7410E?logo=rust&logoColor=white"></a>
   <a href="https://slint.rs"><img alt="Slint" src="https://img.shields.io/badge/Slint-2379F4?logo=slint&logoColor=white"></a>
 </p>
 
 <p align="center">
-  <a href="#features">Features</a> ·
-  <a href="#getting-started">Getting started</a> ·
-  <a href="#go-back-to-the-original-ui">Uninstall</a>
+  <img alt="A film library: a wall of posters, with what the highlighted film is about" src="docs/images/silo/movies.png" width="23%">
+  <img alt="Now playing: the poster, the time left and the controls" src="docs/images/silo/now-playing.png" width="23%">
+  <img alt="A season: each episode with its picture" src="docs/images/silo/episodes.png" width="23%">
+  <img alt="Signing in: a code to approve in Silo" src="docs/images/silo/sign-in.png" width="23%">
 </p>
 
-<p align="center">
-  <a href="docs/images/screenshots/now-playing.png"><img alt="Now playing: the movie poster, time and controls" src="docs/images/screenshots/now-playing.png" width="19%"></a>
-  <a href="docs/images/screenshots/poster-wall.png"><img alt="Movie library: a wall of posters" src="docs/images/screenshots/poster-wall.png" width="19%"></a>
-  <a href="docs/images/screenshots/inputs.png"><img alt="Pick an input on the receiver" src="docs/images/screenshots/inputs.png" width="19%"></a>
-  <a href="docs/images/screenshots/volume.png"><img alt="Volume, with the keys lit blue for the PlayStation input" src="docs/images/screenshots/volume.png" width="19%"></a>
-  <a href="docs/images/screenshots/home.png"><img alt="Home, with the red lava background for Kodi" src="docs/images/screenshots/home.png" width="19%"></a>
-</p>
+This is a modified version of [r3cui](https://github.com/jackhric/r3cui) by Jack Hric, changed from December 2026 on:
+Silo takes the place of Kodi, and Denon receivers, Eversolo streamers, the Nvidia Shield and infrared were added. On the
+remote it still calls itself r3cui.
 
 ## Features
 
-- Deep [Kodi](https://kodi.tv) integration: now playing, your library as a wall of posters, audio tracks and subtitles
+- Browse your Silo library on the remote: Continue Watching, your libraries, seasons and episodes
+- Press OK on a title and it plays on your TV
+- Now playing with posters and covers: time left, pause, skip, audio tracks and subtitles
+- Learns the keys of any infrared remote, and learns them again when one does not take
+- Hold a key to open an app, switch an output or send a command
 - Easy input switching for receivers and TVs: hold Home and pick one
 - Global volume, power and voice controls from any screen
 - Reactive and dynamic button backlighting depending on input, currently playing media, etc.
 - Can update on the remote itself from the System menu
-- Focuses on simplicity and single purpose
+
+## What it works with
+
+| | On the remote | You need |
+|---|---|---|
+| [**Silo**](#silo) | The library, starting titles on the TV, now playing | A Silo Server, and Silo's app on the TV |
+| [**Denon AVR**](#denon-avr) (and Marantz) | Volume, inputs, power, its menus, what its network player plays | The receiver on your network |
+| [**Eversolo**](#eversolo) | Volume, inputs, outputs, power, now playing with its cover | The streamer on your network |
+| [**Nvidia Shield**](#nvidia-shield), Android TV | The keys, power, apps, now playing | Pairing once with a code |
+| **Apple TV** | The keys, power, now playing | Pairing once with a code |
+| [**Infrared**](#infrared) | Any device with a remote of its own | A dock, or a Global Caché blaster |
+| **Home Assistant** | Volume, inputs, power, voice, scripts and scenes | An access token |
+
+<p align="center">
+  <img alt="Adding an integration: every device the remote works with" src="docs/images/devices/integrations.png" width="23%">
+  <img alt="Learning a key: press it on the other remote" src="docs/images/devices/learn.png" width="23%">
+  <img alt="The keys of a TV, and which of them were learned" src="docs/images/devices/keys.png" width="23%">
+  <img alt="Music on an Eversolo: the cover, the time left and the format" src="docs/images/devices/music.png" width="23%">
+</p>
+
+Everything is added the same way: hold **Menu**, then **Integrations**, **Manage integrations**, **Add integration**. After
+that:
+
+- **Integrations**, **Global control** says which device the volume keys, the power key and the input list belong to.
+- **Integrations**, **Inputs** says, for each input, which device its **Remote** (the keys) and its **Screen** belong to.
+- **Integrations**, **Global control**, **Key actions** gives a held key something to do.
+
+Give your devices a fixed address in your router, so they are still found after a power cut.
+
+## Silo
+
+<p>
+  <a href="https://siloserver.org">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/images/silo/brand/silo-wordmark-white.svg">
+      <source media="(prefers-color-scheme: light)" srcset="docs/images/silo/brand/silo-wordmark-dark.svg">
+      <img alt="Silo" src="docs/images/silo/brand/silo-wordmark-dark.svg" width="110">
+    </picture>
+  </a>
+</p>
+
+r3ME works with [Silo](https://siloserver.org). You need a Silo Server the remote can reach, at home or on the internet, and
+Silo's app on your TV (Apple TV, Android TV or Roku), signed in to the same account and profile.
+
+1. Add **Silo**, and enter your server's **Address**, such as `silo.example.org`.
+2. The remote shows a code. Scan it with your phone, or open the address under it, check that the codes are the same, and
+   choose **Approve sign-in**. No password is kept on the remote.
+3. Under **Integrations**, **Inputs**, give your TV's input Silo as its **Screen**. As its **Remote**, pick Silo to have the
+   keys browse the library on the remote, or your TV box to have them move around on the TV; the library is then used by
+   touch.
+
+Three settings can stay as they are:
+
+| Setting | Left empty |
+|---|---|
+| **Profile** | The household's main profile |
+| **Profile PIN** | Only a profile with a PIN needs it |
+| **Play on** | The TV used last, or the first one with Silo open |
+
+With the keys on Silo:
+
+| Key | In the library | While playing |
+|---|---|---|
+| D-pad | Moves the highlight | Left and right skip 10 seconds |
+| OK | Opens, or plays on the TV | Pause and play |
+| Channel up, down | The previous or next letter | 5 minutes forward or back |
+| Back | One list back | Opens the library |
+| Menu | Back to what plays | Opens the library |
+| Previous | | From the start |
+| Next | | Skips the intro or the credits when the TV offers it, or goes to the next episode |
+
+By touch: tap a title to highlight it and again to open it, drag to scroll, tap the heading to go back, and tap the
+poster on Now Playing to open the library.
+
+Good to know:
+
+- **Silo has to be open on the TV** for a title to start there. The remote says so when it is not.
+- **On the same network as the TV**, the remote talks to Silo's app directly, as Silo's own phone apps do: audio and subtitles
+  switch while the title plays on, and Next skips an intro. Where it cannot, on a guest network or with a Roku that only
+  takes paired phones, it goes through the server; another track then restarts the title at the same spot.
+- What your server does not offer, the remote leaves out. One without Redis has a library, but cannot control TVs.
+- In Silo's lists of devices and sessions the remote is called "r3ME remote". It cannot play anything itself.
+
+## Denon AVR
+
+For Denon and Marantz receivers with a network connection. Enter the receiver's address, then pick **Denon AVR** under
+**Global control** for the volume, the inputs and the power. The inputs carry the names you gave them on the receiver, and the
+ones you removed there are left out.
+
+- To switch the receiver on from the remote, set its **Network Control** to **Always On** (in its menu under Network).
+- Older receivers take one connection at a time. If Home Assistant or another remote holds it, the remote says
+  "Refused, maybe in use".
+- Held keys can pick a sound mode, a Quick Select, the HDMI output, the eco mode or the display's brightness.
+
+## Eversolo
+
+For the DMP streamers. Enter the address the streamer shows in its network settings; the port stays 9529. It can be global
+volume, inputs and power, and as an input's **Screen** it shows the track with its cover and format.
+
+- The keys play, pause and change tracks; **Menu** switches the streamer's display between its meters.
+- The remote switches it on over the network, with an address it learns the first time the two talk. That only works on the
+  same network.
+- Held keys can switch the output, or the display on and off.
+
+## Nvidia Shield
+
+Enter the address, then type the code the TV shows. The same steps work for any other **Android TV** box; both can be set up
+at once.
+
+Held keys can open apps, and on a Shield also its settings, all apps, the recent apps and the context menu.
+
+**Developer access (ADB)** is optional and off. With it the remote knows which apps are installed, and shows what plays in apps
+that say nothing otherwise. On the TV, open **Settings**, **Device Preferences**, **About** and press OK on **Build** seven times,
+then switch on **Network debugging** under **Developer options**. Switch **Developer access** on in the remote and allow it on the
+TV. ADB is not encrypted and can do anything on the box, so leave it off on a network you share with strangers.
+
+## Infrared
+
+For a device that knows nothing but its own remote. Add **Infrared** once for each device and give it a **Name**.
+
+1. Open **Keys** and pick one.
+2. Hold the old remote a few centimetres from your dock or blaster and press the key briefly.
+3. **Try it** sends the key. **Next key** goes on with the next one, **Learn again** replaces the one you have.
+
+You can add inputs such as "HDMI 1", which become the input list, and keys of your own, which held keys can send.
+
+- **Learning needs something that can listen**: an Unfolded Circle dock, or a [Global Caché](https://www.globalcache.com)
+  iTach, Flex or GC-100, whose address goes into the device's settings. The remote does not listen by itself.
+- A dock [blinks green](https://support.unfoldedcircle.com/hc/en-us/articles/13216040791068-How-to-modify-an-infrared-IR-code)
+  when it learned a key, and red when it could not. It knows the common formats; for a device with a rarer one, try a Global
+  Caché blaster.
+- **Send from** picks what sends, from what your remote can use: a dock or one of its outputs, the remote, or a blaster. Left
+  on Automatic, a dock comes first.
+- Infrared is one way: the remote does not know the volume, or whether the device is on. If the old remote has separate
+  keys for on and off, learn those rather than the one power key.
+- It needs firmware 2.10.2 or newer on the remote.
 
 ## Beta software
 
 This is beta software. Things may break, and things are 100% bound to change.
 
-r3cui works closely with [Kodi](https://kodi.tv) and [Home Assistant](https://www.home-assistant.io).
+Silo, Denon AVR, Eversolo, infrared and the Shield's extras were built from the makers' and the community's documentation and
+source code, and tested against stand-ins on a computer. They have not yet run against the real devices. If something does
+not work with yours, please open an [issue](https://github.com/LukeSkywalker68/r3ME/issues).
 
 ## Warranty
 
@@ -59,28 +195,28 @@ screen was installed. That record stays even if you go back to the original UI.
 
 ### Requirements
 
-- An [Unfolded Circle Remote 3](https://www.unfoldedcircle.com/) with firmware 2.8.4 or
-  newer
+- An [Unfolded Circle Remote 3](https://www.unfoldedcircle.com/) with firmware 2.8.4 or newer, or 2.10.2 for infrared
 - A computer on the same network as the remote
 - Your remote's IP address and web configurator PIN. You can find both in Unfolded Circle's UI settings
 
 ### Install
 
-Open the [web installer](https://jackhric.github.io/r3cui/install/) on a computer on the same network as the remote. It asks for your remote's IP address and PIN, then downloads the latest release and installs it. It works best in Chrome and Edge. Wait for the remote to show the new screen. If it does not, restart the remote
+Do not use the web installer on r3cui's own site: it installs the original, without Silo.
 
-Or use the install script, which does the same thing from a terminal. On macOS or Linux, run this and answer its questions:
+On macOS or Linux, run this and answer its questions. It installs the newest version from this repository's
+[Releases](https://github.com/LukeSkywalker68/r3ME/releases):
 
 ```sh
-curl -fsSLO https://github.com/jackhric/r3cui/releases/latest/download/install.sh && sh install.sh
+curl -fsSLO https://github.com/LukeSkywalker68/r3ME/releases/latest/download/install.sh && sh install.sh
 ```
 
-On Windows, download [`install.bat`](https://github.com/jackhric/r3cui/releases/latest/download/install.bat) and
+On Windows, download [`install.bat`](https://github.com/LukeSkywalker68/r3ME/releases/latest/download/install.bat) and
 double-click it.
 
 <details>
 <summary>Install by hand instead</summary>
 
-Download `r3cui-<version>.tar.gz` from the [Releases](https://github.com/jackhric/r3cui/releases) page, open a terminal in
+Download `r3cui-<version>.tar.gz` from the [Releases](https://github.com/LukeSkywalker68/r3ME/releases) page, open a terminal in
 the folder with the file and run this command. Put your PIN and IP address in place of `<PIN>` and `<IP>`
 
 ```sh
@@ -107,11 +243,11 @@ If r3cui fails to start many times in a row, the remote goes back to the origina
 ### If you can't use the remote's screen
 
 As a last resort, run `uninstall.sh` (macOS or Linux) or `uninstall.bat` (Windows), from the same
-[release](https://github.com/jackhric/r3cui/releases/latest). It asks whether to switch back to the original UI, which
+[release](https://github.com/LukeSkywalker68/r3ME/releases/latest). It asks whether to switch back to the original UI, which
 keeps r3cui installed, or to remove r3cui completely:
 
 ```sh
-curl -fsSLO https://github.com/jackhric/r3cui/releases/latest/download/uninstall.sh && sh uninstall.sh
+curl -fsSLO https://github.com/LukeSkywalker68/r3ME/releases/latest/download/uninstall.sh && sh uninstall.sh
 ```
 
 <details>
@@ -126,11 +262,23 @@ curl -u 'web-configurator:<PIN>' -X DELETE 'http://<IP>/api/system/install/ui'  
 
 ## Credits
 
-r3cui stands on the shoulders of the existing Remote 3 integrations:
+[r3cui](https://github.com/jackhric/r3cui) by Jack Hric, which this is made from, stands on the shoulders of the existing
+Remote 3 integrations:
 
 - [Kodi integration](https://github.com/albaintor/integration-kodi) by [@albaintor](https://github.com/albaintor)
 - [Home Assistant integration](https://github.com/unfoldedcircle/integration-home-assistant) by
   [@zehnm](https://github.com/zehnm) and [Unfolded Circle](https://github.com/unfoldedcircle)
+
+What was added here learned from:
+
+- [Silo](https://github.com/Silo-Server) by the Silo project: its API, its apps and its brand guide
+- [Denon AVR](https://github.com/unfoldedcircle/integration-denonavr), [Android TV](https://github.com/unfoldedcircle/integration-androidtv),
+  [Apple TV](https://github.com/unfoldedcircle/integration-appletv) and
+  [Global Caché](https://github.com/unfoldedcircle/integration-globalcache) by Unfolded Circle, and
+  [denonavr](https://github.com/ol-iver/denonavr) by [@ol-iver](https://github.com/ol-iver)
+- [ADB and Fire TV](https://github.com/henrikwidlund/unfoldedcircle-adbtv) by [@henrikwidlund](https://github.com/henrikwidlund)
+- [Eversolo](https://github.com/mase1981/uc-intg-eversolo) by [@mase1981](https://github.com/mase1981), and
+  [Eversolo for Home Assistant](https://github.com/hchris1/Eversolo) by [@hchris1](https://github.com/hchris1)
 
 ## AI Disclaimer
 
@@ -144,3 +292,9 @@ r3cui is not made by [Unfolded Circle](https://www.unfoldedcircle.com) and is no
 
 Android TV is a trademark of Google LLC. Apple TV is a trademark of Apple Inc., registered in the U.S. and other
 countries. r3cui is not made by, affiliated with or endorsed by Google or Apple.
+
+Silo is a trademark of Silo Media L.L.C. This project works with Silo. It is not made by, affiliated with or endorsed by
+Silo Media.
+
+NVIDIA and SHIELD are trademarks of NVIDIA Corporation. Denon, Marantz, Eversolo and Global Caché are trademarks of their
+owners. This project is not made by, affiliated with or endorsed by any of them.

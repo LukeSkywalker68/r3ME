@@ -7,11 +7,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub const ANDROID_TV: &str = "ANDROID TV";
-/// The one input shown with a driver's mark, as a real Kodi would; the others get their brand's.
-pub const KODI: &str = "KODI";
+/// The one input shown with a driver's mark, as a real Silo would; the others get their brand's.
+pub const SILO: &str = "Silo";
 pub const PLAYSTATION: &str = "PLAYSTATION 5";
 pub const XBOX: &str = "XBOX 360";
-pub const INPUTS: [&str; 4] = [ANDROID_TV, KODI, PLAYSTATION, XBOX];
+pub const INPUTS: [&str; 4] = [ANDROID_TV, SILO, PLAYSTATION, XBOX];
 pub const START_INPUT: &str = PLAYSTATION;
 pub const RECEIVER: &str = "demo.receiver";
 pub const PIPELINE: (&str, &str) = ("demo.assist", "Demo Assist");
@@ -56,7 +56,7 @@ pub const SHELF: [(&str, &str); 6] = [
 pub const COLUMNS: usize = 3;
 
 /// The links the stills' warning is worked out from, where no driver reports them.
-pub const LINKS: [&str; 2] = ["Home Assistant", "Kodi"];
+pub const LINKS: [&str; 2] = ["Home Assistant", "Silo"];
 
 pub const BATTERY: i32 = 81;
 pub const POWER_SAVING: coreapi::PowerSavingCfg =
@@ -126,7 +126,8 @@ pub fn shelf() -> Arc<LibraryList> {
             detail: String::new(),
             progress: 0.0,
             poster: String::new(),
+            wide: false,
         })
         .collect();
-    Arc::new(LibraryList { id: u64::MAX, heading: MOVIES_HEADING.into(), count: format!("{} films", SHELF.len()), items })
+    Arc::new(LibraryList { id: u64::MAX, revision: 0, heading: MOVIES_HEADING.into(), count: format!("{} films", SHELF.len()), items })
 }

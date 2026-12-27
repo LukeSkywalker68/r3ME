@@ -25,6 +25,8 @@ const FONTS: [(&str, &[u8]); 3] = [
     ("/fonts/Inter-500.ttf", include_bytes!("../../ui/assets/fonts/Inter-500.ttf")),
     ("/fonts/JetBrainsMono-500.ttf", include_bytes!("../../ui/assets/fonts/JetBrainsMono-500.ttf")),
 ];
+/// Silo's own file, unchanged.
+const SILO_ART: (&str, &[u8]) = ("/art/silo-project-icon.svg", include_bytes!("../../ui/assets/silo/silo-project-icon.svg"));
 const MAX_HEAD: usize = 16 << 10;
 /// Room for a MIDI file, the largest thing a browser sends.
 const MAX_BODY: usize = 512 << 10;
@@ -193,6 +195,9 @@ async fn route(r: Request, sitting: &Shared, actions: &mpsc::UnboundedSender<UiA
         if let Some((_, font)) = FONTS.iter().find(|(path, _)| *path == r.path) {
             return Response { status: 200, kind: "font/ttf", body: font.to_vec() };
         }
+        if r.path == SILO_ART.0 {
+            return Response { status: 200, kind: "image/svg+xml", body: SILO_ART.1.to_vec() };
+        }
     }
     if !r.path.starts_with("/api/") {
         return Response::error(404, "Not found");
@@ -332,8 +337,10 @@ async fn pair(id: &str, sitting: &Shared, actions: &mpsc::UnboundedSender<UiActi
     let Some(start) = d.pair() else { return Response::error(400, "This integration does not pair") };
     match tokio::time::timeout(DEVICE_WITHIN, start).await {
         Ok(Ok(pairer)) => {
+            // A code to approve elsewhere goes to the browser, which then asks for the verdict with no code.
+            let shown = pairer.shown().map_or_else(|| json!({}), |s| json!({ "code": s.code, "page": s.page, "link": s.link }));
             sitting.lock().await.pairings.insert(id.to_string(), pairer);
-            Response::json(200, &json!({}))
+            Response::json(200, &shown)
         }
         Ok(Err(e)) => Response::error(400, failure(e)),
         Err(_) => Response::error(504, "The device did not answer in time"),

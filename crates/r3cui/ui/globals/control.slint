@@ -4,8 +4,11 @@ export global Control {
     in property <bool> power-on: true;
     // 0-100 of the volume limit.
     in property <int> volume;
-    // Something is set up as global volume.
+    // Something is set up as global volume, and says where it is.
     in property <bool> has-volume: true;
+    // The volume only goes up and down, as over infrared: the overlay shows which way it was last pressed.
+    in property <bool> volume-blind;
+    in property <bool> volume-up;
     // Something takes voice: holding the voice key talks.
     in property <bool> has-voice;
     in property <string> volume-db;

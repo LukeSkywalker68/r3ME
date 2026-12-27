@@ -111,19 +111,19 @@ msgstr "Peruuta"
 msgid "{}% Charged"
 msgstr "{} % ladattu"
 
-#: ui/overlays/hold.slint ui/pages/inputs.slint ui/pages/onboarding/global-control.slint ui/widgets/mini-screen.slint src/app/integrations.rs src/view/mod.rs
+#: ui/overlays/hold.slint ui/pages/inputs.slint ui/pages/onboarding/global-control.slint ui/widgets/mini-screen.slint src/app/integrations.rs src/app/teaching.rs src/view/mod.rs
 msgid "Inputs"
 msgstr "Tulot"
 
-#: ui/overlays/hold.slint ui/pages/menu.slint ui/pages/onboarding/keys.slint ui/widgets/mini-screen.slint src/app/keypad.rs
+#: ui/overlays/hold.slint ui/pages/menu.slint ui/pages/onboarding/keys.slint ui/widgets/mini-screen.slint src/app/keypad.rs src/app/teaching.rs
 msgid "Menu"
 msgstr "Valikko"
 
-#: ui/overlays/hold.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint ui/stage/off.slint src/app/integrations.rs src/app/session.rs src/remote/power_saving.rs src/view/clock.rs
+#: ui/overlays/hold.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint ui/stage/off.slint src/app/integrations.rs src/app/session.rs src/app/teaching.rs src/remote/power_saving.rs src/view/clock.rs
 msgid "Off"
 msgstr "Pois"
 
-#: ui/overlays/hold.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint src/app/integrations.rs src/app/software.rs src/view/clock.rs
+#: ui/overlays/hold.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint src/app/integrations.rs src/app/software.rs src/app/teaching.rs src/view/clock.rs
 msgid "On"
 msgstr "Päällä"
 
@@ -163,6 +163,14 @@ msgstr "Automaattinen"
 msgid "Auto brightness"
 msgstr "Automaattinen kirkkaus"
 
+#: ui/pages/integrations.slint
+msgid "Code"
+msgstr "Koodi"
+
+#: ui/pages/integrations.slint
+msgid "Scan this with your phone, or open the address below on any device, and approve the sign-in."
+msgstr "Skannaa tämä puhelimella tai avaa alla oleva osoite millä tahansa laitteella ja hyväksy kirjautuminen."
+
 #: ui/pages/keyboard.slint
 msgid "Wrong password"
 msgstr "Väärä salasana"
@@ -179,7 +187,7 @@ msgstr "Yleisohjaus"
 msgid "Pick the device that runs your room, usually a receiver or TV. Four things then answer from any screen in {}."
 msgstr "Valitse huonettasi ohjaava laite, yleensä vahvistin tai TV. Sen jälkeen neljä asiaa toimii miltä tahansa näytöltä."
 
-#: ui/pages/onboarding/global-control.slint ui/pages/onboarding/keys.slint src/app/integrations.rs
+#: ui/pages/onboarding/global-control.slint ui/pages/onboarding/keys.slint src/app/integrations.rs src/app/teaching.rs
 msgid "Volume"
 msgstr "Äänenvoimakkuus"
 
@@ -195,7 +203,7 @@ msgstr "Näppäimet + ja -."
 msgid "Hold Home, then pick one."
 msgstr "Pidä Home-näppäintä pohjassa ja valitse."
 
-#: ui/pages/onboarding/global-control.slint ui/pages/onboarding/keys.slint src/app/integrations.rs src/app/keypad.rs
+#: ui/pages/onboarding/global-control.slint ui/pages/onboarding/keys.slint src/app/integrations.rs src/app/keypad.rs src/app/teaching.rs
 msgid "Power"
 msgstr "Virranhallinta"
 
@@ -223,7 +231,7 @@ msgstr "Se puhuu laitteillesi itse. Se ei enää käytä Unfolded Circlen integr
 msgid "More on the way"
 msgstr "Lisää tulossa"
 
-#: ui/pages/onboarding/keys.slint src/app/keypad.rs
+#: ui/pages/onboarding/keys.slint src/app/keypad.rs src/app/teaching.rs
 msgid "Home"
 msgstr "Home"
 
@@ -291,7 +299,7 @@ msgstr "Lisää integraatio"
 msgid "Anonymous statistics"
 msgstr "Anonyymit tilastot"
 
-#: ui/pages/onboarding.slint src/app/keypad.rs
+#: ui/pages/onboarding.slint src/app/keypad.rs src/app/teaching.rs
 msgid "Back"
 msgstr "Takaisin"
 
@@ -299,7 +307,7 @@ msgstr "Takaisin"
 msgid "Skip"
 msgstr "Ohita"
 
-#: ui/pages/onboarding.slint src/app/keypad.rs src/view/keyboard.rs
+#: ui/pages/onboarding.slint src/app/keypad.rs src/app/teaching.rs src/view/keyboard.rs
 msgid "Next"
 msgstr "Seuraava"
 
@@ -595,7 +603,7 @@ msgstr "Verkko ei vastannut ajoissa."
 msgid "The remote couldn’t start joining it."
 msgstr "Kaukosäädin ei voinut aloittaa yhdistämistä."
 
-#: ui/pages/wifi/join-failed.slint src/app/integrations.rs
+#: ui/pages/wifi/join-failed.slint src/app/integrations.rs src/app/teaching.rs
 msgid "Try again"
 msgstr "Yritä uudelleen"
 
@@ -760,12 +768,28 @@ msgid "Activate a scene"
 msgstr ""
 
 #: src/app/integrations.rs
+msgid "Open an app"
+msgstr "Avaa sovellus"
+
+#: src/app/integrations.rs
+msgid "Send a command"
+msgstr "Lähetä komento"
+
+#: src/app/integrations.rs
 msgid "Presses"
 msgstr ""
 
 #: src/app/integrations.rs
 msgid "Activates"
 msgstr ""
+
+#: src/app/integrations.rs
+msgid "Opens"
+msgstr "Avaa"
+
+#: src/app/integrations.rs
+msgid "Sends"
+msgstr "Lähettää"
 
 #: src/app/integrations.rs
 msgid "Runs"
@@ -778,6 +802,14 @@ msgstr ""
 #: src/app/integrations.rs
 msgid "Activates {}"
 msgstr ""
+
+#: src/app/integrations.rs
+msgid "Opens an app on {}"
+msgstr "Avaa sovelluksen laitteessa {}"
+
+#: src/app/integrations.rs
+msgid "Sends a command to {}"
+msgstr "Lähettää komennon laitteelle {}"
 
 #: src/app/integrations.rs
 msgid "Runs {}"
@@ -804,6 +836,10 @@ msgid "{} keys run an action"
 msgstr ""
 
 #: src/app/integrations.rs
+msgid "Keys"
+msgstr "Näppäimet"
+
+#: src/app/integrations.rs
 msgid "Manage integrations"
 msgstr "Hallitse integraatioita"
 
@@ -815,7 +851,7 @@ msgstr "Poista tulo"
 msgid "Waiting for the source's inputs"
 msgstr "Odotetaan lähteen tuloja"
 
-#: src/app/integrations.rs
+#: src/app/integrations.rs src/app/teaching.rs
 msgid "None"
 msgstr "Ei mitään"
 
@@ -876,6 +912,42 @@ msgid "Access token"
 msgstr "Käyttötunniste"
 
 #: src/app/integrations.rs
+msgid "Profile"
+msgstr "Profiili"
+
+#: src/app/integrations.rs
+msgid "Profile PIN"
+msgstr "Profiilin PIN"
+
+#: src/app/integrations.rs
+msgid "Play on"
+msgstr "Toista laitteessa"
+
+#: src/app/integrations.rs
+msgid "Send from"
+msgstr "Lähetä laitteesta"
+
+#: src/app/integrations.rs
+msgid "Global Caché address"
+msgstr "Global Cachén osoite"
+
+#: src/app/integrations.rs
+msgid "Developer access (ADB)"
+msgstr "Kehittäjäkäyttö (ADB)"
+
+#: src/app/integrations.rs
+msgid "Add Home Assistant first"
+msgstr "Lisää ensin Home Assistant"
+
+#: src/app/integrations.rs
+msgid "Home Assistant, a receiver, a player or infrared"
+msgstr "Home Assistant, vahvistin, soitin tai infrapuna"
+
+#: src/app/integrations.rs
+msgid "Add a device for it first"
+msgstr "Lisää ensin siihen sopiva laite"
+
+#: src/app/integrations.rs
 msgid "Unknown type"
 msgstr "Tuntematon tyyppi"
 
@@ -904,10 +976,6 @@ msgid "Custom"
 msgstr ""
 
 #: src/app/integrations.rs
-msgid "Add Home Assistant first"
-msgstr "Lisää ensin Home Assistant"
-
-#: src/app/integrations.rs
 msgid "Set"
 msgstr "Asetettu"
 
@@ -916,16 +984,24 @@ msgid "Not set"
 msgstr "Ei asetettu"
 
 #: src/app/integrations.rs
-msgid "Needed"
-msgstr "Pakollinen"
-
-#: src/app/integrations.rs
 msgid "Type the code the device shows"
 msgstr "Kirjoita laitteen näyttämä koodi"
+
+#: src/app/integrations.rs
+msgid "Shows a code to approve"
+msgstr "Näyttää hyväksyttävän koodin"
+
+#: src/app/integrations.rs
+msgid "Needed"
+msgstr "Pakollinen"
 
 #: src/app/integrations.rs src/view/keyboard.rs
 msgid "Pair"
 msgstr "Yhdistä pariksi"
+
+#: src/app/integrations.rs
+msgid "Learned from another remote"
+msgstr "Opittu toisesta kaukosäätimestä"
 
 #: src/app/integrations.rs
 msgid "Remove {}"
@@ -1063,59 +1139,59 @@ msgstr "Väärä koodi"
 msgid "{} shown"
 msgstr "{} näytetään"
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Volume up"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Volume down"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Channel up"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Channel down"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Up"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Down"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Left"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Right"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "OK"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Mute"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Record"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Stop"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Previous"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Play"
 msgstr ""
 
@@ -1255,6 +1331,74 @@ msgstr "Vaaleanpunainen"
 msgid "White"
 msgstr "Valkoinen"
 
+#: src/app/teaching.rs
+msgid "More keys"
+msgstr "Lisää näppäimiä"
+
+#: src/app/teaching.rs
+msgid "Add a key"
+msgstr "Lisää näppäin"
+
+#: src/app/teaching.rs
+msgid "Learned"
+msgstr "Opittu"
+
+#: src/app/teaching.rs
+msgid "Navigation"
+msgstr "Liikkuminen"
+
+#: src/app/teaching.rs
+msgid "Channels"
+msgstr "Kanavat"
+
+#: src/app/teaching.rs
+msgid "Playback"
+msgstr "Toisto"
+
+#: src/app/teaching.rs
+msgid "{} learned"
+msgstr "{} opittu"
+
+#: src/app/teaching.rs
+msgid "Press the key on the other remote"
+msgstr "Paina näppäintä toisessa kaukosäätimessä"
+
+#: src/app/teaching.rs
+msgid "Point it at your dock or blaster from a few centimetres away, and press the key briefly."
+msgstr "Osoita sillä telakkaa tai lähetintä muutaman sentin päästä ja paina näppäintä lyhyesti."
+
+#: src/app/teaching.rs
+msgid "Next key"
+msgstr "Seuraava näppäin"
+
+#: src/app/teaching.rs
+msgid "Learned. Go on with the next one"
+msgstr "Opittu. Jatka seuraavaan"
+
+#: src/app/teaching.rs
+msgid "Try it"
+msgstr "Kokeile"
+
+#: src/app/teaching.rs
+msgid "Sends it now"
+msgstr "Lähettää sen nyt"
+
+#: src/app/teaching.rs
+msgid "Learn again"
+msgstr "Opeta uudelleen"
+
+#: src/app/teaching.rs
+msgid "From the other remote"
+msgstr "Toisesta kaukosäätimestä"
+
+#: src/app/teaching.rs
+msgid "Learn"
+msgstr "Opeta"
+
+#: src/app/teaching.rs
+msgid "Forget"
+msgstr "Unohda"
+
 #: src/main.rs src/view/clock.rs
 msgid "Time server"
 msgstr ""
@@ -1282,6 +1426,30 @@ msgstr "Ei tavoitettavissa: {}"
 #: src/remote/health.rs
 msgid "{}: {}"
 msgstr "{}: {}"
+
+#: src/remote/infrared.rs
+msgid "The dock does not answer"
+msgstr "Telakka ei vastaa"
+
+#: src/remote/infrared.rs
+msgid "The dock is no longer there"
+msgstr "Telakkaa ei enää ole"
+
+#: src/remote/infrared.rs
+msgid "The remote refused it: {}"
+msgstr "Kaukosäädin kieltäytyi: {}"
+
+#: src/remote/infrared.rs
+msgid "The remote did not answer"
+msgstr "Kaukosäädin ei vastannut"
+
+#: src/remote/infrared.rs
+msgid "Infrared needs firmware 2.10.2 or newer; this remote has {}"
+msgstr "Infrapuna vaatii laiteohjelmiston 2.10.2 tai uudemman; tässä kaukosäätimessä on {}"
+
+#: src/remote/infrared.rs
+msgid "The dock stopped listening"
+msgstr "Telakka lakkasi kuuntelemasta"
 
 #: src/remote/power_saving.rs
 msgid "Never"

@@ -34,6 +34,7 @@ pub fn entry(it: &FileItem, shows: bool, poster: String) -> LibraryItem {
         detail,
         progress,
         poster,
+        wide: false,
     }
 }
 

@@ -4,11 +4,11 @@
 
 use crate::app::global::own_mark;
 use crate::app::swatch::{self, SWATCHES};
-use crate::app::integrations::{addable, global_driver, name_of, power_providers, role_kind, set_field, short, slot_drivers, spec_of, GLOBAL_ROLES};
+use crate::app::integrations::{add_one, addable, global_driver, name_of, providers, role_kind, set_field, short, slot_drivers, spec_of, GLOBAL_ROLES};
 use host::config::{Binding, Modules, Role, Slot};
 use host::known::KnownTargets;
 use host::Host;
-use r3cui_sdk::api::{Driver, FieldKind, Health, Paired, Target, TargetKind};
+use r3cui_sdk::api::{Driver, FieldKind, Health, Paired, Pairing, Target, TargetKind};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::sync::Arc;
@@ -109,6 +109,8 @@ struct Integration {
     status: StatusView,
     fields: Vec<FieldView>,
     pairing: Option<PairingView>,
+    /// How many keys it has learned; none for one that knows its own.
+    learned: Option<usize>,
 }
 
 #[derive(Debug, Serialize)]
@@ -135,7 +137,9 @@ struct FieldView {
 
 #[derive(Debug, Serialize)]
 struct PairingView {
-    code_len: usize,
+    /// How long the code is that the device shows; none when the browser shows the code.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    code_len: Option<usize>,
 }
 
 #[derive(Debug, Serialize)]
@@ -328,7 +332,13 @@ pub(crate) fn config(host: &Host, known: &KnownTargets, version: &str) -> Config
                 icon: spec.map_or("", |s| s.icon),
                 status: status.map_or(StatusView { health: health(Health::NotSetUp), text: "Unknown type".into() }, |s| StatusView { health: health(s.health), text: s.word().to_string() }),
                 fields,
-                pairing: spec.and_then(|s| s.pairing).map(|p| PairingView { code_len: p.code_len }),
+                learned: spec.and_then(|s| s.taught.as_ref()).map(|_| entry.taught().count()),
+                pairing: spec.and_then(|s| s.pairing).map(|p| PairingView {
+                    code_len: match p {
+                        Pairing::Typed { code_len } => Some(code_len),
+                        Pairing::Shown => None,
+                    },
+                }),
             }
         })
         .collect();
@@ -344,7 +354,7 @@ pub(crate) fn config(host: &Host, known: &KnownTargets, version: &str) -> Config
                 let name = if global_id.as_deref() == Some(b.driver.as_str()) { known.name(&b.driver, &b.target).map_or_else(|| short(&b.target), str::to_string) } else { name_of(host, &b.driver) };
                 Bound { driver: b.driver.clone(), target: b.target.clone(), name }
             }),
-            providers: if role == Role::Power { choices(power_providers(host)) } else { Vec::new() },
+            providers: choices(providers(host, role)),
         })
         .collect();
     let inputs = host
@@ -365,11 +375,9 @@ pub(crate) fn config(host: &Host, known: &KnownTargets, version: &str) -> Config
 }
 
 pub(crate) fn add(host: &Host, kind: &str) -> Result<Modules, String> {
-    if !addable(host).any(|s| s.id == kind) {
-        return Err(format!("{kind} cannot be added: it is unknown or already set up"));
-    }
+    let spec = addable(host).find(|s| s.id == kind).ok_or_else(|| format!("{kind} cannot be added: it is unknown or already set up"))?;
     let mut m = host.modules().clone();
-    m.add_driver(kind, host.registry().defaults(kind));
+    add_one(&mut m, host, spec);
     Ok(m)
 }
 
@@ -404,7 +412,7 @@ pub(crate) fn bind(host: &Host, role: RoleName, driver: Option<String>, target: 
     let binding = match driver {
         None => None,
         Some(d) if global_driver(host).as_deref() == Some(d.as_str()) => Some(Binding { driver: d, target }),
-        Some(d) if role == Role::Power && power_providers(host).contains(&d) => Some(Binding { target: d.clone(), driver: d }),
+        Some(d) if providers(host, role).contains(&d) => Some(Binding { target: d.clone(), driver: d }),
         Some(d) => return Err(format!("{} cannot answer {}", name_of(host, &d), role_label(role))),
     };
     let mut m = host.modules().clone();
@@ -546,9 +554,21 @@ mod tests {
         let (mut host, _fakes) = host();
         host.apply(add(&host, "fake-player").unwrap());
         assert!(add(&host, "fake-player").is_err(), "one of each");
-        assert!(json_of(&host)["addable"].as_array().unwrap().is_empty());
+        assert_eq!(json_of(&host)["addable"].as_array().unwrap().iter().map(|k| &k["kind"]).collect::<Vec<_>>(), [&json!("fake-device")], "but there can be several of this one");
         host.apply(remove(&host, "fake-player").unwrap());
         assert!(!host.modules().drivers.contains_key("fake-player"));
+        for id in ["fake-device", "fake-device-2"] {
+            host.apply(add(&host, "fake-device").unwrap());
+            assert!(host.modules().drivers.contains_key(id));
+        }
+        let mut m = host.modules().clone();
+        m.set_code("fake-device", "up", Some("HEX:1"));
+        host.apply(m);
+        let learned: Vec<Value> = json_of(&host)["integrations"].as_array().unwrap().iter().map(|i| i["learned"].clone()).collect();
+        assert_eq!(learned, [json!(1), json!(0), json!(null), json!(null)], "only of those that learn their keys, and never the codes");
+        assert!(!json_of(&host).to_string().contains("HEX:1"));
+        host.apply(bind(&host, RoleName::Volume, Some("fake-device-2".into()), String::new()).unwrap());
+        assert_eq!(host.modules().global.volume, Some(Binding { driver: "fake-device-2".into(), target: "fake-device-2".into() }), "a device is volume by itself");
     }
 
     #[tokio::test]

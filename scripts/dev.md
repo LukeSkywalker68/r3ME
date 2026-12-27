@@ -14,7 +14,7 @@ scripts/sim.sh up        # also: seed | down | logs | env
 
 `sim.sh up` starts the core plus its Home Assistant demo integration (`integration-hass` + a demo
 HA), then configures all of that integration's entities in the core. r3cui doesn't read those entities
-(its drivers talk to Home Assistant and Kodi directly), so they only matter if you open the simulator's
+(its drivers talk to Home Assistant and Silo directly), so they only matter if you open the simulator's
 own configurator. What the UI takes from the simulator is the remote's state: power mode, battery,
 Wi-Fi, display and sound settings.
 
@@ -62,28 +62,37 @@ the keyboard stands in (`Button::from_key` in `crates/r3cui/buttons/src/lib.rs`)
 
 Volume and mute go to global control; Home and the input key (`V`) are the remote's own; everything else goes to
 the current input's remote slot. What fills those is `config/modules.json` (see docs/drivers.md); on the first run
-it is filled from the old `kodi` and `hidden_sources` keys of `config/settings.json`, if any.
+it is filled from the old `hidden_sources` key of `config/settings.json`, if any.
 
-## Stand-ins for Kodi and Home Assistant
+## Stand-ins for the devices
 
-The drivers can run against in-process fakes, so the whole UI works with no Kodi or Home Assistant at hand:
+The drivers can run against in-process fakes, so the whole UI works with none of the devices at hand:
 
 ```sh
-cargo run -p kodi --features testing --example fake-kodi -- 127.0.0.1:9095          # six films, d-pad walks them
+cargo run -p silo --features testing --example fake-silo -- 127.0.0.1:8097 crates/r3cui/ui/assets/onboarding  # twelve films, a series, a TV
 cargo run -p homeassistant --features testing --example fake-ha -- 127.0.0.1:8124 t # a receiver with inputs, token t
+cargo run -p denon --features testing --example fake-denon                          # address 127.0.0.1:2323, its web server on :8080
+cargo run -p eversolo --features testing --example fake-eversolo                    # address 127.0.0.1; a second argument is a cover
 ```
 
-Then add each in Settings → Integrations (Kodi: host `127.0.0.1` and the port as its WebSocket port; Home Assistant:
-`http://127.0.0.1:8124` and the token).
+Then add each in Settings → Integrations (Silo: `http://127.0.0.1:8097`; the fake approves the code it shows after a few
+seconds; Home Assistant: `http://127.0.0.1:8124` and the token). A last argument `no-tv` starts the fake Silo with no TV open.
+
+To try a real integration without the simulator, give the demo a `modules.json` of your own:
+`UC_DEMO_MODULES=<file> cargo run -p r3cui -- --demo`. The file is only read.
 
 The simulator's own demo Home Assistant (`127.0.0.1:8123`, token `HASS_TOKEN` in the simulator's `docker/.env`) has
 a `media_player.receiver` that works as global control too.
+
+Infrared needs no fake: the demo (`--demo`) has a made-up dock, which hears a key a moment after it starts to listen.
 
 ## A stand-in Android TV
 
 ```sh
 cargo run -p androidtv --features testing --example fake-androidtv   # 127.0.0.1:6466 and :6467, Cast on :8009; prints each pairing code
 ```
+
+It is a Shield as well. With `-- --adb` it also takes ADB on :5555, and what plays is an app's media session.
 
 In Settings → Integrations choose Add integration → Android TV, set Address to `127.0.0.1`: pairing starts at once,
 the keyboard opens, and the fake prints `pairing code: XXXXXX`. Type that code and press Pair (a wrong one stays on the
@@ -111,7 +120,7 @@ like, to Power under Global control. The code is random, so in a steps file use 
 
 `cargo run -p r3cui -- --demo` (or `UC_DEMO=1`, or `--record` without `--live`) runs the real session with nothing
 to connect to: an in-memory setup (`app::demo::integration::modules()`) puts the Demo driver behind global volume and source
-and every input's remote, and behind Kodi's screen, and a made-up remote stands in for the core (battery, Wi-Fi to
+and every input's remote, and behind Silo's screen, and a made-up remote stands in for the core (battery, Wi-Fi to
 join; keys `c` charger, `z` asleep, `x` every driver down). Nothing is written to `config/`. All the made-up values
 are in `crates/r3cui/src/app/demo/data.rs`; the `--shots` stills read the same ones. `R3CUI_LANGUAGE=de_DE` starts it in
 another language, as the remote's own setting would: take the tour in it to see that the longer words still fit.
@@ -158,10 +167,22 @@ it turned on, from the clocks, differs from what `last-boot` in the data folder 
 (`SLINT_LIVE_PREVIEW=1` + `--features slint/live-preview`): saving any `.slint` file under `crates/r3cui/ui/` reloads
 the running window. Rust edits need a restart; with `watchexec` installed the script does that too.
 
-## A real Kodi
+## A real Silo
 
-Kodi is a driver: add it in Settings → Integrations with its host and ports. Kodi needs "Allow remote control via HTTP"
-and remote control from other systems enabled (HTTP 8080, WebSocket 9090 by default).
+Silo is a driver: add it in Settings → Integrations with its address and approve the code. `crates/integrations/silo` says
+what it uses of Silo's API, and `src/lan` how it reaches a TV at home. A server on this machine (`127.0.0.1`) is taken for
+a fake, and no TV is looked for at home.
+
+`scripts/silo-remote-interop.sh <checkout of Silo-Server/silo-apple>` tries that link against Silo's own code: it builds a
+stand-in Apple TV from the app's Swift files (macOS only). Run it when either side of the link changes.
+
+Silo's artwork (`crates/r3cui/ui/assets/silo`, `docs/images/silo/brand`) is used as https://siloserver.org/brand#usage allows:
+the files are never edited, and a test holds their sums.
+
+## Kodi
+
+This version does not list Kodi. Its crate is still here: the tour's sample library is read with it, and `kodi::driver::INTEGRATION` in
+`crates/r3cui/src/app/registry.rs` would bring it back.
 
 `scripts/sim.sh kodi` starts the community Kodi *core integration* (`albator78/kodi-integration`) in the simulator and
 registers it with the core. r3cui doesn't use it; it is only there to try the simulator's own configurator.

@@ -1,6 +1,7 @@
 //! Runs the drivers `modules.json` sets up and routes between them and the frontend: global control to its
 //! bindings, keys and the stage to the current input's slots. The frontend sees ports and inputs, never a driver.
 
+use r3cui_sdk::infrared::Infrared;
 use r3cui_sdk::api::{Activate, Driver, KeyLight, Power, PowerIntent, PowerPort, RemoteKey, SourceIntent, SourcePort, Sources, Stage, Status, UiIntent, Voice, VoiceIntent, VoicePort, Volume, VolumeIntent, VolumePort};
 use crate::config::{Binding, DriverEntry, Modules, Role};
 use crate::inputs::{self, Input};
@@ -48,6 +49,8 @@ pub struct Host {
     starts: u64,
     /// The UI slot told it is on screen, and whether it was told the remote is awake.
     shown: Option<(String, bool)>,
+    /// The remote's own infrared, while its core is there.
+    infrared: Option<Arc<dyn Infrared>>,
 }
 
 impl Host {
@@ -66,6 +69,7 @@ impl Host {
             forwarders: Vec::new(),
             starts: 0,
             shown: None,
+            infrared: None,
         };
         host.apply(modules);
         host
@@ -91,6 +95,7 @@ impl Host {
                 Some(driver) => {
                     tracing::info!("driver {id} ({}) started", entry.kind);
                     self.starts += 1;
+                    driver.infrared(self.infrared.clone());
                     self.running.insert(id.clone(), Running { entry: entry.clone(), driver, start: self.starts });
                 }
                 None => tracing::warn!("driver {id}: no driver type {:?}", entry.kind),
@@ -101,6 +106,41 @@ impl Host {
         }
         self.modules = modules;
         self.bind();
+    }
+
+    /// The remote's core is there with its infrared, or gone: the drivers that send with it are told.
+    pub fn set_infrared(&mut self, infrared: Option<Arc<dyn Infrared>>) {
+        self.infrared = infrared;
+        for r in self.running.values() {
+            r.driver.infrared(self.infrared.clone());
+        }
+    }
+
+    /// What the driver `id` is called: its own name when there can be several of its type, else its type's.
+    pub fn name_of(&self, id: &str) -> String {
+        let Some(entry) = self.modules.drivers.get(id) else { return id.to_string() };
+        let Some(spec) = self.registry.spec(&entry.kind) else { return id.to_string() };
+        entry.text(r3cui_sdk::api::NAME).filter(|_| spec.many).unwrap_or_else(|| spec.name.to_string())
+    }
+
+    /// Takes credentials the drivers have renewed by themselves into the setup, for it to be saved; the drivers run on.
+    /// Whether there were any.
+    pub fn keep_renewed(&mut self) -> bool {
+        let mut any = false;
+        for (id, r) in &mut self.running {
+            let Some(renewed) = r.driver.renewed() else { continue };
+            let Some(spec) = self.registry.spec(&r.entry.kind) else { continue };
+            for (key, value) in renewed.borrow().iter() {
+                if spec.field(key).is_some() && r.entry.text(key).as_deref() != Some(value) {
+                    self.modules.set_field(id, spec.field(key).expect("just found"), value);
+                    any = true;
+                }
+            }
+            if let Some(entry) = self.modules.drivers.get(id) {
+                r.entry = entry.clone();
+            }
+        }
+        any
     }
 
     fn bind(&mut self) {
@@ -136,6 +176,9 @@ impl Host {
             watch_all.push(forward(r.driver.status(), changed.clone()));
             if let Some(ui) = r.driver.ui() {
                 watch_all.push(forward(ui.view, changed.clone()));
+            }
+            if let Some(renewed) = r.driver.renewed() {
+                watch_all.push(forward(renewed, changed.clone()));
             }
         }
         self.forwarders = watch_all;
@@ -268,7 +311,7 @@ impl Host {
 
     /// One row per driver set up: its instance id, its name and how it is.
     pub fn statuses(&self) -> Vec<(String, String, Status)> {
-        self.running.iter().map(|(id, r)| (id.clone(), r.driver.spec().name.to_string(), r.driver.status().borrow().clone())).collect()
+        self.running.iter().map(|(id, r)| (id.clone(), self.name_of(id), r.driver.status().borrow().clone())).collect()
     }
 
     /// Where the driver `id` reaches its device, as set up.
@@ -410,6 +453,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn credentials_a_driver_renews_are_kept_without_restarting_it() {
+        use crate::testing::{FAKE_PAIRABLE, FAKE_PAIRABLE_CREDENTIAL};
+        let fakes = Fakes::default();
+        let mut m = Modules::default();
+        m.add_driver(FAKE_PAIRABLE.id, Default::default());
+        let mut host = Host::new(fakes.registry(), m);
+        assert!(!host.keep_renewed(), "nothing renewed yet");
+        let mut changes = host.changes();
+        changes.mark_unchanged();
+        fakes.get(FAKE_PAIRABLE.id).renew(vec![(FAKE_PAIRABLE_CREDENTIAL, "new".into())]);
+        tokio::time::timeout(Duration::from_secs(2), changes.changed()).await.expect("the frontend hears of it").unwrap();
+        assert!(host.keep_renewed());
+        assert_eq!(host.modules().drivers[FAKE_PAIRABLE.id].text(FAKE_PAIRABLE_CREDENTIAL).as_deref(), Some("new"));
+        assert!(!host.keep_renewed(), "kept once");
+        host.apply(host.modules().clone());
+        assert_eq!(fakes.started(FAKE_PAIRABLE.id), 1, "it runs on with them");
+    }
+
+    #[tokio::test]
     async fn keys_go_to_the_current_inputs_remote_slot() {
         let (host, fakes) = setup();
         let (global, player) = (fakes.get(FAKE_GLOBAL.id), fakes.get(FAKE_PLAYER.id));
@@ -427,7 +489,7 @@ mod tests {
     async fn volume_and_source_go_to_their_bindings() {
         let (host, fakes) = setup();
         let global = fakes.get(FAKE_GLOBAL.id);
-        global.set_volume(Volume { level: 40, max: 72, muted: false });
+        global.set_volume(Volume { level: 40, max: 72, muted: false, floor_db: None, blind: false });
         assert_eq!(host.volume().map(|v| v.level), Some(40));
         assert!(host.send_volume(VolumeIntent::Up));
         assert!(host.send_source(SourceIntent::Select("TV".into())));
@@ -568,5 +630,33 @@ mod tests {
         m.set_field(FAKE_PLAYER.id, FAKE_PLAYER.field(FAKE_HOST).unwrap(), "elsewhere");
         host.apply(m);
         assert_eq!(fakes.started(FAKE_PLAYER.id), 2, "a changed one restarts");
+    }
+
+    /// The remote's infrared, as a driver is handed it: nothing is asked of it here.
+    struct Blaster;
+    impl Infrared for Blaster {
+        fn emitters(&self) -> r3cui_sdk::infrared::Answer<Vec<r3cui_sdk::infrared::Emitter>> {
+            Box::pin(async { Ok(Vec::new()) })
+        }
+        fn send(&self, _: &str, _: Option<&str>, _: &r3cui_sdk::infrared::Code) -> r3cui_sdk::infrared::Answer<()> {
+            Box::pin(async { Ok(()) })
+        }
+        fn learn(&self, _: &str) -> r3cui_sdk::infrared::Answer<r3cui_sdk::infrared::Code> {
+            Box::pin(std::future::pending())
+        }
+    }
+
+    #[tokio::test]
+    async fn drivers_have_the_remotes_infrared_while_its_core_is_there() {
+        let (mut host, fakes) = setup();
+        assert!(!fakes.get(FAKE_PLAYER.id).has_infrared());
+        host.set_infrared(Some(Arc::new(Blaster)));
+        assert!(fakes.get(FAKE_PLAYER.id).has_infrared());
+        let mut m = host.modules().clone();
+        m.add_another(crate::testing::FAKE_DEVICE.id, Default::default());
+        host.apply(m);
+        assert!(fakes.get(crate::testing::FAKE_DEVICE.id).has_infrared(), "one started later has it from the start");
+        host.set_infrared(None);
+        assert!(!fakes.get(FAKE_PLAYER.id).has_infrared());
     }
 }

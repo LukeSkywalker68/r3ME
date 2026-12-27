@@ -1,0 +1,3 @@
+# Silo's own artwork and notice: byte for byte as Silo supplies them, on every system.
+crates/r3cui/ui/assets/silo/* -text
+docs/images/silo/brand/* -text

@@ -3,6 +3,7 @@ import { Control } from "../../globals/control.slint";
 import { Fx } from "../../globals/fx.slint";
 import { Sample } from "../../globals/sample.slint";
 import { R3Wordmark } from "../../marks/brand.slint";
+import { Art } from "../../marks/icons.slint";
 import { VoiceScreen } from "../../overlays/voice-screen.slint";
 import { Library } from "../../stage/library.slint";
 import { PlayingScreen } from "../../stage/playing-screen.slint";
@@ -133,7 +134,8 @@ export component Welcome inherits Rectangle {
         accent: Theme.accent;
         opacity: 0.7 * right-fade.value;
         MiniStage {
-            icon: Control.input-icon;
+            // Behind a veil, where artwork may not be.
+            icon: Art.is(Control.input-icon) ? "" : Control.input-icon;
             volume: Control.volume;
             muted: Control.muted;
         }

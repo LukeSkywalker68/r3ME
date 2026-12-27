@@ -27,9 +27,11 @@ pub static SPEC: Spec = Spec {
         Field { key: field::TOKEN, label: "Access token", kind: FieldKind::Secret, required: true, default: None },
         Field { key: field::SELF_SIGNED, label: "Allow self-signed certificate", kind: FieldKind::Toggle, required: false, default: None },
     ],
-    provides: Provides { global: true, remote: false, ui: false, power: false, voice: true, actions: true },
+    provides: Provides { global: true, voice: true, actions: &[TargetKind::Script, TargetKind::Button, TargetKind::Scene], ..Provides::NOTHING },
     address: Some(field::URL),
     pairing: None,
+    many: false,
+    taught: None,
 };
 
 /// What the app lists to carry this integration.
@@ -37,6 +39,8 @@ pub const INTEGRATION: r3cui_sdk::Integration = r3cui_sdk::Integration { spec: &
 
 /// The top of a media player's volume.
 const FULL: i32 = 100;
+/// Receivers whose volume is dB + 80 (Denon, Marantz) read so in decibels; Home Assistant does not say which are.
+const FLOOR_DB: i32 = -80;
 /// How long Home Assistant may take to hear and answer once the audio starts.
 const VOICE_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -76,6 +80,8 @@ fn domains(kind: TargetKind) -> &'static [&'static str] {
         TargetKind::Sensor => &[SENSOR, INPUT_NUMBER],
         // Pipelines are not entities: `targets` asks for them by name.
         TargetKind::Pipeline => &[],
+        // Other devices'.
+        TargetKind::Profile | TargetKind::App | TargetKind::Command | TargetKind::Emitter => &[],
         TargetKind::Script => &[SCRIPT],
         TargetKind::Button => &[BUTTON],
         TargetKind::Scene => &[SCENE],
@@ -94,7 +100,7 @@ fn status_of(link: &Link) -> Status {
 
 fn volume_of(s: &HaState, target: &EntityId) -> Option<Volume> {
     let player = MediaPlayer(s.entities.get(target)?);
-    Some(Volume { level: (player.volume_level()? * 100.0).round() as i32, max: FULL, muted: player.muted().unwrap_or(false) })
+    Some(Volume { level: (player.volume_level()? * 100.0).round() as i32, max: FULL, muted: player.muted().unwrap_or(false), floor_db: Some(FLOOR_DB), blind: false })
 }
 
 fn power_of(s: &HaState, target: &EntityId) -> Option<Power> {

@@ -59,7 +59,12 @@ fn wake(app: &AppWindow) {
 /// (`/proc/sys/kernel/random/boot_id`) is not there in the UI's sandbox on the remote.
 fn booted_at() -> Option<u64> {
     use rustix::time::{clock_gettime, ClockId};
-    let booted = u64::try_from(clock_gettime(ClockId::Realtime).tv_sec - clock_gettime(ClockId::Boottime).tv_sec).ok();
+    // A Mac has no Boottime; its Monotonic is the one that counts time asleep.
+    #[cfg(target_os = "macos")]
+    const SINCE_BOOT: ClockId = ClockId::Monotonic;
+    #[cfg(not(target_os = "macos"))]
+    const SINCE_BOOT: ClockId = ClockId::Boottime;
+    let booted = u64::try_from(clock_gettime(ClockId::Realtime).tv_sec - clock_gettime(SINCE_BOOT).tv_sec).ok();
     if booted.is_none() {
         tracing::warn!("no boot logo: the clock is before the remote turned on");
     }

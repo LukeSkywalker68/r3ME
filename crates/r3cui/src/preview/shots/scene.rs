@@ -5,7 +5,7 @@ use crate::remote::health::{self, Link};
 use crate::app::demo::demo_saved;
 use crate::remote::wifi::{demo_found, LinkInfo};
 use r3cui_sdk::api::{Health, Status};
-use crate::app::demo::data::{self, AUDIO, FILM_LENGTH, FILM_TITLE, INPUTS, KODI, LEVEL_LIMIT, LINKS, RESUME_AT, START_INPUT, START_LEVEL, WIFI_BAND, WIFI_DNS, WIFI_HOME, WIFI_IP, WIFI_MAC, WIFI_RSSI};
+use crate::app::demo::data::{self, AUDIO, FILM_LENGTH, FILM_TITLE, INPUTS, SILO, LEVEL_LIMIT, LINKS, RESUME_AT, START_INPUT, START_LEVEL, WIFI_BAND, WIFI_DNS, WIFI_HOME, WIFI_IP, WIFI_MAC, WIFI_RSSI};
 use std::ops::{Deref, DerefMut};
 
 /// The model a still shows, and the one thing the session derives from drivers that a still sets by hand.
@@ -38,7 +38,7 @@ impl Scene {
             input: var("UC_DEMO_SOURCE").unwrap_or_else(|| START_INPUT.into()),
             inputs: INPUTS
                 .into_iter()
-                .map(|s| InputEntry { id: s.into(), name: s.into(), icon: if s == KODI { kodi::driver::SPEC.icon } else { marks::guess(s).path }, colour: None })
+                .map(|s| InputEntry { id: s.into(), name: s.into(), icon: if s == SILO { silo::driver::SPEC.icon } else { marks::guess(s).path }, colour: None })
                 .collect(),
             title: var("UC_DEMO_TITLE").unwrap_or_else(|| FILM_TITLE.into()),
             duration: FILM_LENGTH.as_secs_f64(),
@@ -67,7 +67,7 @@ impl Scene {
         let health_now = if self.links_down { Health::Down } else { Health::Up };
         let links: Vec<Link> = LINKS.iter().map(|name| Link { name: (*name).into(), status: Status::new(health_now), in_use: true }).collect();
         let mut m = self.model.clone();
-        m.staged = m.input.eq_ignore_ascii_case(KODI);
+        m.staged = m.input.eq_ignore_ascii_case(SILO);
         m.warning = health::warning(&m.wifi_ssid, &links);
         let reach = if self.links_down {
             Reach::Source(Source { name: LINKS[0].into(), icon: homeassistant::driver::SPEC.icon, address: None, status: Status::new(Health::Down) })

@@ -26,6 +26,8 @@ export component NoticeView inherits VerticalLayout {
                 width: Layout.status-logo;
                 Logo {
                     size: Layout.status-logo;
+                    // Artwork as the slim mark, which the dot stays clear of.
+                    alone: true;
                     commands: root.notice.icon;
                     tint: Theme.t2;
                 }

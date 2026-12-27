@@ -82,6 +82,8 @@ pub(crate) fn codec_badge(stream: &str) -> (&'static str, String) {
     let s = format!(" {} ", stream.to_lowercase().replace(['_', '(', ')', ','], " "));
     let has = |words: &[&str]| words.iter().any(|w| s.contains(w));
     let ch = channels(&s);
+    // A music file's says how fine it is rather than how many speakers it is for.
+    let ch = [ch, resolution(&s)].into_iter().find(|t| !t.is_empty()).unwrap_or_default();
     let with = |prefix: &str| [prefix, ch.as_str()].iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join(" ");
     // Dolby and DTS show only their marks; the label names the format.
     if has(&["atmos"]) {
@@ -131,6 +133,13 @@ pub(crate) fn codec_badge(stream: &str) -> (&'static str, String) {
         return ("", with("PCM"));
     }
     ("", stream.trim().to_string())
+}
+/// "24 bit / 96 kHz", or as much of it as "96 khz / 24 bit" and the like say.
+fn resolution(s: &str) -> String {
+    let words: Vec<&str> = s.split_whitespace().collect();
+    let of = |unit: &str| words.windows(2).find(|w| w[1] == unit && w[0].parse::<f64>().is_ok()).map(|w| w[0]);
+    let parts = [of("bit").map(|n| format!("{n} bit")), of("khz").map(|n| format!("{n} kHz"))];
+    parts.into_iter().flatten().collect::<Vec<_>>().join(" / ")
 }
 /// "5.1", "7.1", "Stereo"…, from either a layout or the driver's "N channels".
 pub(crate) fn channels(s: &str) -> String {
@@ -206,5 +215,7 @@ mod tests {
         assert_eq!(badge("DTS:X 7.1"), ("dts", "X 7.1".to_string()));
         assert_eq!(badge("Pcm_S24Le 2 channels"), ("", "PCM Stereo".to_string()));
         assert_eq!(badge("FLAC 2.0"), ("flac", "Stereo".to_string()));
+        assert_eq!(badge("FLAC 96 kHz / 24 bit"), ("flac", "24 bit / 96 kHz".to_string()));
+        assert_eq!(badge("WAV 44.1 kHz"), ("", "PCM 44.1 kHz".to_string()));
     }
 }

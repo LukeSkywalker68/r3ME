@@ -1,0 +1,183 @@
+//! What is asked of a box's shell, and what its answers mean. The formats are AOSP's: `PackageManagerShellCommand` for
+//! the apps, `MediaSessionRecord`, `PlaybackState` and `MediaDescription` for what plays.
+
+use std::time::Duration;
+
+/// The apps a TV's home screen lists.
+pub(crate) const APPS: &str = "cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER";
+
+/// What plays, after how long the box has been up: a session says when its position was true on that clock.
+pub(crate) const PLAYING: &str = "cat /proc/uptime; dumpsys media_session";
+
+/// A package's name, and nothing a shell could read as more.
+pub(crate) fn is_package(name: &str) -> bool {
+    name.contains('.') && !name.starts_with('.') && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_'))
+}
+
+/// Opens an app as the home screen does; `None` for what is no package.
+pub(crate) fn open(package: &str) -> Option<String> {
+    is_package(package).then(|| format!("monkey --pct-syskeys 0 -p {package} -c android.intent.category.LEANBACK_LAUNCHER 1"))
+}
+
+/// Whether the answer to `open` says that it did.
+pub(crate) fn opened(answer: &str) -> bool {
+    answer.lines().any(|line| line.starts_with("Events injected: 1"))
+}
+
+/// The packages in an answer to `APPS`, which has a line `package/activity` for each.
+pub(crate) fn apps(answer: &str) -> Vec<String> {
+    let mut all: Vec<String> = Vec::new();
+    for line in answer.lines().map(str::trim).filter(|line| !line.contains([' ', '='])) {
+        let package = line.split_once('/').map(|(package, _)| package).filter(|p| is_package(p));
+        if let Some(package) = package.filter(|p| !all.iter().any(|known| known == p)) {
+            all.push(package.to_string());
+        }
+    }
+    all
+}
+
+/// An app's media session, as far as a box tells of it: not how long the title is, and no picture.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Session {
+    pub(crate) package: String,
+    pub(crate) title: String,
+    pub(crate) subtitle: String,
+    pub(crate) paused: bool,
+    pub(crate) position: Duration,
+}
+
+/// `PlaybackState`'s numbers for what can be shown as playing: also winding, buffering and skipping.
+const PAUSED: u32 = 2;
+const PLAYS: [u32; 7] = [3, 4, 5, 6, 9, 10, 11];
+const PLAIN_PLAYING: u32 = 3;
+
+/// What an answer to `PLAYING` says is on: what plays, or else what is paused in the app `front`. The box lists its
+/// sessions the most important first.
+pub(crate) fn playing(answer: &str, front: Option<&str>) -> Option<Session> {
+    let up = answer.lines().next().and_then(|line| line.split(' ').next()?.parse::<f64>().ok()).map(|seconds| (seconds * 1000.0) as i64);
+    let (mut package, mut state, mut sessions) = ("", None, Vec::new());
+    for line in answer.lines().map(str::trim) {
+        if let Some(name) = line.strip_prefix("package=") {
+            (package, state) = (name, None);
+        } else if let Some(text) = line.strip_prefix("state=PlaybackState {") {
+            state = State::parse(text);
+        } else if let Some(text) = line.strip_prefix("metadata:") {
+            sessions.extend(state.take().and_then(|state| session(package, &state, text, up)));
+        }
+    }
+    let at = sessions.iter().position(|s| !s.paused).or_else(|| sessions.iter().position(|s| Some(s.package.as_str()) == front))?;
+    Some(sessions.swap_remove(at))
+}
+
+struct State {
+    number: u32,
+    position: i64,
+    speed: f64,
+    updated: i64,
+}
+
+impl State {
+    /// `state=3, position=…`, or since Android 13 `state=PLAYING(3), position=…`, with the opening brace gone.
+    fn parse(text: &str) -> Option<Self> {
+        let field = |name: &str| text.split(", ").find_map(|part| part.strip_prefix(name)?.strip_prefix('='));
+        let state = field("state")?;
+        let number = state.split_once('(').map_or(state, |(_, number)| number.trim_end_matches(')'));
+        Some(Self {
+            number: number.parse().ok()?,
+            position: field("position")?.parse().ok()?,
+            speed: field("speed").and_then(|s| s.parse().ok()).unwrap_or(1.0),
+            updated: field("updated").and_then(|s| s.parse().ok()).unwrap_or_default(),
+        })
+    }
+
+    /// Where it is now: a session says where it was, and when.
+    fn position(&self, up: Option<i64>) -> Duration {
+        let since = up.filter(|_| self.number == PLAIN_PLAYING && self.updated > 0).map_or(0, |up| (up - self.updated).max(0));
+        Duration::from_millis((self.position + (since as f64 * self.speed) as i64).max(0) as u64)
+    }
+}
+
+/// `text` is `size=7, description=<title>, <subtitle>, <description>`, each `null` when it is not known.
+fn session(package: &str, state: &State, text: &str, up: Option<i64>) -> Option<Session> {
+    let paused = state.number == PAUSED;
+    if !paused && !PLAYS.contains(&state.number) {
+        return None;
+    }
+    let (_, description) = text.split_once("description=")?;
+    // From the right: a comma is likelier in a title than in what follows it.
+    let mut parts = description.rsplitn(3, ", ").skip(1).map(|part| if part == "null" { "" } else { part.trim() });
+    let (subtitle, title) = (parts.next()?, parts.next()?);
+    (!title.is_empty()).then(|| Session { package: package.into(), title: title.into(), subtitle: subtitle.into(), paused, position: state.position(up) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_packages_name_reaches_the_shell() {
+        assert_eq!(open("com.netflix.ninja").as_deref(), Some("monkey --pct-syskeys 0 -p com.netflix.ninja -c android.intent.category.LEANBACK_LAUNCHER 1"));
+        for bad in ["", "netflix", "a.b; reboot", "a.b\nreboot", "a.$(reboot)", "a.b/.C", "-p.x", ".a.b", "a.b c", "a.ü"] {
+            assert_eq!(open(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn an_app_that_is_not_there_was_not_opened() {
+        assert!(opened("  bash arg: -p\nEvents injected: 1\n## Network stats: elapsed time=12ms\n"));
+        assert!(!opened("** No activities found to run, monkey aborted.\n"));
+        assert!(!opened("/system/bin/sh: monkey: not found\n"));
+    }
+
+    #[test]
+    fn the_apps_are_read_from_either_form_of_the_answer() {
+        let brief = "3 activities found:\n  Activity #0:\n    priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false\n    com.netflix.ninja/.MainActivity\n  Activity #1:\n    priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false\n    org.siloserver.silo/.tv.MainTvActivity\n  Activity #2:\n    priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false\n    com.netflix.ninja/.Other$Inner\n";
+        assert_eq!(apps(brief), ["com.netflix.ninja", "org.siloserver.silo"]);
+        assert_eq!(apps("com.plexapp.android/com.plexapp.plex.activities.SplashActivity\r\n"), ["com.plexapp.android"]);
+        assert_eq!(apps("No activities found\n"), Vec::<String>::new());
+        assert_eq!(apps("/system/bin/sh: cmd: not found\n"), Vec::<String>::new());
+    }
+
+    fn record(package: &str, state: &str, metadata: &str) -> String {
+        format!("    {package} {package}/media (userId=0)\n      ownerPid=2817, ownerUid=10088, userId=0\n      package={package}\n      launchIntent=null\n      mediaButtonReceiver=null\n      active=true\n      flags=3\n      rating type=0\n      controllers: 4\n      state={state}\n      audioAttrs=AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_MOVIE flags=0x0 tags= bundle=null\n      volumeType=1, controlType=2, max=0, current=0\n      metadata: {metadata}\n      queueTitle=null, size=0\n")
+    }
+
+    fn state(number: &str, position: i64, speed: f64, updated: i64) -> String {
+        format!("PlaybackState {{state={number}, position={position}, buffered position=0, speed={speed:?}, updated={updated}, actions=1078, custom actions=[], active item id=-1, error=null}}")
+    }
+
+    fn answer(records: &[String]) -> String {
+        format!("5000.25 9000.50\nMEDIA SESSION SERVICE (dumpsys media_session)\n\n2 sessions listeners.\nUser Records:\nRecord for full_user=0\n  Sessions Stack - have {} sessions:\n{}\nAudio playback (lastly played comes first)\n", records.len(), records.concat())
+    }
+
+    #[test]
+    fn what_plays_is_told_with_where_it_is_by_now() {
+        let film = record("org.siloserver.silo", &state("3", 60_000, 1.0, 4_990_250), "size=6, description=Hello, Dolly!, Gene Kelly, null");
+        let film = playing(&answer(&[film]), None).unwrap();
+        assert_eq!((film.package.as_str(), film.title.as_str(), film.subtitle.as_str(), film.paused), ("org.siloserver.silo", "Hello, Dolly!", "Gene Kelly", false));
+        assert_eq!(film.position, Duration::from_secs(70), "ten seconds have passed since it said so");
+        let newer = record("a.b", &state("PLAYING(3)", 60_000, 2.0, 4_990_250), "size=1, description=Film, null, null");
+        assert_eq!(playing(&answer(&[newer]), None).map(|s| (s.subtitle, s.position)), Some((String::new(), Duration::from_secs(80))));
+    }
+
+    #[test]
+    fn a_paused_session_counts_only_for_the_app_in_front() {
+        let paused = record("com.spotify.tv.android", &state("PAUSED(2)", 30_000, 0.0, 1), "size=3, description=Song, Band, Album");
+        let quiet = record("com.android.bluetooth", "null", "null");
+        let all = answer(&[quiet, paused.clone()]);
+        assert_eq!(playing(&all, Some("com.google.android.tvlauncher")), None);
+        let shown = playing(&all, Some("com.spotify.tv.android")).unwrap();
+        assert_eq!((shown.title.as_str(), shown.subtitle.as_str(), shown.paused, shown.position), ("Song", "Band", true, Duration::from_secs(30)));
+        let plays = record("a.b", &state("3", -1, 1.0, 0), "size=1, description=Radio, null, null");
+        let both = playing(&answer(&[paused, plays]), Some("com.spotify.tv.android")).unwrap();
+        assert_eq!((both.title.as_str(), both.position), ("Radio", Duration::ZERO), "what plays goes before what is paused");
+    }
+
+    #[test]
+    fn nothing_plays_without_a_title_or_a_state() {
+        for (state, metadata) in [("null".to_string(), "size=1, description=A, null, null"), (state("1", 0, 0.0, 0), "size=1, description=A, null, null"), (state("3", 0, 1.0, 0), "null"), (state("3", 0, 1.0, 0), "size=0, description=null, null, null")] {
+            assert_eq!(playing(&answer(&[record("a.b", &state, metadata)]), Some("a.b")), None, "{state} {metadata}");
+        }
+        assert_eq!(playing("", None), None);
+    }
+}

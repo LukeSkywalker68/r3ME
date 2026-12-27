@@ -35,6 +35,14 @@ pub struct FakeState {
     pub wifi_disabled: bool,
     /// The Wi-Fi commands and updates received, as (message, msg_data).
     pub wifi_calls: Vec<(String, Value)>,
+    /// What infrared is sent with; none for a firmware that does not know the messages.
+    pub ir_emitters: Option<Value>,
+    /// Each `send_ir_cmd`, in order.
+    pub ir_sent: Vec<Value>,
+    /// A dock is learning.
+    pub ir_learning: bool,
+    /// What it heard since it began.
+    pub ir_heard: Vec<Value>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -71,7 +79,37 @@ impl FakeState {
             wifi_status: json!({"wpa_state": "DISCONNECTED"}),
             wifi_disabled: false,
             wifi_calls: Vec::new(),
+            ir_emitters: Some(json!([
+                {"device_id": "remote", "type": "INTERNAL", "name": "Remote 3", "active": true, "ports": []},
+                {"device_id": "dock-1", "type": "DOCK", "name": "Dock", "active": true, "capabilities": {"learning": {"formats": ["HEX"]}}, "ports": [
+                    {"port_id": "1", "name": "Built in"}, {"port_id": "2", "name": "Left", "mode": "NONE"}, {"port_id": "3", "name": "Right", "mode": "IR_BLASTER", "state": "ACTIVE"},
+                ]},
+            ])),
+            ir_sent: Vec::new(),
+            ir_learning: false,
+            ir_heard: Vec::new(),
         }
+    }
+
+    /// The answer to an infrared request, as a code and its data.
+    fn infrared(&mut self, message: &str, data: &Value) -> (i64, Value) {
+        let Some(emitters) = &self.ir_emitters else { return (404, json!({"message": "nope"})) };
+        let known = emitters.as_array().is_some_and(|all| all.iter().any(|e| e["device_id"] == data["device_id"]));
+        let status = |s: &Self| json!({"device_id": data["device_id"], "learning_active": s.ir_learning, "codes": s.ir_heard});
+        match message {
+            messages::GET_IR_EMITTERS => return (200, json!({"paging": {"page": 1, "limit": 100, "count": 2}, "emitters": emitters})),
+            _ if !known => return (404, json!({"code": "NOT_FOUND", "message": "no such emitter"})),
+            messages::SEND_IR_CMD => self.ir_sent.push(data.clone()),
+            messages::START_IR_LEARNING => self.ir_learning = true,
+            messages::STOP_IR_LEARNING => {
+                self.ir_learning = false;
+                let last = status(self);
+                self.ir_heard.clear();
+                return (200, last);
+            }
+            _ => return (200, status(self)),
+        }
+        (200, json!({}))
     }
 
     fn update_info(&self) -> Value {
@@ -231,6 +269,10 @@ impl Peer<Value> for FakeCore {
             Some(messages::SYSTEM_CMD) => {
                 state.system_commands.push(data["command"].as_str().unwrap_or_default().to_string());
                 Reply::say(answer(200, json!({}))).then_close()
+            }
+            Some(message @ (messages::GET_IR_EMITTERS | messages::SEND_IR_CMD | messages::START_IR_LEARNING | messages::GET_IR_LEARNING_STATUS | messages::STOP_IR_LEARNING)) => {
+                let (code, data) = state.infrared(message, data);
+                Reply::say(answer(code, data))
             }
             _ => Reply::say(answer(404, json!({"message": "nope"}))),
         }

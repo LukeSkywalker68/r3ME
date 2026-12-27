@@ -7,7 +7,7 @@ use super::table::TYPING;
 use buttons::{keys, Button};
 use crate::view::screen::Screen;
 use crate::{AppWindow, Control, Kb, Lib, LibMode, Nav, PageId, Picker, Prefs, UiAction, WallStyle};
-use crate::app::demo::data::{ANDROID_TV, KODI, PLAYSTATION, XBOX};
+use crate::app::demo::data::{ANDROID_TV, SILO, PLAYSTATION, XBOX};
 use slint::{ComponentHandle, Model as _};
 use std::rc::Rc;
 use std::time::Duration;
@@ -15,7 +15,7 @@ use std::time::Duration;
 /// Sleep and wake, on the Kodi screen and then on the receiver screen.
 pub(super) fn power_script() -> Vec<(u64, Act)> {
     vec![
-        (300, select_input(KODI)),
+        (300, select_input(SILO)),
         (2200, key("z")),
         (2400, key("z")),
         (2800, key("z")),
@@ -82,14 +82,14 @@ pub(super) fn home_script() -> Vec<(u64, Act)> {
     use slint::platform::WindowEvent;
     let down: fn(&AppWindow) = |a| a.window().dispatch_event(WindowEvent::KeyPressed { text: keys::HOME.into() });
     let up: fn(&AppWindow) = |a| a.window().dispatch_event(WindowEvent::KeyReleased { text: keys::HOME.into() });
-    let kodi = select_input(KODI);
+    let kodi = select_input(SILO);
     vec![(300, kodi), (1800, ui(down)), (120, ui(up)), (1500, ui(down)), (900, ui(up)), (2200, ui(down)), (120, ui(up)), (1800, ui(|_| {}))]
 }
 
 /// Kodi playing: skip back and forward, pause, the slider for volume and a double tap to mute,
 /// then the audio and subtitle pickers.
 pub(super) fn media_script() -> Vec<(u64, Act)> {
-    let kodi = select_input(KODI);
+    let kodi = select_input(SILO);
     vec![
         (300, kodi),
         (1800, tap_at(116.0, 580.0)),
@@ -118,7 +118,7 @@ pub(super) fn media_script() -> Vec<(u64, Act)> {
 /// The three layers: a track picker over the playing film, the volume overlay over that, the
 /// menu over the stage, and the power hold over everything.
 pub(super) fn layers_script() -> Vec<(u64, Act)> {
-    let kodi = select_input(KODI);
+    let kodi = select_input(SILO);
     vec![
         (300, kodi),
         (1500, tap_at(132.0, 746.0)),
@@ -139,13 +139,13 @@ pub(super) fn layers_script() -> Vec<(u64, Act)> {
 /// Main stage to main stage: stop and play on Kodi, change input, and the receiver off and on.
 pub(super) fn stages_script() -> Vec<(u64, Act)> {
     vec![
-        (300, select_input(KODI)),
+        (300, select_input(SILO)),
         (1800, button(Button::Stop)),
         (1600, button(Button::Play)),
         (1800, select_input(PLAYSTATION)),
         (1600, select_input(XBOX)),
         (1600, select_input(ANDROID_TV)),
-        (1600, select_input(KODI)),
+        (1600, select_input(SILO)),
         (1600, power_key(true)),
         (1500, power_key(false)),
         (2000, power_key(true)),
@@ -227,7 +227,7 @@ pub(super) fn wall_script() -> Vec<(u64, Act)> {
     let load: Act = {
         let shelf = movies.clone();
         Box::new(move |app, tx| {
-            let _ = tx.send(UiAction::SelectInput(KODI.into()));
+            let _ = tx.send(UiAction::SelectInput(SILO.into()));
             shelf.list(app, "MOVIES");
             app.global::<Lib>().set_focus(4);
         })
@@ -241,7 +241,7 @@ pub(super) fn feature_script() -> Vec<(u64, Act)> {
     let movies = Rc::new(shelf("movies"));
     let focus = movies.focus();
     let load: Act = Box::new(move |app, tx| {
-        let _ = tx.send(UiAction::SelectInput(KODI.into()));
+        let _ = tx.send(UiAction::SelectInput(SILO.into()));
         movies.list(app, "MOVIES");
         app.global::<Lib>().set_focus(focus);
     });
@@ -254,7 +254,7 @@ pub(super) fn walls_script() -> Vec<(u64, Act)> {
     let load: Act = {
         let shelf = movies.clone();
         Box::new(move |app, tx| {
-            let _ = tx.send(UiAction::SelectInput(KODI.into()));
+            let _ = tx.send(UiAction::SelectInput(SILO.into()));
             shelf.list(app, "MOVIES");
         })
     };
@@ -296,7 +296,7 @@ pub(super) fn picker_script() -> Vec<(u64, Act)> {
 
 pub(super) fn lava_script() -> Vec<(u64, Act)> {
     vec![
-        (200, select_input(KODI)),
+        (200, select_input(SILO)),
         (4500, select_input(PLAYSTATION)),
         (4000, select_input(XBOX)),
         (4000, select_input(ANDROID_TV)),
@@ -356,7 +356,7 @@ pub(super) fn script(name: Option<&str>) -> Vec<(u64, Act)> {
         (1400, button(Button::VolumeUp)),
         (320, button(Button::VolumeUp)),
         (320, button(Button::VolumeUp)),
-        // Open the input list, walk up to KODI, select it.
+        // Open the input list, walk up to SILO, select it.
         (1300, ui(|a| a.go_to(PageId::Inputs, a.global::<Control>().get_input_index()))),
         (800, ui(|a| a.global::<Nav>().invoke_move(-1))),
         (380, ui(|a| a.global::<Nav>().invoke_move(-1))),
@@ -390,7 +390,7 @@ pub(super) fn script(name: Option<&str>) -> Vec<(u64, Act)> {
         (1400, ui(|a| a.global::<Control>().invoke_select_input(PLAYSTATION.into()))),
         (1700, ui(|a| a.global::<Control>().invoke_select_input(XBOX.into()))),
         (1700, ui(|a| a.global::<Control>().invoke_select_input(ANDROID_TV.into()))),
-        (1700, ui(|a| a.global::<Control>().invoke_select_input(KODI.into()))),
+        (1700, ui(|a| a.global::<Control>().invoke_select_input(SILO.into()))),
         (1600, ui(|_| {})),
     ]
 }

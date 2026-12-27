@@ -2,7 +2,7 @@ import { Control } from "../globals/control.slint";
 import { Menu } from "../globals/menu.slint";
 import { Onboard } from "../globals/onboard.slint";
 import { Sample } from "../globals/sample.slint";
-import { Glyph, Icons, Logo } from "../marks/icons.slint";
+import { Art, Glyph, Icons, Logo } from "../marks/icons.slint";
 import { Layout, Motion, Theme, Type } from "../theme.slint";
 import { HoldKind, MiniView, PhysicalKey, VoiceStage } from "../types.slint";
 import { OffView } from "../stage/off.slint";
@@ -24,6 +24,7 @@ export component MiniStage inherits Rectangle {
     Logo {
         y: 330px;
         size: 140px;
+        alone: true;
         commands: root.icon;
         tint: Theme.t2-muted;
     }
@@ -119,6 +120,7 @@ export component MiniScreen inherits Rectangle {
     MiniNavBar {
         in-menu: Onboard.mini == MiniView.menu;
         mark: root.mark;
-        mark-shown: Onboard.mini == MiniView.menu || Onboard.mini == MiniView.inputs;
+        // Artwork would be smaller here than its owner allows.
+        mark-shown: (Onboard.mini == MiniView.menu || Onboard.mini == MiniView.inputs) && !Art.is(root.mark);
     }
 }

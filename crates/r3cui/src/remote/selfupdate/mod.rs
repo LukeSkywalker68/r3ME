@@ -9,14 +9,15 @@ use std::io::{Read, Write};
 use std::path::Path;
 use std::time::Duration;
 
-pub(crate) const REPO_PATH: &str = "github.com/jackhric/r3cui";
+/// Where this build's own releases are. Not r3cui's: its next release would take the Silo integration away again.
+pub(crate) const REPO_PATH: &str = "github.com/LukeSkywalker68/r3ME";
 /// The file in a release that the remote installs: `r3cui-<version>.tar.gz`, as `packaging/pack.sh` names it.
 pub(crate) fn asset_name(version: &Version) -> String {
     format!("r3cui-{version}.tar.gz")
 }
 /// Overrides `LATEST_URL`: a stand-in for GitHub's API in tests and on the desktop.
 pub(crate) const LATEST_URL_ENV: &str = "UC_RELEASES_URL";
-const LATEST_URL: &str = "https://api.github.com/repos/jackhric/r3cui/releases/latest";
+const LATEST_URL: &str = "https://api.github.com/repos/LukeSkywalker68/r3ME/releases/latest";
 const USER_AGENT: &str = "r3cui";
 const DIGEST_PREFIX: &str = "sha256:";
 const CHECK_TIMEOUT: Duration = Duration::from_secs(15);

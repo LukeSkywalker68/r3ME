@@ -1,5 +1,5 @@
 import { Onboard } from "../../globals/onboard.slint";
-import { Glyph, Icons, Logo } from "../../marks/icons.slint";
+import { Art, Glyph, Icons, Logo } from "../../marks/icons.slint";
 import { UcMark, Brand } from "../../marks/brand.slint";
 import { Layout, Motion, Theme, Type } from "../../theme.slint";
 import { TourHeading } from "heading.slint";
@@ -16,7 +16,8 @@ component Floater inherits Rectangle {
     width: root.size;
     height: root.size;
     opacity: 0.22 * min(1, min(root.trip * 8, (1 - root.trip) * 8));
-    Logo {
+    // These are faint, which artwork may not be.
+    if !Art.is(root.icon): Logo {
         size: root.size;
         commands: root.icon;
         tint: Theme.t2;
@@ -49,7 +50,8 @@ component Chip inherits Rectangle {
     if !root.uc-mark && root.glyph == "": Logo {
         x: Layout.gap-m;
         y: (parent.height - self.height) / 2;
-        size: Layout.glyph;
+        // The square icon has its mark inside it: a little larger, to read as large as the others.
+        size: self.art ? 30px : Layout.glyph;
         commands: root.icon;
         tint: Theme.text;
     }
@@ -59,7 +61,7 @@ component Chip inherits Rectangle {
         wide: Layout.glyph;
     }
     Text {
-        x: Layout.gap-m * 2 + Layout.glyph;
+        x: Layout.gap-m * 2 + Layout.glyph + (Art.is(root.icon) ? 4px : 0px);
         width: parent.width - self.x - Layout.gap-s;
         text: root.name;
         font-size: Type.small;

@@ -186,6 +186,16 @@ fn main() -> anyhow::Result<()> {
             let _ = tx.send(UiAction::PlayPause);
         }
     });
+    {
+        use r3cui_sdk::api::UiIntent;
+        let wall = app.global::<Lib>();
+        let tx = act_tx.clone();
+        wall.on_touch_title(move |i| drop(tx.send(UiAction::Library(UiIntent::Focus(i.max(0) as usize)))));
+        let tx = act_tx.clone();
+        wall.on_touch_open(move || drop(tx.send(UiAction::Library(UiIntent::Select))));
+        let tx = act_tx.clone();
+        wall.on_touch_back(move || drop(tx.send(UiAction::Library(UiIntent::Back))));
+    }
     app.global::<Control>().on_key({
         let tx = act_tx.clone();
         move |text| {

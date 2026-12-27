@@ -10,16 +10,18 @@ use tokio::sync::{mpsc, watch};
 
 pub const FAKE_HOST: &str = "host";
 
-pub static FAKE_GLOBAL: Spec = Spec { id: "fake-global", name: "Fake", trademark: Trademark::None, icon: "", fields: &[], address: None, provides: Provides { global: true, remote: false, ui: false, power: false, voice: false, actions: true }, pairing: None };
+pub static FAKE_GLOBAL: Spec = Spec { id: "fake-global", name: "Fake", trademark: Trademark::None, icon: "", fields: &[], address: None, provides: Provides { global: true, actions: &[TargetKind::Script, TargetKind::Button, TargetKind::Scene], ..Provides::NOTHING }, pairing: None, many: false, taught: None };
 pub static FAKE_PLAYER: Spec = Spec {
     id: "fake-player",
     name: "Fake",
     trademark: Trademark::None,
     icon: "",
     fields: &[Field { key: FAKE_HOST, label: "Host", kind: FieldKind::Text, required: true, default: None }],
-    provides: Provides { global: false, remote: true, ui: true, power: false, voice: false, actions: false },
+    provides: Provides { remote: true, ui: true, ..Provides::NOTHING },
     address: Some(FAKE_HOST),
     pairing: None,
+    many: false,
+    taught: None,
 };
 
 pub const FAKE_PAIRABLE_CREDENTIAL: &str = "credential";
@@ -32,9 +34,25 @@ pub static FAKE_PAIRABLE: Spec = Spec {
         Field { key: FAKE_HOST, label: "Host", kind: FieldKind::Text, required: true, default: None },
         Field { key: FAKE_PAIRABLE_CREDENTIAL, label: "Credential", kind: FieldKind::Credential, required: false, default: None },
     ],
-    provides: Provides { global: false, remote: true, ui: true, power: true, voice: false, actions: false },
+    provides: Provides { remote: true, ui: true, power: true, ..Provides::NOTHING },
     address: None,
-    pairing: Some(CodePairing { code_len: 6 }),
+    pairing: Some(Pairing::Typed { code_len: 6 }),
+    many: false,
+    taught: None,
+};
+
+/// A device by itself: global volume, inputs and power, taught its keys, and there may be several.
+pub static FAKE_DEVICE: Spec = Spec {
+    id: "fake-device",
+    name: "Device",
+    trademark: Trademark::None,
+    icon: "",
+    fields: &[Field { key: NAME, label: "Name", kind: FieldKind::Text, required: true, default: Some("Device") }],
+    provides: Provides { remote: true, volume: true, source: true, power: true, actions: &[TargetKind::Command], ..Provides::NOTHING },
+    address: None,
+    pairing: None,
+    many: true,
+    taught: Some(Taught { keys: &[TaughtKey { id: "up", label: "Up", section: "Arrows" }, TaughtKey { id: "down", label: "Down", section: "" }] }),
 };
 
 #[derive(Clone)]
@@ -50,6 +68,11 @@ struct Inner {
     keys: (mpsc::UnboundedSender<RemoteKey>, Mutex<mpsc::UnboundedReceiver<RemoteKey>>),
     bound: Mutex<Vec<String>>,
     activations: Mutex<Vec<(String, mpsc::UnboundedReceiver<Activate>)>>,
+    renewed: watch::Sender<Paired>,
+    /// What the next lessons end with.
+    lessons: Mutex<Vec<Result<String, String>>>,
+    tried: Mutex<Vec<String>>,
+    infrared: Mutex<Option<Arc<dyn r3cui_sdk::infrared::Infrared>>>,
 }
 
 fn drain<T>(rx: &Mutex<mpsc::UnboundedReceiver<T>>) -> Vec<T> {
@@ -74,6 +97,10 @@ impl FakeDriver {
             keys: (ktx, Mutex::new(krx)),
             bound: Mutex::default(),
             activations: Mutex::default(),
+            renewed: watch::channel(Vec::new()).0,
+            lessons: Mutex::default(),
+            tried: Mutex::default(),
+            infrared: Mutex::default(),
         }))
     }
 
@@ -95,6 +122,25 @@ impl FakeDriver {
 
     pub fn set_stage(&self, s: Stage) {
         self.0.ui.0.send_replace(s);
+    }
+
+    /// The driver has renewed its credentials by itself.
+    pub fn renew(&self, fields: Paired) {
+        self.0.renewed.send_replace(fields);
+    }
+
+    /// What the next lesson ends with; one with nothing left to give waits for ever.
+    pub fn teach(&self, code: Result<&str, &str>) {
+        self.0.lessons.lock().unwrap().push(code.map(str::to_string).map_err(str::to_string));
+    }
+
+    /// The keys tried out, in order.
+    pub fn tried(&self) -> Vec<String> {
+        self.0.tried.lock().unwrap().clone()
+    }
+
+    pub fn has_infrared(&self) -> bool {
+        self.0.infrared.lock().unwrap().is_some()
     }
 
     pub fn keys(&self) -> Vec<RemoteKey> {
@@ -172,6 +218,30 @@ impl Driver for FakeDriver {
     fn ui(&self) -> Option<UiPort> {
         Some(self.0.ui.2.clone())
     }
+
+    fn renewed(&self) -> Option<watch::Receiver<Paired>> {
+        Some(self.0.renewed.subscribe())
+    }
+
+    fn learn(&self) -> Option<Lesson> {
+        let mut lessons = self.0.lessons.lock().unwrap();
+        let next = (!lessons.is_empty()).then(|| lessons.remove(0));
+        Some(Box::pin(async move {
+            match next {
+                Some(code) => code,
+                None => std::future::pending().await,
+            }
+        }))
+    }
+
+    fn try_key(&self, id: &str) -> Option<Trial> {
+        self.0.tried.lock().unwrap().push(id.to_string());
+        Some(Box::pin(async { Ok(()) }))
+    }
+
+    fn infrared(&self, remote: Option<Arc<dyn r3cui_sdk::infrared::Infrared>>) {
+        *self.0.infrared.lock().unwrap() = remote;
+    }
 }
 
 /// The fakes a registry started, by driver type, and how often each was started.
@@ -185,6 +255,7 @@ impl Fakes {
                 let spec = match e.kind.as_str() {
                     k if k == FAKE_GLOBAL.id => &FAKE_GLOBAL,
                     k if k == FAKE_PAIRABLE.id => &FAKE_PAIRABLE,
+                    k if k == FAKE_DEVICE.id => &FAKE_DEVICE,
                     _ => &FAKE_PLAYER,
                 };
                 let fake = FakeDriver::new(spec);
@@ -194,7 +265,7 @@ impl Fakes {
                 Arc::new(fake)
             })
         };
-        Registry::new().with(&FAKE_GLOBAL, start(self.clone())).with(&FAKE_PLAYER, start(self.clone())).with(&FAKE_PAIRABLE, start(self.clone()))
+        Registry::new().with(&FAKE_GLOBAL, start(self.clone())).with(&FAKE_PLAYER, start(self.clone())).with(&FAKE_PAIRABLE, start(self.clone())).with(&FAKE_DEVICE, start(self.clone()))
     }
 
     pub fn get(&self, kind: &str) -> FakeDriver {

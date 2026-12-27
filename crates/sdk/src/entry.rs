@@ -4,6 +4,9 @@ use crate::api::{Field, FieldKind};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+/// Where a driver's taught keys are kept in its setup: an object of their codes by key.
+const CODES: &str = "codes";
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DriverEntry {
     #[serde(rename = "type")]
@@ -53,6 +56,32 @@ impl DriverEntry {
         }
     }
 
+    /// The code kept for the key `id` of a driver that is taught its keys.
+    pub fn code(&self, id: &str) -> Option<&str> {
+        self.fields.get(CODES)?.get(id)?.as_str()
+    }
+
+    /// The keys that have a code, in order of their ids.
+    pub fn taught(&self) -> impl Iterator<Item = &str> {
+        self.fields.get(CODES).and_then(Value::as_object).into_iter().flat_map(|codes| codes.keys().map(String::as_str))
+    }
+
+    /// Keeps a key's code, or forgets it.
+    pub fn set_code(&mut self, id: &str, code: Option<&str>) {
+        let codes = self.fields.entry(CODES).or_insert_with(|| Value::Object(Map::new()));
+        if !codes.is_object() {
+            *codes = Value::Object(Map::new());
+        }
+        let map = codes.as_object_mut().expect("just made one");
+        match code {
+            Some(code) => map.insert(id.to_string(), Value::String(code.to_string())),
+            None => map.remove(id),
+        };
+        if map.is_empty() {
+            self.fields.remove(CODES);
+        }
+    }
+
     /// A field's default as it is stored.
     pub fn set_default(&mut self, field: &Field) {
         if let Some(text) = field.default {
@@ -77,6 +106,20 @@ mod tests {
         assert_eq!(e.fields["host"], Value::from("theater.local"));
         e.set(&host, "");
         assert!(!e.fields.contains_key("host"));
+    }
+
+    #[test]
+    fn a_taught_key_can_be_taught_again_and_forgotten() {
+        let mut e = DriverEntry::new("x");
+        assert_eq!((e.code("up"), e.taught().count()), (None, 0));
+        e.set_code("up", Some("HEX:1"));
+        e.set_code("down", Some("HEX:2"));
+        e.set_code("up", Some("HEX:3"));
+        assert_eq!((e.code("up"), e.taught().collect::<Vec<_>>()), (Some("HEX:3"), vec!["down", "up"]));
+        assert_eq!(serde_json::from_str::<DriverEntry>(&serde_json::to_string(&e).unwrap()).unwrap(), e);
+        e.set_code("up", None);
+        e.set_code("down", None);
+        assert_eq!(e, DriverEntry::new("x"), "nothing is left of them");
     }
 
     #[test]

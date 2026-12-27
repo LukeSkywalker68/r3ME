@@ -39,9 +39,11 @@ pub static SPEC: Spec = Spec {
         Field { key: field::USERNAME, label: "Username", kind: FieldKind::Text, required: false, default: None },
         Field { key: field::PASSWORD, label: "Password", kind: FieldKind::Secret, required: false, default: None },
     ],
-    provides: Provides { global: false, remote: true, ui: true, power: false, voice: false, actions: false },
+    provides: Provides { remote: true, ui: true, ..Provides::NOTHING },
     address: Some(field::HOST),
     pairing: None,
+    many: false,
+    taught: None,
 };
 
 /// What the app lists to carry this integration.
@@ -108,6 +110,8 @@ impl Kodi {
                     UiIntent::Seek(by) => spawn_logged("seek", { let k = kodi.clone(); async move { k.seek_by(by).await } }),
                     UiIntent::Audio(i) => pick_audio(&kodi, i),
                     UiIntent::Subtitle(i) => pick_subtitle(&kodi, i),
+                    // The wall mirrors Kodi's own list, which only its keys move.
+                    UiIntent::Focus(_) | UiIntent::Select | UiIntent::Back => {}
                 }
             }
         });

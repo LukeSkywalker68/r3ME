@@ -46,6 +46,7 @@ nav.tabs button[aria-selected="true"] { color: var(--text); border-bottom-color:
 .card { background: var(--raised); border-radius: var(--radius); overflow: hidden; scroll-margin-top: 90px; }
 .card-head { display: flex; align-items: center; gap: 14px; padding: 18px 20px; flex-wrap: wrap; }
 .card-head svg.brand { width: 28px; height: 28px; fill: var(--text); flex: none; }
+.brand.art { width: 32px; height: 32px; flex: none; }
 .card-head h2 { font-size: 18px; font-weight: 500; margin: 0; text-wrap: balance; }
 .card-head .state { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--t2); }
 .row { display: grid; grid-template-columns: minmax(140px, 200px) 1fr; gap: 16px; align-items: center; padding: 14px 20px; border-top: 1px solid var(--hair); }
@@ -166,6 +167,8 @@ function h(tag, attrs, ...kids) {
   return el;
 }
 function svgIcon(path) {
+  /* Silo's own artwork, shown as supplied: https://siloserver.org/brand#usage */
+  if (path === "art:silo") return h("img", { class: "brand art", src: "/art/silo-project-icon.svg", alt: "" });
   const ns = "http://www.w3.org/2000/svg";
   const s = document.createElementNS(ns, "svg");
   s.setAttribute("class", "brand"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true");
@@ -327,7 +330,7 @@ function fieldRow(card, f) {
         const sel = h("select", { id, "data-cur": curKey });
         const name = cur === f.value ? f.value_name : null;
         const build = (list) => {
-          const o = [{ value: NONE, label: "None" }];
+          const o = [{ value: NONE, label: ["profile", "media_player", "emitter"].includes(f.target_kind) ? "Automatic" : "None" }];
           let seen = false;
           for (const t of list) { if (t.id === cur) seen = true; o.push({ value: "t:" + t.id, label: targetLabel(f.target_kind, t) }); }
           if (cur != null && !seen) o.push({ value: "t:" + cur, label: name || cur || "Preferred pipeline" });
@@ -377,6 +380,7 @@ function changedFields(card) {
 function pairRow(card) {
   const st = pairState.get(card.id) || "idle";
   const len = card.pairing.code_len;
+  if (!len) return approveRow(card);
   const row = h("div", { class: "row" });
   const pairBtn = h("button", { class: "btn", type: "button", disabled: st === "waiting", onclick: async () => {
     pairState.set(card.id, "waiting"); setErr("pair:" + card.id, null); renderPanel("intg");
@@ -402,6 +406,29 @@ function pairRow(card) {
   return h("div", {}, row, errBox("pair:" + card.id));
 }
 
+/* The other way round: this page shows the code, and it is approved where the user is signed in already. */
+function approveRow(card) {
+  const st = pairState.get(card.id), path = "/api/integrations/" + encodeURIComponent(card.id) + "/pair", errKey = "pair:" + card.id;
+  const start = async () => {
+    pairState.set(card.id, { waiting: true }); setErr(errKey, null); renderPanel("intg");
+    let shown = null;
+    try { shown = await api("POST", path, {}); pairState.set(card.id, shown); }
+    catch (e) { pairState.delete(card.id); if (e instanceof ApiError) setErr(errKey, e.message); }
+    renderPanel("intg");
+    if (!shown) return;
+    await mutate(errKey, () => api("POST", path + "/code", { code: "" }), "Signed in");
+    if (pairState.get(card.id) === shown) { pairState.delete(card.id); renderPanel("intg"); }
+  };
+  const btn = h("button", { class: "btn", type: "button", disabled: !!(st && st.waiting), onclick: start }, st && st.waiting ? "Asking for a code…" : st ? "New code" : card.status.health === "not_paired" ? "Sign in" : "Sign in again");
+  const row = h("div", { class: "row" }, h("span", { class: "label" }, "Sign-in", h("span", { class: "hint" }, "Save the address first. You approve a code in " + card.name + "; no password is kept here.")), h("div", { class: "secret" }, btn));
+  if (!st || st.waiting) return h("div", {}, row, errBox(errKey));
+  const safe = /^https?:/i.test(st.link);
+  return h("div", {}, row,
+    h("div", { class: "row" }, h("span", { class: "label" }, "Code", h("span", { class: "hint" }, "Waiting for your approval")),
+      h("div", { class: "secret" }, h("strong", { class: "mono" }, st.code), safe ? h("a", { class: "btn", href: st.link, target: "_blank", rel: "noopener" }, "Approve in " + card.name) : null)),
+    errBox(errKey));
+}
+
 function integrationCard(card) {
   const key = "i:" + card.id;
   const foot = confirmRemove.has(card.id)
@@ -424,6 +451,7 @@ function integrationCard(card) {
       h("span", { class: "state" }, h("span", { class: healthDot(card.status.health) }), card.status.text)),
     card.fields.map((f) => fieldRow(card, f)),
     card.pairing ? pairRow(card) : null,
+    card.learned == null ? null : h("div", { class: "row" }, h("span", { class: "label" }, "Keys", h("span", { class: "hint" }, "Learned from another remote, on the remote itself: Settings, Integrations, Manage integrations, " + card.name + ", Keys")), h("div", {}, card.learned ? card.learned + " learned" : "None yet")),
     errBox(key),
     foot);
 }
@@ -454,7 +482,7 @@ function renderGlobal() {
   const p = $("p-global");
   const g = cfg.global;
   const card = h("section", { class: "card bind" }, h("div", { class: "card-head" }, h("h2", {}, "Global control"), h("span", { class: "state" }, "Who answers the remote's own keys")));
-  if (!g.driver) card.append(h("div", { class: "note" }, h("span", { class: "dot wait" }), "Add an integration that can be global control first (for example Home Assistant)."));
+  if (!g.driver && !g.roles.some((r) => r.providers.length)) card.append(h("div", { class: "note" }, h("span", { class: "dot wait" }), "Add an integration that can be global control first: Home Assistant, a receiver, a player or infrared."));
   g.roles.forEach((role) => {
     const id = "g-" + role.role;
     const cur = roleValue(role);

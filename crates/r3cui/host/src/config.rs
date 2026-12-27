@@ -167,10 +167,26 @@ impl Modules {
         self.inputs.retain(|i| !i.is_empty());
     }
 
-    /// Adds a driver of `kind` with its defaults; the instance id is the type's, one per type for now.
+    /// Adds a driver of `kind` with its defaults, unless there is one; the instance id is the type's.
     pub fn add_driver(&mut self, kind: &str, defaults: Map<String, Value>) -> String {
         self.drivers.entry(kind.to_string()).or_insert(DriverEntry { kind: kind.to_string(), fields: defaults });
         kind.to_string()
+    }
+
+    /// Adds one more of a type that goes by names of its own (`Spec::many`): the first has the type's id, those after
+    /// it `kind-2`, `kind-3`, ...
+    pub fn add_another(&mut self, kind: &str, defaults: Map<String, Value>) -> String {
+        let ids = std::iter::once(kind.to_string()).chain((2..).map(|n| format!("{kind}-{n}")));
+        let id = ids.into_iter().find(|id| !self.drivers.contains_key(id)).expect("ids run out last");
+        self.drivers.insert(id.clone(), DriverEntry { kind: kind.to_string(), fields: defaults });
+        id
+    }
+
+    /// Keeps the code a driver was taught for a key, or forgets it.
+    pub fn set_code(&mut self, driver: &str, key: &str, code: Option<&str>) {
+        if let Some(d) = self.drivers.get_mut(driver) {
+            d.set_code(key, code);
+        }
     }
 
     /// Removes a driver and everything that pointed at it.

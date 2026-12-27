@@ -28,7 +28,7 @@ use crate::view::screen::Screen;
 use crate::{Menu, MenuItem, PageId, PowerAction};
 use crate::{InputKind, KbPurpose, Picker};
 use crate::view::software::show as show_software;
-use crate::view::{finish_join, flash_volume, render, set_poster_accent, set_status, show_settings, show_tracks, ui};
+use crate::view::{finish_join, flash_volume, render, set_poster_accent, set_status, show_settings, show_tracks, show_volume_going, ui};
 use coreapi::{CoreEvent, SystemCommand};
 use r3cui_sdk::api::{Health, Media, PairError, Pairer, Stage, Status, UiIntent, VolumeIntent};
 use host::{Host, Input, KnownTargets, Modules, Role, Store};
@@ -58,6 +58,8 @@ pub(crate) struct Frontend {
     settings: Integrations,
     /// The pairing under way, between the device showing its code and the code being checked.
     pairer: Option<Box<dyn Pairer>>,
+    /// The pairing waiting for a verdict, or the lesson waiting for a key, to stop it when the user leaves.
+    waiting: Option<tokio::task::AbortHandle>,
     /// The artwork on show, so it is fetched once per item.
     poster_url: String,
     /// r3cui's and the firmware's updates, and the web configurator.
@@ -71,7 +73,7 @@ impl Frontend {
         let modules = first_modules(&store);
         tracing::info!(drivers = ?modules.drivers.keys().collect::<Vec<_>>(), "modules from {}", store.path.display());
         let known = KnownTargets::load(&store.known_path());
-        Self { host: Host::new(crate::app::registry::registry(), modules), store: Some(store), global: Global::default(), wall: Wall::new(weak), settings: Integrations::with_known(known), pairer: None, poster_url: String::new(), software: Software::new(crate::remote::selfupdate::current_version(), move || software::kept_pin(&data_dir())) }
+        Self { host: Host::new(crate::app::registry::registry(), modules), store: Some(store), global: Global::default(), wall: Wall::new(weak), settings: Integrations::with_known(known), pairer: None, waiting: None, poster_url: String::new(), software: Software::new(crate::remote::selfupdate::current_version(), move || software::kept_pin(&data_dir())) }
     }
 
     /// Back to a first run after the data folder was wiped: the drivers are stopped and set up again as a first launch
@@ -80,15 +82,20 @@ impl Frontend {
         let Some(store) = &self.store else { return };
         let modules = first_modules(store);
         self.settings = Integrations::with_known(KnownTargets::load(&store.known_path()));
-        self.pairer = None;
+        self.give_up();
         self.host.apply(modules);
     }
 
-    /// The demo's drivers, set up in memory. Within a tokio runtime.
+    /// The demo's drivers, set up in memory. Within a tokio runtime. `UC_DEMO_MODULES` names a `modules.json` to use
+    /// instead, to try a real integration behind the made-up remote; it is only read.
     #[cfg(feature = "demo")]
     pub(crate) fn demo(weak: slint::Weak<AppWindow>) -> Self {
-        let modules = crate::app::demo::integration::modules();
-        Self { host: Host::new(crate::app::registry::registry(), modules), store: None, global: Global::default(), wall: Wall::new(weak), settings: Integrations::default(), pairer: None, poster_url: String::new(), software: Software::new(crate::remote::selfupdate::current_version(), demo_pins()) }
+        let own = std::env::var_os("UC_DEMO_MODULES").map(|path| {
+            let text = std::fs::read_to_string(&path).map_err(|e| e.to_string());
+            text.and_then(|t| Modules::parse(&t)).unwrap_or_else(|e| panic!("{}: {e}", path.to_string_lossy()))
+        });
+        let modules = own.unwrap_or_else(crate::app::demo::integration::modules);
+        Self { host: Host::new(crate::app::registry::registry(), modules), store: None, global: Global::default(), wall: Wall::new(weak), settings: Integrations::default(), pairer: None, waiting: None, poster_url: String::new(), software: Software::new(crate::remote::selfupdate::current_version(), demo_pins()) }
     }
 
     /// A browser's request to the web configurator.
@@ -121,13 +128,32 @@ impl Frontend {
         }
     }
 
-    /// Changes from the Integrations pages: saved, then applied.
-    pub(crate) fn apply(&mut self, modules: Modules) {
+    /// Saves what the drivers have renewed by themselves, such as a login session.
+    fn keep_renewed(&mut self) {
+        if self.host.keep_renewed() {
+            self.save_modules(self.host.modules());
+        }
+    }
+
+    fn save_modules(&self, modules: &Modules) {
         if let Some(store) = &self.store {
-            if let Err(e) = store.save(&modules) {
+            if let Err(e) = store.save(modules) {
                 tracing::error!("{}: {e}", store.path.display());
             }
         }
+    }
+
+    /// Stops the pairing or the lesson under way.
+    fn give_up(&mut self) {
+        self.pairer = None;
+        if let Some(waiting) = self.waiting.take() {
+            waiting.abort();
+        }
+    }
+
+    /// Changes from the Integrations pages: saved, then applied.
+    pub(crate) fn apply(&mut self, modules: Modules) {
+        self.save_modules(&modules);
         self.host.apply(modules);
     }
 
@@ -324,12 +350,12 @@ impl Session<'_> {
         let effect = match action {
             Settings::Open => {
                 front.settings.open();
-                front.pairer = None;
+                front.give_up();
                 Effect::Stay
             }
             Settings::OpenForInputs => {
                 front.settings.open_for_inputs(&front.host);
-                front.pairer = None;
+                front.give_up();
                 let focus = front.settings.page(&front.host).focus as i32;
                 ui(weak, move |app| app.go_to(PageId::Integrations, focus));
                 Effect::Stay
@@ -360,6 +386,7 @@ impl Session<'_> {
         match effect {
             Effect::Stay => {}
             Effect::Apply(modules) => front.apply(modules),
+            Effect::GiveUp => front.give_up(),
             Effect::Load { driver, kind } => {
                 front.settings.loading(&driver, kind);
                 show_settings(weak, front.settings.page(&front.host));
@@ -400,7 +427,7 @@ impl Session<'_> {
                 if let Some(modules) = apply {
                     front.apply(modules);
                 }
-                front.pairer = None;
+                front.give_up();
                 let start = front.host.driver(&driver).and_then(|d| d.pair());
                 let later = later.clone();
                 tokio::spawn(async move {
@@ -414,16 +441,38 @@ impl Session<'_> {
             Effect::Finish { code } => match front.pairer.take() {
                 Some(mut pairer) => {
                     let later = later.clone();
-                    tokio::spawn(async move {
+                    let waiting = tokio::spawn(async move {
                         let checked = pairer.finish(&code).await;
                         let _ = later.send(Later::PairChecked(checked, pairer));
                     });
+                    front.waiting = Some(waiting.abort_handle());
                 }
                 None => {
                     let lost = front.settings.pair_checked(Err(PairError::Failed(i18n::tr("Pairing was interrupted").into())), &front.host);
                     self.run(weak, lost, later);
                 }
             },
+            Effect::Learn { driver } => {
+                front.give_up();
+                let lesson = front.host.driver(&driver).and_then(|d| d.learn());
+                let later = later.clone();
+                let waiting = tokio::spawn(async move {
+                    let heard = match lesson {
+                        Some(lesson) => lesson.await,
+                        None => Err(i18n::tr("Set it up first").into()),
+                    };
+                    let _ = later.send(Later::Learned(heard));
+                });
+                front.waiting = Some(waiting.abort_handle());
+            }
+            Effect::Try { driver, key } => {
+                if let Some(trial) = front.host.driver(&driver).and_then(|d| d.try_key(&key)) {
+                    let later = later.clone();
+                    tokio::spawn(async move {
+                        let _ = later.send(Later::Tried(trial.await));
+                    });
+                }
+            }
             Effect::Leave => ui(weak, |app| app.go_to(PageId::Menu, app.global::<Menu>().invoke_row(MenuItem::Integrations))),
             Effect::OpenConfigurator => ui(weak, |app| {
                 app.global::<Configurator>().set_from_integrations(true);
@@ -458,6 +507,8 @@ impl Session<'_> {
             warning,
             volume: g.volume,
             has_volume: host.has_volume(),
+            volume_blind: g.blind,
+            floor_db: g.floor_db,
             volume_reach: reach(Role::Volume),
             power_reach: reach(Role::Power),
             voice_reach: reach(Role::Voice),
@@ -477,6 +528,8 @@ impl Session<'_> {
             position,
             media_format: media.map(|m| m.format.clone()).unwrap_or_default(),
             media_sub: media.map(|m| m.subtitle.clone()).unwrap_or_default(),
+            has_audio: media.is_some_and(|m| !m.audio.is_empty()),
+            has_subtitles: media.is_some_and(|m| !m.subtitles.is_empty()),
             app: stage.app.as_ref().map(|a| a.name.clone()).unwrap_or_default(),
             battery: self.system.battery,
             charging: self.system.charging,
@@ -550,6 +603,7 @@ pub(crate) async fn serve(
 ) -> anyhow::Result<()> {
     let mut bridge = link.bridge();
     let mut session = Session { front, system, wifi, voice: VoiceKey::default(), bridge: bridge.as_ref().map(|r| r.handle.clone()), links_down: false };
+    session.front.host.set_infrared(Some(link.infrared()));
     session.show(weak);
     set_status(weak, true, String::new());
 
@@ -581,6 +635,8 @@ pub(crate) async fn serve(
     let mut changes = session.front.host.changes();
     let mut reported_volume = session.front.host.volume().map(|v| v.level);
     let mut volume_gate = slider::Pacer::new(Duration::from_millis(settings::get().volume_interval_ms.unwrap_or(DEFAULT_VOLUME_GAP_MS)), VOLUME_MAX_WAIT);
+    // What the slides over a volume without a level have not made a press of yet.
+    let mut slid = 0;
     // Spawns the timer a `Send::Later` asks for, or sends at once.
     let pace = |gate: &mut slider::Pacer, send: slider::Send, host: &Host| match send {
         slider::Send::Now(v) => {
@@ -616,6 +672,7 @@ pub(crate) async fn serve(
                 session.show(weak);
             }
             Ok(()) = changes.changed() => {
+                session.front.keep_renewed();
                 session.front.follow_device();
                 let level = session.front.host.volume().map(|v| v.level);
                 if level != reported_volume {
@@ -664,8 +721,9 @@ pub(crate) async fn serve(
                         let front = &mut *session.front;
                         let effect = match started {
                             Ok(pairer) => {
+                                let shown = pairer.shown();
                                 front.pairer = Some(pairer);
-                                front.settings.pair_started(Ok(()), &front.host)
+                                front.settings.pair_started(Ok(shown), &front.host)
                             }
                             Err(e) => front.settings.pair_started(Err(e), &front.host),
                         };
@@ -673,12 +731,20 @@ pub(crate) async fn serve(
                     }
                     Later::PairChecked(checked, pairer) => {
                         let front = &mut *session.front;
+                        front.waiting = None;
                         if checked == Err(PairError::WrongCode) {
                             front.pairer = Some(pairer);
                         }
                         let effect = front.settings.pair_checked(checked, &front.host);
                         session.run(weak, effect, &later_tx);
                     }
+                    Later::Learned(heard) => {
+                        let front = &mut *session.front;
+                        front.waiting = None;
+                        let effect = front.settings.key_learned(heard, &front.host);
+                        session.run(weak, effect, &later_tx);
+                    }
+                    Later::Tried(sent) => session.front.settings.key_tried(sent),
                     Later::Software(event) => software::run(session.front.software.on_event(event, Instant::now()), &link, &later_tx, weak),
                     Later::SendVolume => {
                         let send = volume_gate.due(Instant::now());
@@ -753,6 +819,7 @@ pub(crate) async fn serve(
                             front.global.toggle_mute(&front.host, muted);
                         }
                         Some(Route::Volume(key)) => {
+                            show_volume_going(weak, key == VolumeKey::Up);
                             flash_volume(weak, &overlay);
                             feedback::play(feedback::VOLUME);
                             front.host.send_volume(if key == VolumeKey::Up { VolumeIntent::Up } else { VolumeIntent::Down });
@@ -771,6 +838,9 @@ pub(crate) async fn serve(
                     }
                     UiAction::Seek(by) => {
                         front.host.send_ui(front.current().as_ref(), UiIntent::Seek(by));
+                    }
+                    UiAction::Library(intent) => {
+                        front.host.send_ui(front.current().as_ref(), intent);
                     }
                     UiAction::OpenPicker(p) => {
                         let (rows, current) = tracks(front.stage().media.as_ref(), p);
@@ -818,6 +888,17 @@ pub(crate) async fn serve(
                         });
                     }
                     UiAction::Slider(_) if !global::ready(&front.host, session.links_down, Role::Volume) => flash_volume(weak, &overlay),
+                    UiAction::Slider(slider::Gesture::Steps(n)) if front.global.view(&front.host).blind => {
+                        let presses = global::presses(&mut slid, n);
+                        if presses != 0 {
+                            show_volume_going(weak, presses > 0);
+                            feedback::play(feedback::VOLUME);
+                        }
+                        flash_volume(weak, &overlay);
+                        for _ in 0..presses.abs() {
+                            front.host.send_volume(if presses > 0 { VolumeIntent::Up } else { VolumeIntent::Down });
+                        }
+                    }
                     UiAction::Slider(slider::Gesture::Steps(n)) => {
                         let g = front.global.view(&front.host);
                         let v = slide(g.volume, n, g.volume_max);
@@ -918,6 +999,7 @@ pub(crate) async fn serve(
             }
         }
     }
+    session.front.host.set_infrared(None);
     Ok(())
 }
 

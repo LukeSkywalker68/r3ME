@@ -96,21 +96,10 @@ struct File {
     sound_enabled: Option<bool>,
     sound_volume: Option<f32>,
     wall_style: Option<i32>,
-    kodi: Option<KodiFile>,
-}
-
-/// `"kodi": { "host": "…", "http_port": 8080, "ws_port": 9090 }`
-#[derive(Deserialize, Default, Debug)]
-#[serde(default)]
-struct KodiFile {
-    host: Option<String>,
-    http_port: Option<u16>,
-    ws_port: Option<u16>,
 }
 
 fn parse(text: &str) -> Result<Settings, String> {
     let f: File = serde_json::from_str(text).map_err(|e| e.to_string())?;
-    let kodi = f.kodi.unwrap_or_default();
     let unit = |x: Option<f32>| x.map(|x| x.clamp(0.0, 1.0));
     Ok(Settings {
         accent: f.accent,
@@ -124,12 +113,7 @@ fn parse(text: &str) -> Result<Settings, String> {
         sound_enabled: f.sound_enabled,
         sound_volume: unit(f.sound_volume),
         wall_style: f.wall_style.map(|x| x.clamp(1, 3)),
-        legacy: crate::app::legacy::Legacy {
-            kodi_host: kodi.host,
-            kodi_http_port: kodi.http_port,
-            kodi_ws_port: kodi.ws_port,
-            hidden_inputs: f.hidden_sources,
-        },
+        legacy: crate::app::legacy::Legacy { hidden_inputs: f.hidden_sources },
     })
 }
 
@@ -139,8 +123,8 @@ mod tests {
 
     #[test]
     fn old_settings_are_read_for_a_first_modules_json() {
-        let s = parse(r#"{"hidden_sources": ["NET"], "kodi": {"host": "theater", "ws_port": 9091}}"#).unwrap();
-        let old = crate::app::legacy::Legacy { kodi_host: Some("theater".into()), kodi_ws_port: Some(9091), hidden_inputs: vec!["NET".into()], ..Default::default() };
+        let s = parse(r#"{"hidden_sources": ["NET"], "kodi": {"host": "theater"}}"#).unwrap();
+        let old = crate::app::legacy::Legacy { hidden_inputs: vec!["NET".into()] };
         assert_eq!(s.legacy_modules(), old.modules());
         assert_eq!(parse("{}").unwrap().legacy_modules(), None);
     }
@@ -167,9 +151,9 @@ mod tests {
 
     #[test]
     fn inputs_pick_their_colour() {
-        let s = parse(r##"{"accent": "#FFFFFF", "source_accents": {"kodi": "#FF0000", "PlayStation": "#0000FF"}}"##).unwrap();
+        let s = parse(r##"{"accent": "#FFFFFF", "source_accents": {"silo": "#FF0000", "PlayStation": "#0000FF"}}"##).unwrap();
         assert_eq!(s.accent_for("PLAYSTATION 5"), Some("#0000FF"));
-        assert_eq!(s.accent_for("KODI"), Some("#FF0000"));
+        assert_eq!(s.accent_for("Silo"), Some("#FF0000"));
         assert_eq!(s.accent_for("TV Audio"), Some("#FFFFFF"));
     }
 }

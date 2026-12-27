@@ -1,7 +1,7 @@
 //! The marks an input can wear: one file per section of the picker, each mark named once. All are 24x24 filled SVG
 //! path data, drawn by `Logo`. Most are from the simple-icons set (CC0); Bazzite's is its own (Apache-2.0); the
 //! Nintendo 64 and Dreamcast marks are traced from their logos; the Plex, HDMI, TV and controller marks are r3cui's
-//! drawings. Trademarks belong to their owners.
+//! drawings. Silo's is no path at all but the artwork Silo Media supplies, see `SILO_ART`. Trademarks belong to their owners.
 //!
 //! A new mark is a `const` in its section's file, added to that file's `SECTION`. A new section is a file and a line
 //! in `SECTIONS`. Ids are kept in `modules.json`, so one in use is never renamed.
@@ -17,8 +17,14 @@ pub struct Mark {
     /// What `modules.json` keeps.
     pub id: &'static str,
     pub name: &'static str,
+    /// Path data, or `SILO_ART`.
     pub path: &'static str,
 }
+
+/// In a path's place: Silo's own artwork. Silo allows its logo only as supplied (<https://siloserver.org/brand#usage>),
+/// so it is never filled in one colour, dimmed or covered as the paths are. `Logo` and the web configurator show the
+/// files in `ui/assets/silo` instead, which are Silo's, byte for byte.
+pub const SILO_ART: &str = "art:silo";
 
 pub struct Section {
     pub name: &'static str,
@@ -29,6 +35,11 @@ pub struct Section {
 pub const SECTIONS: [Section; 5] = [general::SECTION, consoles::SECTION, pc::SECTION, linux::SECTION, media::SECTION];
 
 impl Mark {
+    /// Whether it is an owner's artwork rather than a path to fill.
+    pub fn is_art(&self) -> bool {
+        self.path == SILO_ART
+    }
+
     /// The name in the current language: brands keep theirs.
     pub fn label(&self) -> &'static str {
         match self.name {
@@ -54,7 +65,7 @@ impl Section {
 
 pub use consoles::{PLAYSTATION, XBOX};
 pub use general::{CONTROLLER, TV};
-pub use media::KODI;
+pub use media::{KODI, SILO};
 
 /// The mark for an input nothing else is known about.
 pub const GENERIC: &Mark = &general::GENERIC;
@@ -69,10 +80,12 @@ pub fn by_id(id: &str) -> Option<&'static Mark> {
 
 /// A mark found from an input's name, for an input given none and with no driver to give one.
 pub fn guess(name: &str) -> &'static Mark {
-    const WORDS: [(&[&str], &Mark); 6] = [
+    const WORDS: [(&[&str], &Mark); 8] = [
+        (&["silo"], &media::SILO),
         (&["playstation", "ps4", "ps5"], &consoles::PLAYSTATION),
         (&["xbox"], &consoles::XBOX),
-        (&["android", "shield", "google"], &media::ANDROID),
+        (&["shield", "nvidia"], &media::NVIDIA),
+        (&["android", "google"], &media::ANDROID),
         (&["apple"], &media::APPLE),
         (&["bluetooth"], &general::BLUETOOTH),
         (&["heos", "music", "tuner", "phono", "cd"], &general::MUSIC),
@@ -89,15 +102,16 @@ mod tests {
     fn every_mark_has_its_own_id_a_name_and_a_path() {
         let ids: std::collections::BTreeSet<_> = all().map(|m| m.id).collect();
         assert_eq!(ids.len(), all().count(), "an id is used twice");
-        assert!(all().all(|m| !m.name.is_empty() && m.path.starts_with(['M', 'm'])));
+        assert!(all().all(|m| !m.name.is_empty() && (m.is_art() || m.path.starts_with(['M', 'm']))));
         assert!(all().all(|m| by_id(m.id) == Some(m)));
     }
 
     #[test]
     fn a_name_finds_its_brand_or_else_the_generic_mark() {
         assert_eq!(guess("PLAYSTATION 5").id, "playstation");
-        assert_eq!(guess("Nvidia Shield").id, "android");
+        assert_eq!(guess("Nvidia Shield").id, "nvidia");
         assert_eq!(guess("Apple TV").id, "apple");
+        assert_eq!(guess("Silo").id, "silo");
         assert_eq!(guess("CBL/SAT"), GENERIC);
     }
 }

@@ -111,19 +111,19 @@ msgstr "Mégse"
 msgid "{}% Charged"
 msgstr "{}% töltve"
 
-#: ui/overlays/hold.slint ui/pages/inputs.slint ui/pages/onboarding/global-control.slint ui/widgets/mini-screen.slint src/app/integrations.rs src/view/mod.rs
+#: ui/overlays/hold.slint ui/pages/inputs.slint ui/pages/onboarding/global-control.slint ui/widgets/mini-screen.slint src/app/integrations.rs src/app/teaching.rs src/view/mod.rs
 msgid "Inputs"
 msgstr "Bemenetek"
 
-#: ui/overlays/hold.slint ui/pages/menu.slint ui/pages/onboarding/keys.slint ui/widgets/mini-screen.slint src/app/keypad.rs
+#: ui/overlays/hold.slint ui/pages/menu.slint ui/pages/onboarding/keys.slint ui/widgets/mini-screen.slint src/app/keypad.rs src/app/teaching.rs
 msgid "Menu"
 msgstr "Menü"
 
-#: ui/overlays/hold.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint ui/stage/off.slint src/app/integrations.rs src/app/session.rs src/remote/power_saving.rs src/view/clock.rs
+#: ui/overlays/hold.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint ui/stage/off.slint src/app/integrations.rs src/app/session.rs src/app/teaching.rs src/remote/power_saving.rs src/view/clock.rs
 msgid "Off"
 msgstr "Ki"
 
-#: ui/overlays/hold.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint src/app/integrations.rs src/app/software.rs src/view/clock.rs
+#: ui/overlays/hold.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint src/app/integrations.rs src/app/software.rs src/app/teaching.rs src/view/clock.rs
 msgid "On"
 msgstr "Be"
 
@@ -163,6 +163,14 @@ msgstr "Automatikus"
 msgid "Auto brightness"
 msgstr "Automatikus fényerő"
 
+#: ui/pages/integrations.slint
+msgid "Code"
+msgstr "Kód"
+
+#: ui/pages/integrations.slint
+msgid "Scan this with your phone, or open the address below on any device, and approve the sign-in."
+msgstr "Olvasd be a telefonoddal, vagy nyisd meg az alábbi címet bármelyik eszközön, és hagyd jóvá a bejelentkezést."
+
 #: ui/pages/keyboard.slint
 msgid "Wrong password"
 msgstr "Hibás jelszó"
@@ -179,7 +187,7 @@ msgstr "Globális vezérlés"
 msgid "Pick the device that runs your room, usually a receiver or TV. Four things then answer from any screen in {}."
 msgstr "Válaszd ki a szobádat vezérlő eszközt, általában a vevőt vagy a tévét. Így négy dolog bármelyik képernyőről működik."
 
-#: ui/pages/onboarding/global-control.slint ui/pages/onboarding/keys.slint src/app/integrations.rs
+#: ui/pages/onboarding/global-control.slint ui/pages/onboarding/keys.slint src/app/integrations.rs src/app/teaching.rs
 msgid "Volume"
 msgstr "Hangerő"
 
@@ -195,7 +203,7 @@ msgstr "A + és - gombok."
 msgid "Hold Home, then pick one."
 msgstr "Tartsd lenyomva a Home gombot, majd válassz."
 
-#: ui/pages/onboarding/global-control.slint ui/pages/onboarding/keys.slint src/app/integrations.rs src/app/keypad.rs
+#: ui/pages/onboarding/global-control.slint ui/pages/onboarding/keys.slint src/app/integrations.rs src/app/keypad.rs src/app/teaching.rs
 msgid "Power"
 msgstr "Be/ki"
 
@@ -223,7 +231,7 @@ msgstr "Maga beszél az eszközeiddel. Már nem használja az Unfolded Circle in
 msgid "More on the way"
 msgstr "Hamarosan több"
 
-#: ui/pages/onboarding/keys.slint src/app/keypad.rs
+#: ui/pages/onboarding/keys.slint src/app/keypad.rs src/app/teaching.rs
 msgid "Home"
 msgstr "Home"
 
@@ -291,7 +299,7 @@ msgstr "Integráció hozzáadása"
 msgid "Anonymous statistics"
 msgstr "Névtelen statisztika"
 
-#: ui/pages/onboarding.slint src/app/keypad.rs
+#: ui/pages/onboarding.slint src/app/keypad.rs src/app/teaching.rs
 msgid "Back"
 msgstr "Vissza"
 
@@ -299,7 +307,7 @@ msgstr "Vissza"
 msgid "Skip"
 msgstr "Kihagyás"
 
-#: ui/pages/onboarding.slint src/app/keypad.rs src/view/keyboard.rs
+#: ui/pages/onboarding.slint src/app/keypad.rs src/app/teaching.rs src/view/keyboard.rs
 msgid "Next"
 msgstr "Következő"
 
@@ -595,7 +603,7 @@ msgstr "A hálózat nem válaszolt időben."
 msgid "The remote couldn’t start joining it."
 msgstr "A távirányító nem tudta elindítani a csatlakozást."
 
-#: ui/pages/wifi/join-failed.slint src/app/integrations.rs
+#: ui/pages/wifi/join-failed.slint src/app/integrations.rs src/app/teaching.rs
 msgid "Try again"
 msgstr "Újrapróbálkozás"
 
@@ -760,12 +768,28 @@ msgid "Activate a scene"
 msgstr ""
 
 #: src/app/integrations.rs
+msgid "Open an app"
+msgstr "Alkalmazás megnyitása"
+
+#: src/app/integrations.rs
+msgid "Send a command"
+msgstr "Parancs küldése"
+
+#: src/app/integrations.rs
 msgid "Presses"
 msgstr ""
 
 #: src/app/integrations.rs
 msgid "Activates"
 msgstr ""
+
+#: src/app/integrations.rs
+msgid "Opens"
+msgstr "Megnyitja"
+
+#: src/app/integrations.rs
+msgid "Sends"
+msgstr "Küldi"
 
 #: src/app/integrations.rs
 msgid "Runs"
@@ -778,6 +802,14 @@ msgstr ""
 #: src/app/integrations.rs
 msgid "Activates {}"
 msgstr ""
+
+#: src/app/integrations.rs
+msgid "Opens an app on {}"
+msgstr "Alkalmazást nyit meg itt: {}"
+
+#: src/app/integrations.rs
+msgid "Sends a command to {}"
+msgstr "Parancsot küld ide: {}"
 
 #: src/app/integrations.rs
 msgid "Runs {}"
@@ -804,6 +836,10 @@ msgid "{} keys run an action"
 msgstr ""
 
 #: src/app/integrations.rs
+msgid "Keys"
+msgstr "Gombok"
+
+#: src/app/integrations.rs
 msgid "Manage integrations"
 msgstr "Integrációk kezelése"
 
@@ -815,7 +851,7 @@ msgstr "Bemenet törlése"
 msgid "Waiting for the source's inputs"
 msgstr "Várakozás a forrás bemeneteire"
 
-#: src/app/integrations.rs
+#: src/app/integrations.rs src/app/teaching.rs
 msgid "None"
 msgstr "Nincs"
 
@@ -876,6 +912,42 @@ msgid "Access token"
 msgstr "Hozzáférési token"
 
 #: src/app/integrations.rs
+msgid "Profile"
+msgstr "Profil"
+
+#: src/app/integrations.rs
+msgid "Profile PIN"
+msgstr "Profil PIN-kódja"
+
+#: src/app/integrations.rs
+msgid "Play on"
+msgstr "Lejátszás itt"
+
+#: src/app/integrations.rs
+msgid "Send from"
+msgstr "Küldés innen"
+
+#: src/app/integrations.rs
+msgid "Global Caché address"
+msgstr "Global Caché címe"
+
+#: src/app/integrations.rs
+msgid "Developer access (ADB)"
+msgstr "Fejlesztői hozzáférés (ADB)"
+
+#: src/app/integrations.rs
+msgid "Add Home Assistant first"
+msgstr "Előbb add hozzá a Home Assistantot"
+
+#: src/app/integrations.rs
+msgid "Home Assistant, a receiver, a player or infrared"
+msgstr "Home Assistant, erősítő, lejátszó vagy infravörös"
+
+#: src/app/integrations.rs
+msgid "Add a device for it first"
+msgstr "Előbb adj hozzá egy erre való eszközt"
+
+#: src/app/integrations.rs
 msgid "Unknown type"
 msgstr "Ismeretlen típus"
 
@@ -904,10 +976,6 @@ msgid "Custom"
 msgstr ""
 
 #: src/app/integrations.rs
-msgid "Add Home Assistant first"
-msgstr "Előbb add hozzá a Home Assistantot"
-
-#: src/app/integrations.rs
 msgid "Set"
 msgstr "Beállítva"
 
@@ -916,16 +984,24 @@ msgid "Not set"
 msgstr "Nincs beállítva"
 
 #: src/app/integrations.rs
-msgid "Needed"
-msgstr "Szükséges"
-
-#: src/app/integrations.rs
 msgid "Type the code the device shows"
 msgstr "Írd be az eszközön látható kódot"
+
+#: src/app/integrations.rs
+msgid "Shows a code to approve"
+msgstr "Jóváhagyandó kódot mutat"
+
+#: src/app/integrations.rs
+msgid "Needed"
+msgstr "Szükséges"
 
 #: src/app/integrations.rs src/view/keyboard.rs
 msgid "Pair"
 msgstr "Párosítás"
+
+#: src/app/integrations.rs
+msgid "Learned from another remote"
+msgstr "Másik távirányítóról tanulva"
 
 #: src/app/integrations.rs
 msgid "Remove {}"
@@ -1063,59 +1139,59 @@ msgstr "Hibás kód"
 msgid "{} shown"
 msgstr "{} megjelenítve"
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Volume up"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Volume down"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Channel up"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Channel down"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Up"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Down"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Left"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Right"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "OK"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Mute"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Record"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Stop"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Previous"
 msgstr ""
 
-#: src/app/keypad.rs
+#: src/app/keypad.rs src/app/teaching.rs
 msgid "Play"
 msgstr ""
 
@@ -1255,6 +1331,74 @@ msgstr "Rózsaszín"
 msgid "White"
 msgstr "Fehér"
 
+#: src/app/teaching.rs
+msgid "More keys"
+msgstr "További gombok"
+
+#: src/app/teaching.rs
+msgid "Add a key"
+msgstr "Gomb hozzáadása"
+
+#: src/app/teaching.rs
+msgid "Learned"
+msgstr "Megtanulva"
+
+#: src/app/teaching.rs
+msgid "Navigation"
+msgstr "Navigáció"
+
+#: src/app/teaching.rs
+msgid "Channels"
+msgstr "Csatornák"
+
+#: src/app/teaching.rs
+msgid "Playback"
+msgstr "Lejátszás"
+
+#: src/app/teaching.rs
+msgid "{} learned"
+msgstr "{} megtanulva"
+
+#: src/app/teaching.rs
+msgid "Press the key on the other remote"
+msgstr "Nyomd meg a gombot a másik távirányítón"
+
+#: src/app/teaching.rs
+msgid "Point it at your dock or blaster from a few centimetres away, and press the key briefly."
+msgstr "Irányítsd néhány centiméterről a dokkra vagy a jeladóra, és nyomd meg röviden a gombot."
+
+#: src/app/teaching.rs
+msgid "Next key"
+msgstr "Következő gomb"
+
+#: src/app/teaching.rs
+msgid "Learned. Go on with the next one"
+msgstr "Megtanulva. Jöhet a következő"
+
+#: src/app/teaching.rs
+msgid "Try it"
+msgstr "Kipróbálás"
+
+#: src/app/teaching.rs
+msgid "Sends it now"
+msgstr "Most elküldi"
+
+#: src/app/teaching.rs
+msgid "Learn again"
+msgstr "Újratanulás"
+
+#: src/app/teaching.rs
+msgid "From the other remote"
+msgstr "A másik távirányítóról"
+
+#: src/app/teaching.rs
+msgid "Learn"
+msgstr "Tanulás"
+
+#: src/app/teaching.rs
+msgid "Forget"
+msgstr "Elfelejtés"
+
 #: src/main.rs src/view/clock.rs
 msgid "Time server"
 msgstr ""
@@ -1282,6 +1426,30 @@ msgstr "Nem elérhető: {}"
 #: src/remote/health.rs
 msgid "{}: {}"
 msgstr "{}: {}"
+
+#: src/remote/infrared.rs
+msgid "The dock does not answer"
+msgstr "A dokk nem válaszol"
+
+#: src/remote/infrared.rs
+msgid "The dock is no longer there"
+msgstr "A dokk már nincs ott"
+
+#: src/remote/infrared.rs
+msgid "The remote refused it: {}"
+msgstr "A távirányító elutasította: {}"
+
+#: src/remote/infrared.rs
+msgid "The remote did not answer"
+msgstr "A távirányító nem válaszolt"
+
+#: src/remote/infrared.rs
+msgid "Infrared needs firmware 2.10.2 or newer; this remote has {}"
+msgstr "Az infravöröshöz 2.10.2 vagy újabb firmware kell; ezen a távirányítón {} van"
+
+#: src/remote/infrared.rs
+msgid "The dock stopped listening"
+msgstr "A dokk már nem figyel"
 
 #: src/remote/power_saving.rs
 msgid "Never"

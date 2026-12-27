@@ -37,7 +37,7 @@ use host::Role;
 use r3cui_sdk::api::Health as DriverHealth;
 use crate::hardware::backlight;
 use crate::app::global::{volume_db, volume_percent};
-use crate::view::format::{address_label, band_label, codec_badge, codec_logo, playback_times};
+use crate::view::format::{address_label, band_label, clock, codec_badge, codec_logo, playback_times};
 use crate::view::idle::poke;
 use crate::view::stage::stage_change;
 #[cfg(feature = "device")]
@@ -143,6 +143,9 @@ fn choice(r: &crate::app::integrations::Row, section: i32) -> Choice {
     }
 }
 
+/// How large the QR code of a pairing is, in pixels a side.
+const CODE_QR: u32 = 260;
+
 /// Draw the Integrations screen on show, keeping the focus where the logic says.
 pub(crate) fn show_settings(weak: &slint::Weak<AppWindow>, page: crate::app::integrations::Page) {
     ui(weak, move |app| {
@@ -167,6 +170,15 @@ pub(crate) fn show_settings(weak: &slint::Weak<AppWindow>, page: crate::app::int
         let cfg = app.global::<Cfg>();
         cfg.set_note(page.note.as_str().into());
         cfg.set_can_reset(page.reset);
+        let code = page.code.as_ref().map_or("", |c| c.code.as_str());
+        if cfg.get_code() != code {
+            cfg.set_code(code.into());
+            if let Some(c) = &page.code {
+                cfg.set_code_page(c.page.as_str().into());
+                cfg.set_code_qr(qr::image(&c.link, CODE_QR).unwrap_or_default());
+            }
+        }
+        cfg.set_waiting(page.waiting.as_ref().map_or_else(Notice::default, |w| Notice { shown: true, headline: w.headline.as_str().into(), message: w.message.as_str().into(), icon: w.icon.into(), ..Default::default() }));
         cfg.set_keypad(page.keypad.is_some());
         cfg.set_sheet(sheet);
         if let Some(pad) = &page.keypad {
@@ -229,6 +241,10 @@ pub(crate) fn flash_volume(weak: &slint::Weak<AppWindow>, generation: &Arc<Atomi
         }
     });
 }
+/// Which way a volume without a level was last pressed, for the overlay to show in the number's place.
+pub(crate) fn show_volume_going(weak: &slint::Weak<AppWindow>, up: bool) {
+    ui(weak, move |app| app.global::<Control>().set_volume_up(up));
+}
 pub(crate) fn ui(weak: &slint::Weak<AppWindow>, f: impl FnOnce(AppWindow) + Send + 'static) {
     let weak = weak.clone();
     let _ = slint::invoke_from_event_loop(move || {
@@ -285,9 +301,10 @@ pub(crate) fn apply_now(app: &AppWindow, m: &Model) {
     set_charging(app, m.charging);
     // Shown as 0-100 of the volume limit; the dB figure stays the device's own.
     app.global::<Control>().set_volume(volume_percent(m.volume, m.volume_max));
-    app.global::<Control>().set_volume_db(volume_db(m.volume).into());
+    app.global::<Control>().set_volume_db(volume_db(m.volume, m.floor_db).into());
     app.global::<Control>().set_muted(m.muted);
-    app.global::<Control>().set_has_volume(m.has_volume);
+    app.global::<Control>().set_has_volume(m.has_volume && !m.volume_blind);
+    app.global::<Control>().set_volume_blind(m.volume_blind);
     app.global::<Control>().set_volume_notice(notice(Role::Volume, &m.volume_reach));
     app.global::<Control>().set_power_notice(notice(Role::Power, &m.power_reach));
     app.global::<Control>().set_voice_notice(notice(Role::Voice, &m.voice_reach));
@@ -356,7 +373,12 @@ pub(crate) fn apply_now(app: &AppWindow, m: &Model) {
     let known = m.duration > 0.0;
     let times = known.then(|| playback_times(m.position, m.duration, now, ::clock::state().h24));
     app.global::<Playback>().set_progress(if known { (m.position / m.duration) as f32 } else { 0.0 });
-    app.global::<Playback>().set_elapsed(times.as_ref().map_or_else(SharedString::new, |t| t.elapsed.as_str().into()));
+    // With no end in sight, how far it is still counts.
+    let gone = || if m.position > 0.0 { clock(m.position).into() } else { SharedString::new() };
+    app.global::<Playback>().set_elapsed(times.as_ref().map_or_else(gone, |t| t.elapsed.as_str().into()));
+    app.global::<Playback>().set_has_length(known || m.title.is_empty());
+    app.global::<Playback>().set_has_audio(m.has_audio);
+    app.global::<Playback>().set_has_subtitles(m.has_subtitles);
     app.global::<Playback>().set_time_left(times.as_ref().map_or_else(SharedString::new, |t| t.left.as_str().into()));
     app.global::<Playback>().set_ends_at(times.as_ref().map_or_else(SharedString::new, |t| t.ends_at.as_str().into()));
     let (logo, label) = codec_badge(&m.media_format);
