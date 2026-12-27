@@ -1,7 +1,7 @@
 //! A fake core for tests: it signs a client in by its token and answers the requests the UI makes, from state the
 //! test can read and change.
 
-use crate::messages;
+use crate::{messages, PowerMode};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 use r3cui_sdk::ws::testing::{FakeServer, Peer, Reply};
@@ -47,6 +47,9 @@ pub struct FakeState {
     pub ir_learning: bool,
     /// What it heard since it began.
     pub ir_heard: Vec<Value>,
+    pub power_mode: PowerMode,
+    /// Each `set_button_cfg`, in order.
+    pub button_cfgs: Vec<Value>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -94,6 +97,8 @@ impl FakeState {
             ir_sent: Vec::new(),
             ir_learning: false,
             ir_heard: Vec::new(),
+            power_mode: PowerMode::Normal,
+            button_cfgs: Vec::new(),
         }
     }
 
@@ -298,6 +303,15 @@ impl Peer<Value> for FakeCore {
                 Reply::say(answer(200, json!({})))
             }
             Some(messages::GET_WIFI_STATUS) => Reply::say(answer(200, state.wifi_status.clone())),
+            Some(messages::SET_BUTTON_CFG) => {
+                state.button_cfgs.push(data.clone());
+                let done = answer(200, json!({}));
+                // It counts as use, so the remote is back in its normal mode at once.
+                if std::mem::replace(&mut state.power_mode, PowerMode::Normal) == PowerMode::Normal {
+                    return Reply::say(done);
+                }
+                Reply::say_all(vec![json!({"kind": "event", "msg": messages::POWER_MODE_CHANGE, "msg_data": {"mode": "NORMAL"}}).to_string(), done])
+            }
             Some(messages::SYSTEM_CMD) => {
                 state.system_commands.push(data["command"].as_str().unwrap_or_default().to_string());
                 Reply::say(answer(200, json!({}))).then_close()

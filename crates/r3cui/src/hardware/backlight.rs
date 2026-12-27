@@ -15,12 +15,15 @@
 //! let keys = Backlight::start(core);                         // once per core connection
 //! keys.show(Keys::all(Rgb(232, 52, 58)).into());             // repeats are not re-sent
 //! keys.show(Light::Rainbow);                                 // animated here, on the wall clock
+//! keys.on_power_mode(PowerMode::LowPower);                   // nothing is sent until it is back to normal
 //! ```
 //!
 //! Things about the core's `set_button_cfg` worth knowing: it accepts unknown zone names without
-//! lighting anything, and it only repaints the zones an update names. It also dims the keys by
-//! itself when the remote idles, and on waking restores only the zones it was last given, so
-//! every change of power mode calls for a full repaint ([`Backlight::repaint`]). It has no fade of
+//! lighting anything, and it only repaints the zones an update names. It counts as somebody using the
+//! remote: sent while the remote idles or saves power, it brings it back to normal, screen and all (seen
+//! with firmware 2.15.0). So nothing is sent meanwhile, not even to switch the keys off as the window goes
+//! dark; the core does that by itself. On waking it restores only the zones it was last given, which
+//! calls for a full repaint ([`Backlight::on_power_mode`]). It has no fade of
 //! its own, so colour changes are crossfaded here by sending the colours in between ([`FADE`]).
 //! One message carries one colour, so a frame costs a message per distinct colour among the zones that
 //! changed; the rainbow is quantised into [`BANDS`] colours and paced by [`PER_MESSAGE`].
@@ -28,6 +31,7 @@
 use crate::Control;
 use crate::Sys;
 use crate::{AppWindow, Onboard, OnboardStep, Theme};
+use coreapi::PowerMode;
 use r3cui_sdk::api::{KeyLight, KeyMode};
 use serde_json::json;
 use slint::ComponentHandle;
@@ -41,6 +45,10 @@ const FADE_TICK: Duration = Duration::from_millis(40);
 /// What one message to the core is allowed to cost in time; a frame of many colours is spread over it.
 const PER_MESSAGE: Duration = Duration::from_millis(16);
 const RETRY: Duration = Duration::from_secs(1);
+/// How long the window gets, once the remote is awake, to say what the keys are to show now: until then it says dark.
+const WINDOW_WAKES: Duration = Duration::from_millis(300);
+/// The core restores its own idea of the keys as it wakes; they are painted over again once it has.
+const REPAINT_AFTER_WAKE: Duration = Duration::from_millis(400);
 
 const RAINBOW_PERIOD: f32 = 6.0;
 /// How many turns of the hue wheel fit down the keypad.
@@ -246,13 +254,22 @@ impl Default for Fader {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+struct Wanted {
+    light: Light,
+    /// Goes up when the keys are to be painted whatever the core is believed to show.
+    generation: u64,
+    /// The remote is not in its normal power mode, and the keys are the core's.
+    held: bool,
+}
+
 /// Handle to the task that keeps the remote's keys showing the latest request.
 #[derive(Clone)]
-pub struct Backlight(Arc<watch::Sender<(Light, u64)>>);
+pub struct Backlight(Arc<watch::Sender<Wanted>>);
 
 impl Backlight {
     pub fn start(core: coreapi::Core) -> Self {
-        let (tx, mut wanted) = watch::channel((Light::Keys(Keys::OFF), 0u64));
+        let (tx, mut wanted) = watch::channel(Wanted { light: Light::Keys(Keys::OFF), generation: 0, held: false });
         tokio::spawn(async move {
             let origin = Instant::now();
             let mut fader = Fader::new();
@@ -260,7 +277,16 @@ impl Backlight {
             let mut painted: Option<Zones> = None;
             let mut last_generation = 0u64;
             loop {
-                let (light, generation) = *wanted.borrow_and_update();
+                let Wanted { light, generation, held } = *wanted.borrow_and_update();
+                if held {
+                    if wanted.changed().await.is_err() {
+                        break;
+                    }
+                    if !wanted.borrow().held {
+                        let _ = tokio::time::timeout(WINDOW_WAKES, wanted.wait_for(|w| w.light != light || w.held)).await;
+                    }
+                    continue;
+                }
                 if generation != last_generation {
                     last_generation = generation;
                     painted = None;
@@ -294,12 +320,30 @@ impl Backlight {
     }
 
     pub fn show(&self, light: Light) {
-        self.0.send_if_modified(|(l, _)| std::mem::replace(l, light) != light);
+        self.0.send_if_modified(|w| std::mem::replace(&mut w.light, light) != light);
     }
 
-    /// Paint every zone again, whatever the core is believed to show.
-    pub fn repaint(&self) {
-        self.0.send_modify(|(_, generation)| *generation += 1);
+    /// The remote's power mode, at the start and whenever it changes.
+    pub fn on_power_mode(&self, mode: PowerMode) {
+        match mode {
+            PowerMode::Normal => {
+                self.repaint();
+                let keys = self.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(REPAINT_AFTER_WAKE).await;
+                    if !keys.0.borrow().held {
+                        keys.repaint();
+                    }
+                });
+            }
+            PowerMode::Idle | PowerMode::LowPower | PowerMode::Suspend => self.0.send_modify(|w| w.held = true),
+            PowerMode::Unknown => {}
+        }
+    }
+
+    /// The keys are ours: paint every zone, whatever the core is believed to show.
+    fn repaint(&self) {
+        self.0.send_modify(|w| (w.generation, w.held) = (w.generation + 1, false));
     }
 }
 
@@ -327,7 +371,7 @@ async fn paint_zones(core: &coreapi::Core, painted: Option<Zones>, frame: Zones)
     for (colour, zones) in &groups {
         let names: Vec<String> = zones.iter().map(|z| format!("ZONE_{z}")).collect();
         let cfg = json!({ "static_color": { "rgb": [colour.0, colour.1, colour.2], "zones": names } });
-        ok &= matches!(core.request("set_button_cfg", cfg).await, Ok(r) if r.is_ok());
+        ok &= matches!(core.request(coreapi::messages::SET_BUTTON_CFG, cfg).await, Ok(r) if r.is_ok());
     }
     ok.then_some(groups.len())
 }
@@ -454,6 +498,60 @@ mod tests {
         assert_eq!(keys_for(UiState { requested: KeyLight { mode: KeyMode::Follow, colour: blue }, ..state() }, ACCENT), Keys::all(ACCENT));
         let off = KeyLight { mode: KeyMode::Off, colour: blue };
         assert_eq!(keys_for(UiState { requested: off, power_hold: Some(true), ..state() }, ACCENT), Keys::OFF);
+    }
+
+    /// The stand-in for the core is as firmware 2.15.0 is: whatever it is told about the keys brings it out of power saving.
+    #[tokio::test]
+    async fn the_keys_are_left_alone_while_the_remote_saves_power() {
+        let (server, state) = coreapi::testing::FakeCore::start("t").await;
+        let cfg = coreapi::Config { url: format!("ws://{}", server.addr()), token: "t".into(), basic_auth: None };
+        let (core, mut events) = coreapi::connect(cfg).await.unwrap();
+        let keys = Backlight::start(core);
+        // Whether each message lit the keys, since last asked.
+        let told = || std::mem::take(&mut state.lock().unwrap().button_cfgs).iter().map(|c| c["static_color"]["rgb"] != json!([0, 0, 0])).collect::<Vec<bool>>();
+        let mode = |to: PowerMode| {
+            state.lock().unwrap().power_mode = to;
+            keys.on_power_mode(to);
+        };
+        let wait = |ms| tokio::time::sleep(Duration::from_millis(ms));
+
+        keys.show(Keys::all(ACCENT).into());
+        wait(600).await;
+        assert_eq!(told().last(), Some(&true), "lit in use");
+
+        for asleep in [PowerMode::Idle, PowerMode::LowPower, PowerMode::Suspend] {
+            mode(asleep);
+            // The window goes dark, and something else asks for another colour.
+            keys.show(Keys::OFF.into());
+            wait(200).await;
+            keys.show(Light::Rainbow);
+            wait(200).await;
+            keys.show(Keys::OFF.into());
+            wait(500).await;
+            assert_eq!((told(), state.lock().unwrap().power_mode), (vec![], asleep), "not a word, and it sleeps on");
+
+            // A key is pressed, and the window says a moment later that it is back.
+            mode(PowerMode::Normal);
+            wait(150).await;
+            keys.show(Keys::all(ACCENT).into());
+            wait(700).await;
+            let told = told();
+            assert!(!told.is_empty() && told.iter().all(|lit| *lit), "lit again, with no flash of dark: {told:?}");
+        }
+        while let Ok(event) = events.try_recv() {
+            assert_ne!(event.msg, coreapi::messages::POWER_MODE_CHANGE, "nothing woke it");
+        }
+
+        // Woken on its charger the window may stay dark, and in normal mode the keys follow it.
+        mode(PowerMode::LowPower);
+        keys.show(Keys::OFF.into());
+        mode(PowerMode::Normal);
+        wait(900).await;
+        assert_eq!(told().last(), Some(&false));
+        mode(PowerMode::Unknown);
+        keys.show(Keys::all(ACCENT).into());
+        wait(500).await;
+        assert_eq!(told().last(), Some(&true), "a mode this does not know changes nothing");
     }
 
     #[test]

@@ -22,6 +22,7 @@ pub const GET_VOICE_ASSISTANTS: &str = "get_voice_assistants";
 pub const GET_API_ACCESS: &str = "get_api_access";
 pub const SET_API_ACCESS: &str = "set_api_access";
 pub const SET_POWER_MODE: &str = "set_power_mode";
+pub const SET_BUTTON_CFG: &str = "set_button_cfg";
 pub const GET_POWER_SAVING_CFG: &str = "get_power_saving_cfg";
 pub const SET_POWER_SAVING_CFG: &str = "set_power_saving_cfg";
 pub const SYSTEM_CMD: &str = "system_cmd";

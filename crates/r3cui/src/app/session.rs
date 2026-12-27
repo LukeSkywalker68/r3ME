@@ -46,7 +46,6 @@ const WIFI_REFRESH_AFTER_JOIN: Duration = Duration::from_millis(500);
 const WIFI_REFRESH_AFTER_BAND_SWITCH: Duration = Duration::from_secs(10);
 const WIFI_REFRESH_AFTER_SCAN: Duration = Duration::from_secs(6);
 const WIFI_REFRESH_AFTER_ACTION: Duration = Duration::from_millis(800);
-const KEYS_REPAINT_AFTER_WAKE: Duration = Duration::from_millis(400);
 
 /// What outlives a core reconnect: the drivers and what the screen keeps of them.
 pub(crate) struct Frontend {
@@ -654,6 +653,9 @@ pub(crate) async fn serve(
     let mut volume_gate = slider::Pacer::new(Duration::from_millis(settings::get().volume_interval_ms.unwrap_or(DEFAULT_VOLUME_GAP_MS)), VOLUME_MAX_WAIT);
     // What the slides over a volume without a level have not made a press of yet.
     let mut slid = 0;
+    if let (Some(keys), Some(mode)) = (&keys, session.system.mode) {
+        keys.on_power_mode(mode);
+    }
     // Spawns the timer a `Send::Later` asks for, or sends at once.
     let pace = |gate: &mut slider::Pacer, send: slider::Send, host: &Host| match send {
         slider::Send::Now(v) => {
@@ -786,13 +788,9 @@ pub(crate) async fn serve(
                 tracing::debug!(msg = %ev.msg, cat = ?ev.cat, data = %ev.data, "event");
                 match ev.typed() {
                     CoreEvent::PowerModeChange(p) => {
-                        if let (true, Some(keys)) = (session.system.on_power_mode(&p), keys.clone()) {
-                            keys.repaint();
-                            // The core restores its own idea of the keys as it wakes; paint over it again once it has.
-                            tokio::spawn(async move {
-                                tokio::time::sleep(KEYS_REPAINT_AFTER_WAKE).await;
-                                keys.repaint();
-                            });
+                        session.system.on_power_mode(&p);
+                        if let Some(keys) = &keys {
+                            keys.on_power_mode(p.mode);
                         }
                         session.show(weak);
                     }

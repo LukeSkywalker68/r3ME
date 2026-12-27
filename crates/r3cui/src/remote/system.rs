@@ -13,6 +13,8 @@ pub(crate) struct System {
     pub(crate) battery: i32,
     pub(crate) charging: bool,
     pub(crate) awake: bool,
+    /// None until the core has said.
+    pub(crate) mode: Option<PowerMode>,
     /// Whether to go dark when the remote sleeps. A desktop build looks at a remote that is usually asleep on its
     /// dock, so it only follows the remote's power state when asked to.
     follow_power: bool,
@@ -28,14 +30,15 @@ impl System {
         let battery = power.pointer("/battery/capacity").or(charger.get("capacity")).and_then(Value::as_i64).unwrap_or(100) as i32;
         let supply = |v: &Value| v.get("power_supply").or_else(|| v.pointer("/battery/power_supply")).and_then(Value::as_bool);
         let follow_power = crate::remote::model::on_remote() || std::env::var_os("UC_FOLLOW_POWER").is_some();
-        let mut s = Self { battery, charging: on_charger(supply(&power).or_else(|| supply(&charger))).unwrap_or(false), awake: true, follow_power, power_saving: None };
-        s.awake = s.is_awake(power.get("mode").and_then(|m| serde_json::from_value(m.clone()).ok()));
+        let mode = power.get("mode").and_then(|m| serde_json::from_value(m.clone()).ok());
+        let mut s = Self { battery, charging: on_charger(supply(&power).or_else(|| supply(&charger))).unwrap_or(false), awake: true, mode, follow_power, power_saving: None };
+        s.awake = s.is_awake(mode);
         s
     }
 
     #[cfg(feature = "demo")]
     pub(crate) fn demo() -> Self {
-        Self { battery: crate::app::demo::data::BATTERY, charging: false, awake: true, follow_power: true, power_saving: Some(crate::app::demo::data::POWER_SAVING) }
+        Self { battery: crate::app::demo::data::BATTERY, charging: false, awake: true, mode: None, follow_power: true, power_saving: Some(crate::app::demo::data::POWER_SAVING) }
     }
 
     // IDLE only dims the display; treating it as asleep would black out a screen still in use.
@@ -43,14 +46,13 @@ impl System {
         !self.follow_power || !matches!(mode, Some(PowerMode::LowPower | PowerMode::Suspend))
     }
 
-    /// Whether the remote just woke up.
-    pub(crate) fn on_power_mode(&mut self, p: &PowerModeChange) -> bool {
+    pub(crate) fn on_power_mode(&mut self, p: &PowerModeChange) {
         tracing::info!(mode = ?p.mode, "power mode");
-        self.awake = self.is_awake(Some(p.mode));
+        self.mode = Some(p.mode);
+        self.awake = self.is_awake(self.mode);
         if let Some(on) = on_charger(p.on_charger()) {
             self.charging = on;
         }
-        p.mode == PowerMode::Normal
     }
 
     pub(crate) fn on_battery(&mut self, b: &BatteryStatus) {
