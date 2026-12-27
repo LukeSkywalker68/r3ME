@@ -162,7 +162,7 @@ pub(crate) fn own_mark(host: &Host, input: &Input) -> &'static str {
 /// An input as the screen shows it: with the mark and colour the user gave it, or else the mark of the driver in its
 /// slots, or else one found from its name.
 pub(crate) fn entry(host: &Host, input: Input) -> InputEntry {
-    let icon = input.icon.as_deref().and_then(marks::by_id).map_or_else(|| own_mark(host, &input), |m| m.path);
+    let icon = input.icon.as_deref().and_then(|i| host.modules().mark(i)).map_or_else(|| own_mark(host, &input), |m| m.path);
     let colour = input.colour.as_deref().and_then(swatch::by_id);
     InputEntry { id: input.id, name: input.name, icon, colour }
 }

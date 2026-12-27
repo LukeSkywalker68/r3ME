@@ -2,7 +2,7 @@
 //! desktop the folder is `./config`, which also holds `settings.json` and the fakes' files, none of them r3cui's to
 //! delete.
 
-use crate::app::{boot, onboarding, prefs};
+use crate::app::{boot, logos, onboarding, prefs};
 use crate::configurator;
 use host::config::{KNOWN_FILE, MODULES_FILE};
 use crate::remote::software::UPDATE_FOLDER;
@@ -11,7 +11,7 @@ use std::path::Path;
 /// Everything r3cui writes into the data folder, each next to the temp file it is written through. Not the marker
 /// that tells the next start to switch the core's web configurator off again (`remote::software`): that is a debt to
 /// the core, not r3cui's own data, and erasing it would leave the web configurator on.
-const FILES: [&str; 10] = [MODULES_FILE, KNOWN_FILE, prefs::FILE, clock::FILE, configurator::FILE, configurator::LEGACY_FILE, onboarding::SEEN, boot::LAST_BOOT, UPDATE_FOLDER, statistics::FILE];
+const FILES: [&str; 11] = [MODULES_FILE, KNOWN_FILE, prefs::FILE, clock::FILE, configurator::FILE, configurator::LEGACY_FILE, onboarding::SEEN, boot::LAST_BOOT, UPDATE_FOLDER, statistics::FILE, logos::FOLDER];
 
 const WRITTEN_THROUGH_TEMP: [&str; 5] = [MODULES_FILE, KNOWN_FILE, prefs::FILE, clock::FILE, statistics::FILE];
 
@@ -65,6 +65,8 @@ mod tests {
         }
         std::fs::create_dir_all(dir.join(UPDATE_FOLDER)).unwrap();
         std::fs::write(dir.join(UPDATE_FOLDER).join("r3cui-0.3.0.tar.gz"), "x").unwrap();
+        std::fs::create_dir_all(dir.join(logos::FOLDER)).unwrap();
+        std::fs::write(dir.join(logos::FOLDER).join("0123456789abcdef.png"), "x").unwrap();
         for name in FILES {
             assert!(dir.join(name).exists(), "the test wrote no {name}");
         }

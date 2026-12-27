@@ -721,10 +721,11 @@ impl Integrations {
             Screen::Input(id) => match input_of(host, id) {
                 Some(i) => {
                     let slot = |d: &Option<String>| d.as_deref().map_or(i18n::tr("Nothing").to_string(), |d| name_of(host, d));
+                    let mark = i.icon.as_deref().and_then(|icon| host.modules().mark(icon));
                     let renamed = !i.custom && i.name != i.id;
                     let mut rows = vec![
                         Row { value: i.name.clone(), chevron: true, dot: if renamed { Dot::Changed } else { Dot::None }, ..row(i18n::tr("Name")) },
-                        Row { icon: i.icon.as_deref().and_then(marks::by_id).map_or_else(|| own_mark(host, &i), |m| m.path), value: i.icon.as_deref().and_then(marks::by_id).map_or(automatic(), |m| m.label()).into(), chevron: true, ..row(icon_row()) },
+                        Row { icon: mark.map_or_else(|| own_mark(host, &i), |m| m.path), value: mark.map_or(automatic(), |m| m.label()).into(), chevron: true, ..row(icon_row()) },
                         Row { value: i.colour.as_deref().and_then(swatch::by_id).map_or(automatic(), |s| s.name()).into(), chevron: true, ..row(colour_row()) },
                         Row { checked: !i.hidden, ..row(i18n::tr("Show in the list")) },
                         row(i18n::tr("Move up")),
@@ -876,9 +877,10 @@ impl Integrations {
             Screen::PickIcon(Marked::Input(id)) => {
                 let Some(input) = input_of(host, id) else { return Vec::new() };
                 let auto = GridItem { name: automatic(), mark: own_mark(host, &input), checked: input.icon.is_none(), ..Default::default() };
-                let marks = marks::SECTIONS.iter().flat_map(|s| s.marks.iter().map(move |m| (s.label(), m)));
-                let marks = marks.map(|(section, m)| GridItem { section, name: m.label(), mark: m.path, checked: input.icon.as_deref() == Some(m.id), ..Default::default() });
-                std::iter::once(auto).chain(marks).collect()
+                let marks = host.modules().marks().map(|(section, m)| GridItem { section, name: m.label(), mark: m.path, checked: input.icon.as_deref() == Some(m.id), ..Default::default() });
+                let mut tiles: Vec<GridItem> = std::iter::once(auto).chain(marks).collect();
+                tiles.insert(upload_tile(host.modules()), GridItem { section: marks::own_section(), name: i18n::tr("Upload a logo"), mark: PLUS, ..Default::default() });
+                tiles
             }
             Screen::PickColour(id) => {
                 let current = input_of(host, id).and_then(|i| i.colour);
@@ -1229,7 +1231,13 @@ impl Integrations {
             }
             Screen::PickIcon(Marked::Input(id)) => {
                 // The first tile is Automatic: no mark of its own.
-                m.set_icon(&id, at.checked_sub(1).and_then(|i| marks::all().nth(i)).map(|mark| mark.id.to_string()));
+                let upload = upload_tile(&m);
+                if at == upload {
+                    return Effect::OpenConfigurator;
+                }
+                let nth = if at > upload { at - 1 } else { at };
+                let mark = nth.checked_sub(1).and_then(|i| m.marks().nth(i)).map(|(_, mark)| mark.id.to_string());
+                m.set_icon(&id, mark);
                 self.pop();
                 Effect::Apply(m)
             }
@@ -1459,6 +1467,15 @@ impl Integrations {
             Effect::Stay
         }
     }
+}
+
+/// A plus, as a mark.
+const PLUS: &str = "M10.9 4.5h2.2v6.4h6.4v2.2h-6.4v6.4h-2.2v-6.4H4.5v-2.2h6.4z";
+
+/// Where in an input's icon picker the tile stands that leads to the page logos are uploaded on: after Automatic and the
+/// logos there are.
+fn upload_tile(m: &Modules) -> usize {
+    1 + m.logos.len()
 }
 
 /// The marks a key's action can wear, with their sections: all but an owner's artwork, which stands for that owner's
@@ -1798,10 +1815,12 @@ mod tests {
 
         tap(&mut ui, &mut host, icon_row());
         let page = ui.page(&host);
-        assert!(page.rows.is_empty() && page.grid.len() == 1 + marks::all().count());
+        assert!(page.rows.is_empty() && page.grid.len() == 2 + marks::all().count());
         assert_eq!((page.grid[0].name, page.grid[0].checked, page.focus), (automatic(), true, 0));
         assert_eq!(page.grid[0].mark, marks::guess("Shield").path, "Automatic shows the mark it would have");
-        assert_eq!(page.grid[1].section, marks::SECTIONS[0].name);
+        assert_eq!((page.grid[1].section, page.grid[1].name, page.grid[2].section), ("Your own", "Upload a logo", marks::SECTIONS[0].name));
+        assert!(matches!(ui.pick(1, &host), Effect::OpenConfigurator), "where a logo is uploaded");
+        assert_eq!(ui.page(&host).grid.len(), page.grid.len(), "and back here from there");
         let nvidia = page.grid.iter().position(|t| t.name == "Nvidia").unwrap();
         pick_tile(&mut ui, &mut host, nvidia);
         assert_eq!(host.current(&id).unwrap().icon.as_deref(), Some("nvidia"));
@@ -1809,6 +1828,16 @@ mod tests {
         tap(&mut ui, &mut host, icon_row());
         assert_eq!(ui.page(&host).focus, nvidia, "opens on the one it has");
         ui.back();
+
+        // One that was uploaded is the first of all, and is given like any other.
+        let mut m = host.modules().clone();
+        m.add_logo("own:7", "Our TV");
+        host.apply(m);
+        tap(&mut ui, &mut host, icon_row());
+        let page = ui.page(&host);
+        assert_eq!((page.grid[1].section, page.grid[1].name, page.grid[1].mark, page.focus), ("Your own", "Our TV", "own:7", nvidia + 1));
+        pick_tile(&mut ui, &mut host, 1);
+        assert_eq!((host.current(&id).unwrap().icon.as_deref(), ui.page(&host).rows[1].value.as_str(), ui.page(&host).rows[1].icon), (Some("own:7"), "Our TV", "own:7"));
 
         tap(&mut ui, &mut host, colour_row());
         let green = ui.page(&host).grid.iter().position(|t| t.name == "Green").unwrap();

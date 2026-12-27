@@ -714,6 +714,10 @@ msgid "Pacific Ocean"
 msgstr ""
 
 #: marks/src/lib.rs
+msgid "Your own"
+msgstr ""
+
+#: marks/src/lib.rs
 msgid "Generic"
 msgstr ""
 
@@ -1135,6 +1139,10 @@ msgstr ""
 
 #: src/app/integrations.rs
 msgid "When held"
+msgstr ""
+
+#: src/app/integrations.rs
+msgid "Upload a logo"
 msgstr ""
 
 #: src/app/integrations.rs

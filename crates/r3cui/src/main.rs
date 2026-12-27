@@ -180,6 +180,10 @@ fn main() -> anyhow::Result<()> {
             let _ = tx.send(f(s.into()));
         }
     };
+    app.global::<Art>().on_own({
+        let (weak, dir) = (app.as_weak(), app::session::data_dir());
+        move |icon, small| app::logos::picture(&dir, &icon, small, weak.upgrade().map_or(1.0, |app| app.window().scale_factor()))
+    });
     app.global::<Control>().on_play_pause({
         let tx = act_tx.clone();
         move || {

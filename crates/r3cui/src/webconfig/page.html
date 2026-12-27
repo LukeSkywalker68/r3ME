@@ -78,6 +78,15 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
 .mark svg.brand { width: 26px; height: 26px; }
 .mark:hover { color: var(--text); }
 .mark[aria-pressed="true"] { color: var(--text); border-color: var(--text); }
+.picks { display: flex; flex-wrap: wrap; gap: 10px; }
+img.brand.own { object-fit: contain; }
+.pickbtn img.brand.own { width: 44px; height: 22px; } .mark img.brand.own { width: 80%; height: 80%; }
+.logo { padding: 16px 20px; border-top: 1px solid var(--hair); display: flex; flex-wrap: wrap; gap: 16px 24px; align-items: center; }
+.logo .screens { display: flex; gap: 12px; align-items: stretch; }
+.logo .screen { background: #000; border: 1px solid var(--track); border-radius: 12px; display: grid; place-items: center; }
+.logo .home { width: 300px; max-width: 62vw; height: 164px; } .logo .list { width: 76px; }
+.logo .opts { flex: 1; min-width: 210px; display: flex; flex-direction: column; gap: 14px; }
+.logo .opt { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .foot { display: flex; gap: 10px; justify-content: flex-end; align-items: center; flex-wrap: wrap; padding: 14px 20px; border-top: 1px solid var(--hair); }
 .foot .ask { margin-right: auto; color: var(--t2); font-size: 14px; }
 .note { display: flex; gap: 10px; align-items: flex-start; padding: 12px 20px; border-top: 1px solid var(--hair); font-size: 13.5px; color: var(--t2); }
@@ -145,6 +154,10 @@ const confirmRemove = new Set();
 /* the inputs whose icon picker is open */
 const pickingIcon = new Set();
 const revealed = new Set();
+/* input id -> the logo chosen for it, not yet sent */
+const logoDrafts = new Map();
+/* the id of an uploaded logo -> its picture, which only comes with the token */
+const ownLogos = new Map();
 const busy = new Set();
 
 const $ = (id) => document.getElementById(id);
@@ -169,6 +182,7 @@ function h(tag, attrs, ...kids) {
 function svgIcon(path) {
   /* Silo's own artwork, shown as supplied: https://siloserver.org/brand#usage */
   if (path === "art:silo") return h("img", { class: "brand art", src: "/art/silo-project-icon.svg", alt: "" });
+  if (isOwn(path)) return ownLogo(path);
   const ns = "http://www.w3.org/2000/svg";
   const s = document.createElementNS(ns, "svg");
   s.setAttribute("class", "brand"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true");
@@ -176,16 +190,26 @@ function svgIcon(path) {
   return s;
 }
 
+function isOwn(id) { return !!id && id.startsWith("own:"); }
+function ownLogo(id) {
+  const img = h("img", { class: "brand own", alt: "" });
+  if (!ownLogos.has(id)) ownLogos.set(id, fetch("/api/logos/" + encodeURIComponent(id), { headers: { Authorization: "Bearer " + token } })
+    .then((r) => r.ok ? r.blob() : null).then((b) => b && URL.createObjectURL(b)).catch(() => null));
+  ownLogos.get(id).then((url) => { if (url) img.src = url; else ownLogos.delete(id); });
+  return img;
+}
+
 class NetError extends Error {}
 class ApiError extends Error { constructor(msg, status) { super(msg); this.status = status; } }
 
 async function api(method, path, body) {
   let res;
+  const file = body instanceof Blob;
   try {
     res = await fetch(path, {
       method,
-      headers: { ...(token ? { Authorization: "Bearer " + token } : {}), ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      headers: { ...(token ? { Authorization: "Bearer " + token } : {}), ...(body !== undefined ? { "Content-Type": file ? body.type : "application/json" } : {}) },
+      body: file ? body : body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch { $("banner").hidden = false; throw new NetError(); }
   $("banner").hidden = true;
@@ -511,6 +535,125 @@ function renderGlobal() {
   p.replaceChildren(card);
 }
 
+/* A logo of one's own. It is made ready here, where any picture the browser knows can be read: cut out of its background if
+   it has one, turned white if it would not show on the remote's black screen, and sent no bigger than the remote draws it. */
+const LOGO = { w: 560, h: 280 };
+function sheet(w, h2) { const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h2)); return c; }
+function pen(c) { return c.getContext("2d", { willReadFrequently: true }); }
+async function readLogo(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    await new Promise((ok, no) => { img.onload = ok; img.onerror = () => no(new Error("This file is no picture the browser can read.")); img.src = url; });
+    /* a drawing has any size, and may name none */
+    const w = img.naturalWidth || 600, h2 = img.naturalHeight || 600, drawn = file.type === "image/svg+xml";
+    const k = drawn ? 1200 / Math.max(w, h2) : Math.min(1, 1200 / Math.max(w, h2));
+    const c = sheet(w * k, h2 * k);
+    pen(c).drawImage(img, 0, 0, c.width, c.height);
+    const d = { name: file.name, src: c, cut: false, white: false };
+    d.ground = groundOf(pen(c).getImageData(0, 0, c.width, c.height));
+    /* white paper is hardly ever meant; a dark logo would not be seen */
+    d.cut = !!d.ground && Math.min(...d.ground) > 225;
+    d.white = darkness(d) > 0.8;
+    makeLogo(d);
+    if (!d.out) throw new Error("There is nothing to see on this picture.");
+    return d;
+  } finally { URL.revokeObjectURL(url); }
+}
+/* the one colour all four corners have, if they do */
+function groundOf({ width: w, height: h2, data: p }) {
+  const at = [0, w - 1, (h2 - 1) * w, h2 * w - 1].map((i) => [p[i * 4], p[i * 4 + 1], p[i * 4 + 2], p[i * 4 + 3]]);
+  if (at.some((c) => c[3] < 250 || away(c, at[0]) > 30)) return null;
+  return [0, 1, 2].map((n) => Math.round(at.reduce((sum, c) => sum + c[n], 0) / 4));
+}
+function away(a, b) { return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); }
+/* takes the background off: from the edges inwards, so that the same colour inside the logo stays; `all` of it when the
+   logo turns white, where what is inside a letter is background too */
+function takeGround(img, ground, all) {
+  const { width: w, height: h2, data: p } = img, NEAR = 24, FAR = 120;
+  const seen = new Uint8Array(w * h2), todo = [];
+  const visit = (i) => { if (!seen[i]) { seen[i] = 1; todo.push(i); } };
+  if (all) for (let i = 0; i < w * h2; i++) visit(i);
+  else { for (let x = 0; x < w; x++) { visit(x); visit((h2 - 1) * w + x); } for (let y = 0; y < h2; y++) { visit(y * w); visit(y * w + w - 1); } }
+  while (todo.length) {
+    const i = todo.pop(), o = i * 4, x = i % w, far = away([p[o], p[o + 1], p[o + 2]], ground);
+    if (!all && far < FAR / 2) { if (x > 0) visit(i - 1); if (x < w - 1) visit(i + 1); if (i >= w) visit(i - w); if (i < (h2 - 1) * w) visit(i + w); }
+    /* on the logo's edge a pixel is part of both; what is left is the logo's share, in its own colour */
+    const share = Math.min(1, Math.max(0, (far - NEAR) / (FAR - NEAR)));
+    if (share > 0 && share < 1) for (let n = 0; n < 3; n++) p[o + n] = Math.min(255, Math.max(0, ground[n] + (p[o + n] - ground[n]) / share));
+    p[o + 3] = Math.round(p[o + 3] * share);
+  }
+}
+/* how much of what is seen of a logo is too dark for a black screen */
+function darkness(d) {
+  const img = pen(d.src).getImageData(0, 0, d.src.width, d.src.height), p = img.data;
+  /* what is inside the letters of a name is background as well */
+  if (d.cut) takeGround(img, d.ground, true);
+  let seen = 0, dark = 0;
+  for (let o = 0; o < p.length; o += 4) if (p[o + 3] > 128) { seen++; if (0.3 * p[o] + 0.59 * p[o + 1] + 0.11 * p[o + 2] < 60) dark++; }
+  return seen ? dark / seen : 0;
+}
+function makeLogo(d) {
+  const { width: w, height: h2 } = d.src, whole = sheet(w, h2);
+  const img = pen(d.src).getImageData(0, 0, w, h2), p = img.data;
+  if (d.cut && d.ground) takeGround(img, d.ground, d.white);
+  let x0 = w, y0 = h2, x1 = -1, y1 = -1;
+  for (let i = 0; i < w * h2; i++) {
+    if (d.white) p[i * 4] = p[i * 4 + 1] = p[i * 4 + 2] = 255;
+    if (p[i * 4 + 3] > 8) { const x = i % w, y = (i - x) / w; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  }
+  d.out = null;
+  if (x1 < 0) return;
+  pen(whole).putImageData(img, 0, 0);
+  /* by halves, which keeps thin lines */
+  let from = whole, box = [x0, y0, x1 - x0 + 1, y1 - y0 + 1];
+  const k = Math.min(1, LOGO.w / box[2], LOGO.h / box[3]), tw = box[2] * k, th = box[3] * k;
+  for (;;) {
+    const half = box[2] / 2 > tw, c = sheet(half ? box[2] / 2 : tw, half ? box[3] / 2 : th), g = pen(c);
+    g.imageSmoothingQuality = "high";
+    g.drawImage(from, ...box, 0, 0, c.width, c.height);
+    if (!half) { d.out = c; return; }
+    from = c; box = [0, 0, c.width, c.height];
+  }
+}
+/* the logo as big as it gets in a room of so many pixels, as on the remote */
+function logoIn(d, w, h2) {
+  if (!d.out) return h("span", { class: "hint" }, "Nothing left");
+  const k = Math.min(w / d.out.width, h2 / d.out.height), c = sheet(d.out.width, d.out.height);
+  pen(c).drawImage(d.out, 0, 0);
+  c.style.width = d.out.width * k + "px"; c.style.height = d.out.height * k + "px";
+  return c;
+}
+function logoPanel(inp, key) {
+  const d = logoDrafts.get(inp.id);
+  if (!d) return null;
+  const id = "in-" + inp.id + "-logo";
+  const opt = (field, label) => h("div", { class: "opt" }, h("label", { for: id + "-" + field }, label),
+    h("button", { class: "toggle", id: id + "-" + field, role: "switch", type: "button", "aria-checked": String(d[field]), onclick: () => { d[field] = !d[field]; makeLogo(d); renderPanel("inputs"); } }));
+  const send = async () => {
+    const blob = await new Promise((ok) => d.out.toBlob(ok, "image/png"));
+    /* dropped first: the page is drawn again from the answer */
+    logoDrafts.delete(inp.id); pickingIcon.delete(inp.id);
+    const ok = await mutate(key, () => api("POST", "/api/inputs/" + encodeURIComponent(inp.id) + "/logo?file=" + encodeURIComponent(d.name), blob), "Logo saved to the remote");
+    if (!ok) { logoDrafts.set(inp.id, d); renderPanel("inputs"); }
+  };
+  return h("div", {},
+    h("div", { class: "logo", role: "group", "aria-label": "The new logo" },
+      h("div", { class: "screens" }, h("div", { class: "screen home", title: "On the home screen" }, logoIn(d, 280, 140)), h("div", { class: "screen list", title: "In lists" }, logoIn(d, 32, 32))),
+      h("div", { class: "opts" }, d.ground && opt("cut", "Remove the background"), opt("white", "Make it white"))),
+    h("div", { class: "foot" },
+      h("button", { class: "btn", type: "button", onclick: () => { logoDrafts.delete(inp.id); renderPanel("inputs"); } }, "Cancel"),
+      h("button", { class: "btn primary", id: id + "-use", type: "button", disabled: !d.out, onclick: send }, "Use this logo")));
+}
+/* deletes the uploaded logo an input wears, for every input that does */
+function logoFoot(inp, mark, key) {
+  const asked = "l:" + inp.id + mark.id, again = () => renderPanel("inputs");
+  if (!confirmRemove.has(asked)) return h("div", { class: "foot" }, h("button", { class: "btn danger", type: "button", onclick: () => { confirmRemove.add(asked); again(); } }, "Delete this logo"));
+  return h("div", { class: "foot" }, h("span", { class: "ask" }, "Delete “" + mark.name + "”? Inputs that use it get their automatic icon back."),
+    h("button", { class: "btn", type: "button", onclick: () => { confirmRemove.delete(asked); again(); } }, "Cancel"),
+    h("button", { class: "btn danger", type: "button", onclick: () => { confirmRemove.delete(asked); mutate(key, () => api("DELETE", "/api/logos/" + encodeURIComponent(mark.id)), "Deleted"); } }, "Yes, delete"));
+}
+
 /* inputs */
 function inputCard(inp) {
   const key = "n:" + inp.id;
@@ -541,14 +684,23 @@ function inputCard(inp) {
   const marks = !open ? null : h("div", { class: "marks" },
     h("div", { class: "grid", style: "margin-top:14px" }, markBtn(null, "Automatic", inp.own_mark)),
     cfg.marks.flatMap((s) => [h("h3", {}, s.name), h("div", { class: "grid" }, s.marks.map((m) => markBtn(m.id, m.name, m.path)))]));
+  const file = h("input", { type: "file", accept: "image/*", hidden: true, "aria-label": "A picture for " + inp.name, onchange: async () => {
+    if (!file.files.length) return;
+    setErr(key, null);
+    try { logoDrafts.set(inp.id, await readLogo(file.files[0])); pickingIcon.delete(inp.id); renderPanel("inputs"); }
+    catch (e) { file.value = ""; setErr(key, e.message); }
+  } });
+  const upload = h("button", { class: "btn", id: "in-" + inp.id + "-upload", type: "button", onclick: () => file.click() }, "Upload a logo");
   const swatch = (id, name, hex) => h("button", { class: "sw" + (id ? "" : " auto"), type: "button", title: name, "aria-label": name, "aria-pressed": String(id === inp.colour),
     style: hex ? "--c:" + hex : null, onclick: () => { if (id !== inp.colour) put({ colour: id }); } }, id ? null : "A");
   const colours = h("div", { class: "swatches", role: "group", "aria-labelledby": "l-in-" + inp.id + "-colour" }, swatch(null, "Automatic"), cfg.swatches.map((s) => swatch(s.id, s.name, s.hex)));
   return h("section", { class: "card bind", "aria-labelledby": "h-in-" + inp.id },
     h("div", { class: "card-head" }, h("h2", { id: "h-in-" + inp.id }, inp.custom ? inp.name : inp.id), h("span", { class: "state" }, inp.hidden ? "Hidden" : "Shown")),
     h("div", { class: "row" }, h("label", { for: name.id }, "Name"), name),
-    h("div", { class: "row" }, h("label", { for: iconBtn.id }, "Icon"), iconBtn),
+    h("div", { class: "row" }, h("label", { for: iconBtn.id }, "Icon"), h("div", { class: "picks" }, iconBtn, upload, file)),
+    logoPanel(inp, key),
     marks,
+    open && given && isOwn(given.id) ? logoFoot(inp, given, key) : null,
     h("div", { class: "row" }, h("span", { class: "label", id: "l-in-" + inp.id + "-colour" }, "Colour"), colours),
     h("div", { class: "row" }, h("label", { for: vis.id }, "Show in the list"), vis),
     choice("remote", "Remote keys", inp.remote_choices, inp.own_keys && inp.own_keys + ": its own buttons"),

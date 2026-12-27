@@ -49,6 +49,7 @@ export component NavBarView inherits Rectangle {
         Logo {
             y: (Layout.navbar-h - self.height) / 2;
             commands: root.mark;
+            across: 80px;
             tint: Theme.t2;
             opacity: root.mark-shown ? 1 : 0;
             animate opacity { duration: 620ms; easing: ease-in-out; }

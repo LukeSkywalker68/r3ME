@@ -35,6 +35,7 @@ infrared were added. On the remote it still calls itself r3cui.
 - Tap a title, or press OK on it, and it plays on your TV, even with Silo still closed there
 - Now playing with posters and covers: time left, pause, skip, audio tracks and subtitles. It stays in view while you browse
 - Runs the activities you made for the original UI, with their buttons, and shows how far each one is
+- Takes your own logos for inputs and activities
 - Learns the keys of any infrared remote, and learns them again when one does not take
 - Hold a key to open an app, switch an output or send a command
 - Easy input switching for receivers and TVs: hold Home and pick one
@@ -97,8 +98,8 @@ Silo's app on your TV (Apple TV, Android TV or Roku), signed in to the same serv
 
 <p align="center">
   <img alt="Signing in: a code to approve in Silo" src="docs/images/silo/sign-in.png" width="23%">
-</p>
   <img alt="A season: each episode with its picture" src="docs/images/silo/episodes.png" width="23%">
+</p>
 
 Three settings can stay as they are:
 
@@ -130,9 +131,9 @@ By touch:
 
 Good to know:
 
-- **On the same network as the TV**, the remote finds every Apple TV and Android TV that has Silo open, and talks to it
 - **Your libraries** show the pictures you gave them in Silo, whole. One without a picture gets its newest title's, with its name
   on it.
+- **On the same network as the TV**, the remote finds every Apple TV and Android TV that has Silo open, and talks to it
   directly, as Silo's own phone apps do. Audio and subtitles switch while the title plays on, and Next skips an intro.
 - **Any profile will do** on such a TV. One that is on another profile than the remote borrows the remote's for the title, so
   that it goes on where you left it, and gives it back afterwards.
@@ -173,6 +174,26 @@ Good to know:
 - Activities still run through the integrations you set up in the original UI, so leave those as they are.
 - You make and change activities in the remote's web configurator, as before. r3ME notices by itself.
 - A long press set up in an activity, and its own pages with buttons, are not shown in r3ME.
+- An activity can be set, in its options in the web configurator, to keep the remote from sleeping. It then does so for as long
+  as it is on, and empties the battery within hours.
+
+## Your own logos
+
+Inputs and activities can wear any logo you like.
+
+<p align="center">
+  <img alt="Uploading a logo: how it will look on the remote, before it goes there" src="docs/images/devices/logo-upload.png" width="42%">
+  <img alt="An activity starting, with its own logo" src="docs/images/devices/logo-starting.png" width="23%">
+  <img alt="The icons to pick from on the remote: your own logos come first" src="docs/images/devices/logo-picker.png" width="23%">
+</p>
+
+1. On the remote, open **System**, **Configurator**, and turn it on. Open the address it shows in a browser on the same Wi-Fi, or
+   scan the code with your phone.
+2. Under **Inputs**, press **Upload a logo** at the input or activity, and choose a PNG, JPG, WebP or SVG file.
+3. See how it looks on the remote's black screen. **Remove the background** takes the white sheet off, and **Make it white** helps a
+   dark logo. Then press **Use this logo**.
+
+On the remote your logos come first among the icons of an input, so several inputs can share one.
 
 ## Denon AVR
 

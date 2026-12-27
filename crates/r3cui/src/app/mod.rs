@@ -9,6 +9,7 @@ pub(crate) mod global;
 pub(crate) mod integrations;
 pub(crate) mod keypad;
 pub(crate) mod legacy;
+pub(crate) mod logos;
 pub(crate) mod meter;
 pub(crate) mod model;
 pub(crate) mod onboarding;

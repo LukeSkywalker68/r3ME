@@ -6,6 +6,8 @@
 //! A new mark is a `const` in its section's file, added to that file's `SECTION`. A new section is a file and a line
 //! in `SECTIONS`. Ids are kept in `modules.json`, so one in use is never renamed.
 
+use std::sync::{Mutex, PoisonError};
+
 mod consoles;
 mod general;
 mod linux;
@@ -17,7 +19,7 @@ pub struct Mark {
     /// What `modules.json` keeps.
     pub id: &'static str,
     pub name: &'static str,
-    /// Path data, or `SILO_ART`.
+    /// Path data, `SILO_ART`, or the id of an uploaded logo.
     pub path: &'static str,
 }
 
@@ -25,6 +27,29 @@ pub struct Mark {
 /// so it is never filled in one colour, dimmed or covered as the paths are. `Logo` and the web configurator show the
 /// files in `ui/assets/silo` instead, which are Silo's, byte for byte.
 pub const SILO_ART: &str = "art:silo";
+
+/// What the id of a logo the user uploaded begins with. The app keeps its picture; `Logo` and the web configurator find
+/// it by the id, which stands in the path's place too.
+pub const OWN: &str = "own:";
+
+/// The section of the picker the uploaded ones are under.
+pub fn own_section() -> &'static str {
+    i18n::tr("Your own")
+}
+
+/// An uploaded logo as a mark. A mark lives as long as the program, so each is made only once.
+pub fn own(id: &str, name: &str) -> &'static Mark {
+    static MADE: Mutex<Vec<&'static Mark>> = Mutex::new(Vec::new());
+    let mut made = MADE.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(mark) = made.iter().find(|m| m.id == id && m.name == name) {
+        return mark;
+    }
+    let keep = |s: &str| -> &'static str { Box::leak(s.to_string().into_boxed_str()) };
+    let id = keep(id);
+    let mark: &'static Mark = Box::leak(Box::new(Mark { id, name: keep(name), path: id }));
+    made.push(mark);
+    mark
+}
 
 pub struct Section {
     pub name: &'static str,
@@ -35,9 +60,9 @@ pub struct Section {
 pub const SECTIONS: [Section; 5] = [general::SECTION, consoles::SECTION, pc::SECTION, linux::SECTION, media::SECTION];
 
 impl Mark {
-    /// Whether it is an owner's artwork rather than a path to fill.
+    /// Whether it is artwork, an owner's or the user's, rather than a path to fill.
     pub fn is_art(&self) -> bool {
-        self.path == SILO_ART
+        self.path == SILO_ART || self.path.starts_with(OWN)
     }
 
     /// The name in the current language: brands keep theirs.
@@ -107,6 +132,14 @@ mod tests {
         assert_eq!(ids.len(), all().count(), "an id is used twice");
         assert!(all().all(|m| !m.name.is_empty() && (m.is_art() || m.path.starts_with(['M', 'm']))));
         assert!(all().all(|m| by_id(m.id) == Some(m)));
+    }
+
+    #[test]
+    fn an_uploaded_logo_is_a_mark_made_once() {
+        let logo = own("own:1", "My TV");
+        assert_eq!((logo.id, logo.name, logo.path, logo.is_art(), logo.label()), ("own:1", "My TV", "own:1", true, "My TV"));
+        assert!(std::ptr::eq(logo, own("own:1", "My TV")) && !std::ptr::eq(logo, own("own:1", "Our TV")));
+        assert_eq!(by_id("own:1"), None, "only the settings say which there are");
     }
 
     #[test]

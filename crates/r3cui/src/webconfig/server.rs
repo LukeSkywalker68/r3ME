@@ -2,6 +2,7 @@
 //! with the configurator's key. What the API changes, the session does (`app::webconfig`); this only carries it there and back.
 
 use crate::hardware::audio;
+use crate::app::logos;
 use crate::app::webconfig::{Answer, Call, InputPatch, NewInput, RoleName};
 use crate::app::UiAction;
 use crate::configurator::{cleared, local, locked, missed, same_key};
@@ -28,8 +29,8 @@ const FONTS: [(&str, &[u8]); 3] = [
 /// Silo's own file, unchanged.
 const SILO_ART: (&str, &[u8]) = ("/art/silo-project-icon.svg", include_bytes!("../../ui/assets/silo/silo-project-icon.svg"));
 const MAX_HEAD: usize = 16 << 10;
-/// Room for a MIDI file, the largest thing a browser sends.
-const MAX_BODY: usize = 512 << 10;
+/// Room for a MIDI file or a logo, the largest things a browser sends.
+const MAX_BODY: usize = 1 << 20;
 const READ_WITHIN: Duration = Duration::from_secs(10);
 /// Asking a driver for its targets or to start pairing goes out to the device.
 const DEVICE_WITHIN: Duration = Duration::from_secs(30);
@@ -263,6 +264,20 @@ async fn route(r: Request, sitting: &Shared, actions: &mpsc::UnboundedSender<UiA
             Ok(new) => ask(actions, Call::AddInput(new)).await,
             Err(e) => Response::error(400, e.to_string()),
         },
+        ("POST", ["inputs", id, "logo"]) => {
+            let file = r.query.split('&').find_map(|p| p.strip_prefix("file=")).map(decode).unwrap_or_default();
+            let bytes = r.body.clone();
+            match tokio::task::spawn_blocking(move || logos::read(&bytes)).await {
+                Ok(Ok(picture)) => ask(actions, Call::AddLogo { input: decode(id), file, picture }).await,
+                Ok(Err(why)) => Response::error(400, why),
+                Err(e) => Response::error(500, e.to_string()),
+            }
+        }
+        ("GET", ["logos", id]) => match logos::png(&crate::app::session::data_dir(), &decode(id)) {
+            Some(body) => Response { status: 200, kind: "image/png", body },
+            None => Response::error(404, "There is no such logo"),
+        },
+        ("DELETE", ["logos", id]) => ask(actions, Call::RemoveLogo(decode(id))).await,
         ("DELETE", ["inputs", id]) => ask(actions, Call::RemoveInput(decode(id))).await,
         ("PUT", ["inputs", id]) => match serde_json::from_slice::<InputPatch>(&r.body) {
             Ok(patch) => ask(actions, Call::Input(decode(id), patch)).await,

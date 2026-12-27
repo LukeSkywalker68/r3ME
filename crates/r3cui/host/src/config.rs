@@ -20,6 +20,18 @@ pub struct Modules {
     /// The hand-made input r3cui is on. Unset, r3cui is on the Inputs device's current input.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub current: Option<String>,
+    /// The logos the user uploaded, the latest first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub logos: Vec<Logo>,
+}
+
+/// A logo the user uploaded: a mark an input can wear. Its picture is a file of the app's.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Logo {
+    /// `marks::OWN` and what tells the picture.
+    pub id: String,
+    pub name: String,
 }
 
 /// What an input made by hand is called in `modules.json` before its own name: `custom-1`, `custom-2`, ...
@@ -297,6 +309,34 @@ impl Modules {
         self.tidy();
     }
 
+    /// The same picture again is the logo it was, under its new name.
+    pub fn add_logo(&mut self, id: &str, name: &str) {
+        self.logos.retain(|l| l.id != id);
+        self.logos.insert(0, Logo { id: id.into(), name: name.into() });
+    }
+
+    /// Takes a logo away, and off the inputs that wear it. Whether there was one.
+    pub fn remove_logo(&mut self, id: &str) -> bool {
+        let before = self.logos.len();
+        self.logos.retain(|l| l.id != id);
+        for entry in self.inputs.iter_mut().filter(|e| e.icon.as_deref() == Some(id)) {
+            entry.icon = None;
+        }
+        self.tidy();
+        self.logos.len() < before
+    }
+
+    /// The mark with id `id`, built in or uploaded.
+    pub fn mark(&self, id: &str) -> Option<&'static marks::Mark> {
+        marks::by_id(id).or_else(|| self.logos.iter().find(|l| l.id == id).map(|l| marks::own(&l.id, &l.name)))
+    }
+
+    /// The marks an input can be given, each with its section: the user's own logos first.
+    pub fn marks(&self) -> impl Iterator<Item = (&'static str, &'static marks::Mark)> + '_ {
+        let own = self.logos.iter().map(|l| (marks::own_section(), marks::own(&l.id, &l.name)));
+        own.chain(marks::SECTIONS.iter().flat_map(|s| s.marks.iter().map(move |m| (s.label(), m))))
+    }
+
     pub fn set_colour(&mut self, input: &str, colour: Option<String>) {
         self.input_mut(input).colour = colour;
         self.tidy();
@@ -388,6 +428,26 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_uploaded_logo_is_offered_first_and_goes_from_the_inputs_with_it() {
+        let mut m = Modules::default();
+        let tv = m.add_input("TV", None, None).unwrap();
+        m.add_logo("own:1", "one");
+        m.add_logo("own:2", "two");
+        let offered = |m: &Modules| m.marks().map(|(_, m)| m.name).take(3).collect::<Vec<_>>();
+        assert_eq!(offered(&m), ["two", "one", marks::SECTIONS[0].marks[0].name], "the latest first, and then the built-in ones");
+        assert_eq!((m.mark("own:1").unwrap().name, m.mark("tv").unwrap().id, m.mark("own:3")), ("one", "tv", None));
+        m.add_logo("own:1", "one again");
+        assert_eq!(offered(&m)[..2], ["one again", "two"]);
+
+        m.set_icon(&tv, Some("own:2".into()));
+        let mut again = Modules::parse(&m.to_json()).unwrap();
+        assert_eq!(again, m, "kept in the file");
+        assert!(again.remove_logo("own:2") && !again.remove_logo("own:2"));
+        assert_eq!((again.input(&tv).unwrap().icon.as_deref(), again.logos.len()), (None, 1));
+        assert!(!Modules::default().to_json().contains("logos"));
+    }
 
     fn sample() -> Modules {
         Modules::parse(

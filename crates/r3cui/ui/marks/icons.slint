@@ -76,16 +76,19 @@ export component Glyph inherits Path {
 
 // Marks their owner allows only as supplied, named `art:<name>` in a path's place. They are the owner's own files,
 // unchanged (assets/silo/NOTICE.txt), and nothing here may tint, dim, turn or cover them: what Silo asks is at
-// https://siloserver.org/brand#usage.
+// https://siloserver.org/brand#usage. The logos the user uploaded are drawn the same way, as they are.
 export global Art {
-    pure public function is(icon: string) -> bool { icon == "art:silo" }
+    // An uploaded logo by its id, large or for 64px and under; an empty picture for any other icon.
+    pure callback own(string, bool) -> image;
+    pure public function is-own(icon: string) -> bool { Art.own(icon, true).width > 0 }
+    pure public function is(icon: string) -> bool { icon == "art:silo" || Art.is-own(icon) }
     // The square icon, for lists and other small places: it brings its own ground and clear space.
     pure public function tile(icon: string) -> image {
-        icon == "art:silo" ? @image-url("../assets/silo/silo-project-icon.svg") : @image-url("")
+        icon == "art:silo" ? @image-url("../assets/silo/silo-project-icon.svg") : Art.own(icon, true)
     }
     // The mark alone, for 48px and up. It needs a fifth of its width clear on every side.
     pure public function mark(icon: string) -> image {
-        icon == "art:silo" ? @image-url("../assets/silo/silo-mark.svg") : @image-url("")
+        icon == "art:silo" ? @image-url("../assets/silo/silo-mark.svg") : Art.own(icon, false)
     }
 }
 
@@ -97,8 +100,10 @@ export component Logo inherits Rectangle {
     in property <length> size: 32px;
     // Artwork as the mark alone rather than the square icon.
     in property <bool> alone;
+    // The room to the sides for an uploaded logo, which may be a name rather than a square mark.
+    in property <length> across: root.size;
     out property <bool> art: Art.is(root.commands);
-    width: self.size;
+    width: Art.is-own(root.commands) ? root.across : root.size;
     height: self.size;
     if !root.art: Path {
         width: 100%;

@@ -10,6 +10,7 @@ use crate::Kb;
 use crate::AppWindow;
 use crate::app::global::{self, slide, Global};
 use crate::app::integrations::{Effect, Integrations};
+use crate::app::logos;
 use crate::app::model::{InputEntry, Model};
 use crate::app::software::{self, Software};
 use crate::app::voice::{self as voice_key, VoiceKey};
@@ -115,7 +116,19 @@ impl Frontend {
         }
         match webconfig::change(&self.host, &call) {
             Some(Err(why)) => return Answer::Failed(why),
-            Some(Ok(modules)) => self.apply(modules),
+            Some(Ok(modules)) => {
+                // The picture first: a logo that is listed is there.
+                if let Call::AddLogo { picture, .. } = &call {
+                    if let Err(e) = logos::keep(&data_dir(), picture) {
+                        tracing::warn!("logo {}: {e}", picture.id);
+                        return Answer::Failed("The remote could not save the picture.".into());
+                    }
+                }
+                self.apply(modules);
+                if let Call::RemoveLogo(id) = &call {
+                    logos::forget(&data_dir(), id);
+                }
+            }
             None => {}
         }
         Answer::Config(Box::new(webconfig::config(&self.host, self.settings.known(), &crate::remote::selfupdate::current_version().to_string())))
@@ -640,6 +653,9 @@ pub(crate) async fn serve(
         });
     }
     let keys = link.backlight();
+    if let (Some(keys), Some(mode)) = (&keys, session.system.mode) {
+        keys.on_power_mode(mode);
+    }
     let refresh_wifi = |delay: Duration| {
         let (link, tx) = (link.clone(), later_tx.clone());
         tokio::spawn(async move {
@@ -653,9 +669,6 @@ pub(crate) async fn serve(
     let mut volume_gate = slider::Pacer::new(Duration::from_millis(settings::get().volume_interval_ms.unwrap_or(DEFAULT_VOLUME_GAP_MS)), VOLUME_MAX_WAIT);
     // What the slides over a volume without a level have not made a press of yet.
     let mut slid = 0;
-    if let (Some(keys), Some(mode)) = (&keys, session.system.mode) {
-        keys.on_power_mode(mode);
-    }
     // Spawns the timer a `Send::Later` asks for, or sends at once.
     let pace = |gate: &mut slider::Pacer, send: slider::Send, host: &Host| match send {
         slider::Send::Now(v) => {

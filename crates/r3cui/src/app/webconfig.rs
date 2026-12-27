@@ -3,6 +3,7 @@
 //! session answers the server with these.
 
 use crate::app::global::own_mark;
+use crate::app::logos::{self, Picture};
 use crate::app::swatch::{self, SWATCHES};
 use crate::app::integrations::{add_one, addable, global_driver, name_of, providers, role_kind, set_field, short, slot_choices, slot_drivers, spec_of, GLOBAL_ROLES};
 use host::config::{Binding, Modules, Role, Slot};
@@ -24,6 +25,9 @@ pub(crate) enum Call {
     Input(String, InputPatch),
     AddInput(NewInput),
     RemoveInput(String),
+    /// A picture uploaded for an input, which wears it from here on, and the name of its file.
+    AddLogo { input: String, file: String, picture: Picture },
+    RemoveLogo(String),
     Paired(String, Paired),
     /// The driver itself, to ask for its targets or to pair, which take a while.
     Driver(String),
@@ -48,6 +52,8 @@ pub(crate) fn change(host: &Host, call: &Call) -> Option<Result<Modules, String>
         Call::Input(id, patch) => input(host, id, patch),
         Call::AddInput(new) => add_input(host, new),
         Call::RemoveInput(id) => remove_input(host, id),
+        Call::AddLogo { input, file, picture } => add_logo(host, input, file, picture),
+        Call::RemoveLogo(id) => remove_logo(host, id),
         Call::Paired(id, fields) => paired(host, id, fields.clone()),
         Call::Config | Call::Driver(_) | Call::Targets { .. } => return None,
     })
@@ -71,6 +77,18 @@ pub(crate) struct Config {
 struct MarkSection {
     name: &'static str,
     marks: Vec<MarkView>,
+}
+
+fn mark_sections(m: &Modules) -> Vec<MarkSection> {
+    let mut sections: Vec<MarkSection> = Vec::new();
+    for (name, mark) in m.marks() {
+        if sections.last().is_none_or(|s| s.name != name) {
+            sections.push(MarkSection { name, marks: Vec::new() });
+        }
+        let view = MarkView { id: mark.id, name: mark.label(), path: mark.path };
+        sections.last_mut().expect("just added").marks.push(view);
+    }
+    sections
 }
 
 #[derive(Debug, Serialize)]
@@ -374,7 +392,7 @@ pub(crate) fn config(host: &Host, known: &KnownTargets, version: &str) -> Config
         global: Global { driver: global_id, roles },
         inputs,
         new_input: NewInputChoices { remote_choices: choices(slot_drivers(host, Slot::Remote)), ui_choices: choices(slot_drivers(host, Slot::Ui)) },
-        marks: marks::SECTIONS.iter().map(|s| MarkSection { name: s.label(), marks: s.marks.iter().map(|m| MarkView { id: m.id, name: m.label(), path: m.path }).collect() }).collect(),
+        marks: mark_sections(m),
         swatches: SWATCHES.iter().map(|s| SwatchView { id: s.id, name: s.name(), hex: format!("#{:02X}{:02X}{:02X}", s.rgb.0, s.rgb.1, s.rgb.2) }).collect(),
     }
 }
@@ -443,7 +461,7 @@ pub(crate) fn input(host: &Host, id: &str, patch: &InputPatch) -> Result<Modules
         }
     }
     if let Some(icon) = &patch.icon {
-        if icon.as_deref().is_some_and(|i| marks::by_id(i).is_none()) {
+        if icon.as_deref().is_some_and(|i| m.mark(i).is_none()) {
             return Err("There is no such icon".into());
         }
         m.set_icon(id, icon.clone());
@@ -455,6 +473,24 @@ pub(crate) fn input(host: &Host, id: &str, patch: &InputPatch) -> Result<Modules
         m.set_colour(id, colour.clone());
     }
     Ok(m)
+}
+
+fn add_logo(host: &Host, input: &str, file: &str, picture: &Picture) -> Result<Modules, String> {
+    if !host.inputs().iter().any(|i| i.id == input) {
+        return Err(format!("There is no input {input}"));
+    }
+    let mut m = host.modules().clone();
+    if m.logos.len() >= logos::MOST && m.logos.iter().all(|l| l.id != picture.id) {
+        return Err(format!("The remote keeps {} logos. Delete one first.", logos::MOST));
+    }
+    m.add_logo(&picture.id, &logos::named(file));
+    m.set_icon(input, Some(picture.id.clone()));
+    Ok(m)
+}
+
+fn remove_logo(host: &Host, id: &str) -> Result<Modules, String> {
+    let mut m = host.modules().clone();
+    if m.remove_logo(id) { Ok(m) } else { Err("There is no such logo".into()) }
 }
 
 fn can_fill(host: &Host, slot: Slot, driver: Option<&str>) -> Result<(), String> {
@@ -618,6 +654,36 @@ mod tests {
         fakes.get("fake-global").set_sources(r3cui_sdk::api::Sources { current: "TV".into(), list: vec!["TV".into()] });
         assert_eq!(json_of(&host)["inputs"][0]["custom"], false);
         assert!(remove_input(&host, "TV").is_err_and(|e| e.contains("hide it")), "only hidden, never deleted");
+    }
+
+    #[tokio::test]
+    async fn an_uploaded_logo_goes_to_its_input_and_can_be_given_to_others() {
+        let (mut host, _fakes) = host();
+        let mut m = host.modules().clone();
+        let ids = ["Shield", "TV"].map(|name| m.add_input(name, None, None).unwrap());
+        host.apply(m);
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::from_pixel(30, 20, image::Rgba([200, 0, 0, 255])).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let picture = logos::read(png.get_ref()).unwrap();
+        let logo = |input: &str| Call::AddLogo { input: input.into(), file: "our-shield.png".into(), picture: picture.clone() };
+        assert!(change(&host, &logo("no-such")).unwrap().is_err());
+        assert_eq!(json_of(&host)["marks"][0]["name"], marks::SECTIONS[0].name, "no section for none");
+        host.apply(change(&host, &logo(&ids[0])).unwrap().unwrap());
+        let json = json_of(&host);
+        assert_eq!(json["marks"][0], json!({ "name": "Your own", "marks": [{ "id": picture.id, "name": "our shield", "path": picture.id }] }));
+        assert_eq!((&json["inputs"][0]["icon"], &json["inputs"][1]["icon"]), (&json!(picture.id), &Value::Null));
+        host.apply(input(&host, &ids[1], &serde_json::from_value(json!({ "icon": picture.id })).unwrap()).unwrap());
+        assert_eq!(json_of(&host)["inputs"][1]["icon"], json!(picture.id));
+
+        host.apply(change(&host, &Call::RemoveLogo(picture.id.clone())).unwrap().unwrap());
+        let json = json_of(&host);
+        assert_eq!((&json["inputs"][0]["icon"], &json["inputs"][1]["icon"], json["marks"].as_array().unwrap().len()), (&Value::Null, &Value::Null, marks::SECTIONS.len()));
+        assert!(change(&host, &Call::RemoveLogo(picture.id.clone())).unwrap().is_err());
+
+        let mut m = host.modules().clone();
+        (0..logos::MOST).for_each(|i| m.add_logo(&format!("own:{i}"), "x"));
+        host.apply(m);
+        assert!(change(&host, &logo(&ids[0])).unwrap().is_err_and(|e| e.contains("Delete one first")));
     }
 
     #[tokio::test]
