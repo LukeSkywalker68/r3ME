@@ -176,6 +176,9 @@ the remote, such as Netflix, your apps are the second page.
 - **An Apple TV does not say which app is open**, only which one plays. The remote knows of the apps it opened itself, and asks your
   Silo, Plex, Jellyfin and Emby servers whether theirs is open there, which takes some seconds. Plex only tells if its app there
   is set to be found by others ("Advertise as player").
+- **If a title does not start on a TV**, the server may call that TV something quite different, such as "BRAVIA 4K VH22" for your
+  Android TV, and not know its address, as behind a reverse proxy. The remote does not guess then, as it may be a TV in another
+  room. Give the TV a name on the server that has a word of its name here in it, such as "Android" or "Shield".
 - The icons come from the Apple TV itself, or else once from Google Play or the App Store.
 
 ## Silo

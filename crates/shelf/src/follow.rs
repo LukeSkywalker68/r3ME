@@ -79,13 +79,15 @@ impl Follower {
         self.again.notify_one();
     }
 
-    /// What the players do as of now: asks once more, and waits for the answer.
-    pub async fn ask(&self, within: Duration) -> Players {
+    /// What the players do as of now: asks once more, and waits for the answer. Without one it is what was known before,
+    /// and `false`.
+    pub async fn ask(&self, within: Duration) -> (Players, bool) {
         let mut answers = self.answers.clone();
         answers.borrow_and_update();
         self.look();
-        let _ = tokio::time::timeout(within, answers.changed()).await;
-        self.now()
+        let has_answered = tokio::time::timeout(within, answers.changed()).await.is_ok_and(|a| a.is_ok());
+        let is_well = matches!(*self.heard.borrow(), Heard::Well);
+        (self.now(), has_answered && is_well)
     }
 
     /// The first players from now on that `ok` takes.

@@ -5,6 +5,7 @@ use r3cui_sdk::api::{Progress, Stage};
 use r3cui_sdk::infrared::Answer;
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
+use tokio::task::JoinHandle;
 
 /// As long as an app may take to be in front once it was opened from here.
 const OPENS_WITHIN: Duration = Duration::from_secs(15);
@@ -67,11 +68,13 @@ impl Beside {
     }
 }
 
-/// An app that is opened from here, until another one is.
+/// An app that is opened from here, until another one is: then it is given up if it is still on its way, as a box that has
+/// to wake up first would open both, and maybe the older one last.
 pub(crate) struct Launch {
     /// The box it opens on, and the driver whose library was to come with it.
     pub(crate) on: String,
     pub(crate) library: Option<String>,
+    target: String,
     /// What it is called, and which launch this is.
     name: String,
     run: u32,
@@ -79,17 +82,33 @@ pub(crate) struct Launch {
     went: watch::Receiver<Option<Result<(), String>>>,
     /// That it did not open is known here.
     is_over: bool,
+    task: JoinHandle<()>,
+}
+
+impl Drop for Launch {
+    fn drop(&mut self) {
+        self.give_up();
+    }
 }
 
 impl Launch {
-    /// `changed` is told once the box has answered.
-    pub(crate) fn new(on: &str, library: Option<String>, name: &str, run: u32, opening: Answer<()>, changed: watch::Sender<u64>) -> Self {
+    /// `target` is the app as its box lists it. `changed` is told once the box has answered.
+    pub(crate) fn new((on, target): (&str, &str), library: Option<String>, name: &str, run: u32, opening: Answer<()>, changed: watch::Sender<u64>) -> Self {
         let (tell, went) = watch::channel(None);
-        tokio::spawn(async move {
+        let task = tokio::spawn(async move {
             tell.send_replace(Some(opening.await));
             changed.send_modify(|n| *n += 1);
         });
-        Self { on: on.into(), library, name: name.into(), run, went, is_over: false }
+        Self { on: on.into(), library, target: target.into(), name: name.into(), run, went, is_over: false, task }
+    }
+
+    pub(crate) fn give_up(&self) {
+        self.task.abort();
+    }
+
+    /// Whether it is this app, and still on its way.
+    pub(crate) fn is_opening(&self, on: &str, target: &str) -> bool {
+        self.on == on && self.target == target && !self.has_answered() && !self.task.is_finished()
     }
 
     pub(crate) fn has_answered(&self) -> bool {
@@ -193,7 +212,7 @@ mod tests {
     use crate::config::Modules;
     use crate::testing::{FakeDriver, Fakes, FAKE_APP, FAKE_APP_TOO, FAKE_BOX, FAKE_PAIRABLE, FAKE_WAKER};
     use crate::{Host, Input};
-    use r3cui_sdk::api::{App, Library, LibraryList, Look, Media, RemoteKey, Stage, UiIntent};
+    use r3cui_sdk::api::{App, Library, LibraryList, Look, Media, PowerIntent, RemoteKey, SourceIntent, Stage, UiIntent};
     use std::sync::Arc;
 
     const FILMS: &str = "org.example.films";
@@ -433,6 +452,32 @@ mod tests {
         assert!(!on.host.open_app("gone", "app.org.example.films", "Films"));
         assert_eq!((on.show(), on.host.leads_to()), (None, OUT));
         assert_eq!((on.pairable.apps_opened(), on.host.not_opened()), (vec!["app.com.example".to_string()], None), "that it opened is seen on the TV");
+    }
+
+    #[tokio::test]
+    async fn an_app_on_its_way_is_given_up_for_another_or_as_the_tv_is_switched_off() {
+        let mut on = set();
+        let soon = || tokio::time::sleep(Duration::from_millis(50));
+        on.pairable.hold_answers();
+        assert!(on.host.open_app(FAKE_PAIRABLE.id, "app.org.example.films", "Films") && on.host.leads_to() == Some(Page::Library));
+        soon().await;
+        assert!(on.host.open_app(FAKE_PAIRABLE.id, "app.org.example.films", "Films") && on.host.leads_to() == Some(Page::Library));
+        assert_eq!(on.pairable.apps_opened(), ["app.org.example.films"], "one more tap is only impatience");
+        assert!(on.host.open_app(FAKE_PAIRABLE.id, "app.com.example", "Example"));
+        soon().await;
+        on.pairable.answer();
+        soon().await;
+        assert_eq!(on.pairable.apps_there(), ["app.com.example"]);
+        for (n, switch) in [(2, true), (3, false)] {
+            on.pairable.hold_answers();
+            assert!(on.host.open_app(FAKE_PAIRABLE.id, "app.com.example", "Example"));
+            soon().await;
+            if switch { on.host.send_power(PowerIntent::Set(false)) } else { on.host.send_source(SourceIntent::Select("another".into())) };
+            soon().await;
+            on.pairable.answer();
+            soon().await;
+            assert_eq!((on.pairable.apps_opened().len(), on.pairable.apps_there().len(), on.host.not_opened()), (n + 1, 1, None));
+        }
     }
 
     #[tokio::test]

@@ -40,6 +40,8 @@ pub struct Tv {
     pub address: String,
     pub remote_control: bool,
     pub playing: Option<Playing>,
+    /// For how many seconds nobody has used it.
+    pub idle: usize,
 }
 
 pub struct Playing {
@@ -170,7 +172,7 @@ impl FakeJellyfin {
         let client = if self.flavour == Flavour::Jellyfin { "Jellyfin Android TV" } else { "Emby for Android TV" };
         let mut s = self.state();
         let id = format!("session-{}", s.tvs.len() + 1);
-        s.tvs.push(Tv { id, name: name.into(), user: user.into(), client: client.into(), address: address.into(), remote_control: true, playing: None });
+        s.tvs.push(Tv { id, name: name.into(), user: user.into(), client: client.into(), address: address.into(), remote_control: true, playing: None, idle: 0 });
     }
 }
 
@@ -293,8 +295,9 @@ fn answer(flavour: Flavour, s: &mut State, mut asked: Asked, pictures: Option<&s
             page(these, 20)
         }
         ("GET", _, ["Sessions"]) => {
-            let tvs = s.tvs.iter().filter(|tv| s.admin || tv.user == USER).map(|tv| {
-                let mut it = json!({ "Id": tv.id, "UserId": id_of(&tv.user), "UserName": tv.user, "AdditionalUsers": [], "DeviceName": tv.name, "DeviceId": tv.id, "Client": tv.client, "RemoteEndPoint": tv.address, "SupportsRemoteControl": tv.remote_control, "LastActivityDate": "2026-12-28T12:00:00.0000000Z", "PlayableMediaTypes": ["Audio", "Video"], "PlayState": {} });
+            let within = asked.number("activeWithinSeconds").unwrap_or(usize::MAX);
+            let tvs = s.tvs.iter().filter(|tv| tv.idle <= within && (s.admin || tv.user == USER)).map(|tv| {
+                let mut it = json!({ "Id": tv.id, "UserId": id_of(&tv.user), "UserName": tv.user, "AdditionalUsers": [], "DeviceName": tv.name, "DeviceId": tv.id, "Client": tv.client, "RemoteEndPoint": tv.address, "SupportsRemoteControl": tv.remote_control, "PlayableMediaTypes": ["Audio", "Video"], "PlayState": {} });
                 if let Some(p) = &tv.playing {
                     let mut now = item(s, &p.item).unwrap_or_default();
                     now["MediaStreams"] = streams();

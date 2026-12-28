@@ -99,6 +99,8 @@ struct Inner {
     opened: Mutex<Vec<String>>,
     /// The apps this one was told to open, and why it does not, if it does not.
     apps: Mutex<Vec<String>>,
+    /// Those of them that it came to.
+    there: Mutex<Vec<String>>,
     refuses: Mutex<Option<String>>,
     /// It answers to that.
     answers: watch::Sender<bool>,
@@ -138,6 +140,7 @@ impl FakeDriver {
             links: Mutex::default(),
             opened: Mutex::default(),
             apps: Mutex::default(),
+            there: Mutex::default(),
             refuses: Mutex::default(),
             answers: watch::channel(true).0,
             targets: Mutex::default(),
@@ -206,6 +209,11 @@ impl FakeDriver {
     /// The apps this one was told to open, by their targets.
     pub fn apps_opened(&self) -> Vec<String> {
         self.0.apps.lock().unwrap().clone()
+    }
+
+    /// Those of them that were not given up before `answer`.
+    pub fn apps_there(&self) -> Vec<String> {
+        self.0.there.lock().unwrap().clone()
     }
 
     /// Opens no app from here on, for this reason.
@@ -352,9 +360,10 @@ impl Driver for FakeDriver {
         self.0.spec.provides.actions.contains(&TargetKind::App).then_some(())?;
         self.0.apps.lock().unwrap().push(target.to_string());
         let answer = self.0.refuses.lock().unwrap().clone().map_or(Ok(()), Err);
-        let mut answers = self.0.answers.subscribe();
+        let (mut answers, inner, target) = (self.0.answers.subscribe(), self.0.clone(), target.to_string());
         Some(Box::pin(async move {
             let _ = answers.wait_for(|yes| *yes).await;
+            inner.there.lock().unwrap().push(target);
             answer
         }))
     }

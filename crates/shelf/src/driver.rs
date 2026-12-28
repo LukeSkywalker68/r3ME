@@ -83,7 +83,7 @@ impl Shelf {
         let follower = Follower::start(server.clone());
         let links = Handed::default();
         let brain = Brain {
-            play: Play { server: server.clone(), follower: follower.clone(), links: links.clone(), seen: Arc::default(), last: last.clone() },
+            play: Play { server: server.clone(), follower: follower.clone(), links: links.clone(), seen: Arc::default(), last: last.clone(), found: Arc::default() },
             play_on: setup.text(PLAY_ON),
             viewer: setup.text(VIEWER),
             known: Vec::new(),
@@ -405,7 +405,7 @@ impl<S: Server> Brain<S> {
     /// Whether the app is open on the box the user watches, so far as the server knows.
     fn is_open_there(&self, players: &[Player]) -> bool {
         let Some(on) = self.play.boxes().into_iter().find(|b| b.watched) else { return false };
-        let there = Choice { place: Some(on.spot()), viewer: self.viewer_at(Some(&on)), said: None, front: false, open: false, ..self.choice() };
+        let there = Choice { place: Some(on.spot()), viewer: self.viewer_at(Some(&on)), said: None, open: false, ..self.choice() };
         players.iter().any(|p| p.is_tv && there.is_there(p, players))
     }
 
@@ -425,12 +425,13 @@ impl<S: Server> Brain<S> {
         let shows = |b: &LinkBox| self.look.as_ref().filter(|(id, _)| *id == b.id).and_then(|(id, l)| self.play.said(id, l));
         Choice {
             named: self.play_on.clone().filter(|_| set.is_none()),
-            only: set.is_some() && set == place,
+            only: place.as_ref().is_some_and(|b| self.play_on.as_ref() == Some(&b.name)),
+            beside: place.as_ref().is_some_and(|b| b.here),
             to: set.or_else(|| all.iter().find(|b| b.watched).cloned().filter(|_| self.play_on.is_none())).map(|b| b.spot()),
             said: place.as_ref().filter(|_| in_front).and_then(shows),
-            front: in_front,
             open: in_front && S::LISTS_IDLE,
             before: None,
+            found: self.play.found.lock().unwrap().clone(),
             place: place.map(|b| b.spot()),
             boxes: all.iter().map(LinkBox::spot).collect(),
             last: self.last.clone(),
@@ -463,6 +464,11 @@ impl<S: Server> Brain<S> {
     /// The box a player is on.
     fn box_of(&self, player: &Player) -> Option<LinkBox> {
         self.play.box_of(player, &self.choice(), self.play.follower.now().as_deref().map_or(&[], Vec::as_slice))
+    }
+
+    /// The box whose keys move it.
+    fn keys_of(&self, player: &Player) -> Option<LinkBox> {
+        self.play.keys_of(player, &self.choice(), self.play.follower.now().as_deref().map_or(&[], Vec::as_slice))
     }
 
     fn say(&mut self, text: impl Into<String>, lasting: bool) {
@@ -532,7 +538,7 @@ impl<S: Server> Brain<S> {
         if let Some((player, _)) = self.playing().filter(|_| !self.in_library()) {
             // What cannot be told over the network is moved as with the TV's own remote.
             let arrows = matches!(key, RemoteKey::Left | RemoteKey::Right | RemoteKey::Up | RemoteKey::Down);
-            if arrows && !player.obeys && self.box_of(&player).is_some_and(|b| self.play.press(&b.id, key)) {
+            if arrows && !player.obeys && self.keys_of(&player).is_some_and(|b| self.play.press(&b.id, key)) {
                 return;
             }
             return match key {
@@ -808,7 +814,7 @@ impl<S: Server> Brain<S> {
     /// Tells the player, by the server or, when that cannot, by the keys of the box it is on.
     fn tell(&mut self, command: Command) {
         let Some((player, _)) = self.playing() else { return };
-        let (play, on) = (self.play.clone(), self.box_of(&player));
+        let (play, on) = (self.play.clone(), self.keys_of(&player));
         self.beside(async move {
             let told = play.tell(&player, on, command).await;
             play.follower.look();

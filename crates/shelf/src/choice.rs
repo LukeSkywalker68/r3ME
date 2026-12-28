@@ -20,17 +20,19 @@ pub struct Choice {
     pub place: Option<Spot>,
     /// The setup names that box, so what plays elsewhere does not count.
     pub only: bool,
+    /// The library is looked at over that box's own screen. Then it does not count either, once the server names a player
+    /// that is there.
+    pub beside: bool,
     /// The box titles go to. The input on now may be about another one.
     pub to: Option<Spot>,
     /// What the `place` says it plays, while it has the server's app in front.
     pub said: Option<Media>,
-    /// The `place` has the app in front.
-    pub front: bool,
-    /// The same, and the server lists every device with that open: so one of them is it.
+    /// The `place` has the app in front, and the server lists every device with that open: so one of them is it.
     pub open: bool,
-    /// Once the app was opened on the `place` from here: the players there were before that, by their ids, and when the
-    /// server had last heard from each.
-    pub before: Option<Vec<(String, String)>>,
+    /// Once the app was opened on the `place` from here: the players there were just before that, by their ids.
+    pub before: Option<Vec<String>>,
+    /// The players that came as the app was opened on a box from here, by their ids.
+    pub found: Vec<(Spot, String)>,
     /// Every box set up. What is at one of them is at home.
     pub boxes: Vec<Spot>,
     /// The device last used from here, by its name.
@@ -64,31 +66,25 @@ impl Choice {
         p.is_called_like(spot) && (p.is_at(spot) || !self.boxes.iter().any(|b| b != spot && is_nearer(b)))
     }
 
-    /// Whether it goes by the place of a box.
+    /// It came as the app was opened on this box from here.
+    pub fn is_found(&self, p: &Player, spot: &Spot) -> bool {
+        self.found.iter().any(|(at, id)| at == spot && *id == p.id)
+    }
+
+    /// Whether anything says that it is at this box: its address, its name, or how it came.
     fn is_of(&self, p: &Player, spot: &Spot) -> bool {
-        p.is_at(spot) || self.is_known(p) && self.is_like(p, spot)
+        p.is_at(spot) || self.is_found(p, spot) || self.is_known(p) && self.is_like(p, spot)
     }
 
-    fn has_place(&self, p: &Player) -> bool {
-        self.boxes.iter().any(|b| self.is_of(p, b))
-    }
-
-    /// Whether this is taken to play on the box looked at, though nothing in its address or name says so: the app is in
-    /// front there, and no other player of ours can be meant. Behind a proxy a server does not know where a TV is, and it
-    /// may call it something else. What others play is never taken for it.
-    fn must_be_there(&self, p: &Player, players: &[Player]) -> bool {
-        let Some(spot) = self.place.as_ref().filter(|_| self.front && self.said.is_none()) else { return false };
-        let mut ours = players.iter().filter(|p| p.is_tv && p.playing.is_some() && self.is_ours(p) && !self.has_place(p));
-        ours.next().is_some_and(|only| only.id == p.id) && ours.next().is_none() && !players.iter().any(|p| self.is_of(p, spot))
-    }
-
-    /// The TV that has come, or was heard from again, since the app was opened on the box from here, and goes by no box's
-    /// place. Of one that was there all the while nothing says that it is this one: it may be in another room.
-    fn came<'a>(&self, players: &'a [Player]) -> Option<&'a Player> {
-        let before = self.before.as_ref()?;
-        let was_there = |p: &Player| before.iter().any(|(id, heard)| *id == p.id && *heard == p.heard);
-        let mut new = players.iter().filter(|p| p.starts && p.is_tv && p.playing.is_none() && self.is_known(p) && !self.has_place(p) && !was_there(p));
-        new.next().filter(|_| new.next().is_none())
+    /// The one that has come since the app was opened on the box looked at from here, where nothing else says which it is:
+    /// behind a proxy a server does not know where a TV is, and it may call it something else than we do. One that was
+    /// there before is never it, however much it is used now, as it may be in another room; nor is one that another box or
+    /// an address of its own speaks for.
+    pub fn came<'a>(&self, players: &'a [Player]) -> Option<&'a Player> {
+        let (spot, before) = self.place.as_ref().zip(self.before.as_ref())?;
+        let is_new = |p: &&Player| p.starts && p.is_tv && p.playing.is_none() && self.is_known(p) && !before.contains(&p.id) && !self.boxes.iter().any(|b| self.is_of(p, b));
+        let mut new = players.iter().filter(is_new);
+        new.next().filter(|p| new.next().is_none() && !p.is_elsewhere(spot, players))
     }
 
     /// How far, in seconds, this is from the point the place says its title is at; `None` when it plays another title.
@@ -107,13 +103,13 @@ impl Choice {
     }
 
     /// Whether it is on the box looked at: heard from there, or playing what that says it plays. By the box's name alone
-    /// only one of ours, or at home, or the only one of that name while the app is open there; or the only one of ours that
-    /// can be meant.
+    /// only one of ours, or at home, or the only one of that name while the app is open there. That no other can be meant is
+    /// never enough: a TV in another room may not be set up here.
     pub fn is_there(&self, p: &Player, players: &[Player]) -> bool {
         let Some(spot) = &self.place else { return false };
         let like = |p: &Player| p.is_tv && self.is_like(p, spot);
         let only = || self.open && like(p) && players.iter().filter(|p| like(p)).count() == 1;
-        p.is_at(spot) || self.is_said(p) || self.is_like(p, spot) && (self.is_ours(p) || p.near) || only() || self.must_be_there(p, players)
+        p.is_at(spot) || self.is_found(p, spot) || self.is_said(p) || self.is_like(p, spot) && (self.is_ours(p) || p.near) || only()
     }
 
     /// What Now Playing shows.
@@ -122,9 +118,10 @@ impl Choice {
         let wanted = |p: &&Player| p.playing.is_some() && (self.viewer.is_none() || self.is_ours(p));
         let playing = || players.iter().filter(wanted);
         if let Some(spot) = &self.place {
-            let order = |p: &&Player| (!p.is_at(spot), !self.is_said(p), !self.is_ours(p), !self.is_like(p, spot), self.apart(p).map(|s| s as u64));
+            let order = |p: &&Player| (!p.is_at(spot), !self.is_said(p), !self.is_ours(p), !self.is_of(p, spot), self.apart(p).map(|s| s as u64));
             let there = playing().filter(|p| self.is_there(p, players)).min_by_key(order);
-            if there.is_some() || self.only {
+            let is_known_of = || self.beside && players.iter().any(|p| p.is_tv && self.is_of(p, spot));
+            if there.is_some() || self.only || is_known_of() {
                 return there;
             }
         }
@@ -156,9 +153,8 @@ impl Choice {
         }
         let tvs = || ready().filter(|p| p.is_tv);
         if let Some(spot) = &self.to {
-            let there = |p: &&Player| p.is_at(spot) || self.is_like(p, spot) && self.is_known(p);
             let came = || self.came(players).filter(|_| self.place.as_ref() == Some(spot));
-            return tvs().filter(there).min_by_key(|p| (!p.is_at(spot), !self.is_said(p), !p.mine)).or_else(came);
+            return tvs().filter(|p| self.is_of(p, spot)).min_by_key(|p| (!p.is_at(spot), !self.is_said(p), !p.mine)).or_else(came);
         }
         tvs().filter(|p| self.is_known(p)).min_by_key(|p| (!self.was_used(p), p.playing.is_none(), !p.mine))
     }
@@ -304,43 +300,47 @@ mod tests {
 
     fn on_sony() -> Choice {
         let sony = Spot::new("192.168.1.50", "Android TV");
-        Choice { place: Some(sony.clone()), to: Some(sony.clone()), only: true, boxes: vec![sony, shield()], front: true, ..Default::default() }
+        Choice { place: Some(sony.clone()), to: Some(sony.clone()), beside: true, boxes: vec![sony, shield()], open: true, ..Default::default() }
     }
 
     #[test]
-    fn what_we_play_on_a_tv_by_another_name_is_on_the_one_with_the_app_in_front() {
+    fn that_no_other_tv_can_be_meant_does_not_place_what_plays() {
         let on = on_sony();
-        let all = [bravia(plays("Up", tv(""))), at("172.18.0.1", tv("SHIELD")), of("Bob", tv("Attic"))];
-        assert_eq!((id(on.playing(&all)), id(on.playing(&all[1..]))), (Some("bravia"), None));
-        assert_eq!(id(Choice { front: false, ..on.clone() }.playing(&all)), None, "the app is not in front there");
-        let two = [all.to_vec(), vec![plays("Heat", tv("Bedroom"))]].concat();
-        assert_eq!(id(on.playing(&two)), None, "either could be it");
-        assert_eq!(id(Choice { said: Some(Media::titled("Heat")), ..on.clone() }.playing(&all)), None, "it says that it plays something else");
-        let idle_there = [all.to_vec(), vec![tv("Sony Android TV")]].concat();
-        assert_eq!(id(on.playing(&idle_there)), None, "that one is it, and plays nothing");
+        let ours = bravia(plays("Up", tv("")));
+        // It is shown, but as what the server calls it: it may be in another room.
+        for more in [vec![], vec![of("Bob", tv("Attic"))], vec![at("172.18.0.1", tv("SHIELD"))]] {
+            let all = [vec![ours.clone()], more].concat();
+            assert_eq!((id(on.playing(&all)), on.is_there(&ours, &all)), (Some("bravia"), false));
+        }
+        let idle_there = [ours.clone(), tv("Sony Android TV")];
+        assert_eq!(id(on.playing(&idle_there)), None, "the one that is there plays nothing");
+        assert_eq!(id(Choice { beside: false, ..on.clone() }.playing(&idle_there)), Some("bravia"));
+        assert_eq!(id(Choice { only: true, ..on.clone() }.playing(std::slice::from_ref(&ours))), None, "the setup wants no other");
+        // Once it was found there, it is.
+        let found = Choice { found: vec![(on.place.clone().unwrap(), "bravia".into())], ..on.clone() };
+        assert!(found.is_there(&ours, std::slice::from_ref(&ours)) && !Choice { place: Some(shield()), ..found.clone() }.is_there(&ours, std::slice::from_ref(&ours)));
+        assert_eq!((id(found.playing(&[plays("Heat", tv("Bedroom")), ours.clone()])), id(found.target(&[tv("Bedroom"), ours]))), (Some("bravia"), Some("bravia")));
         // Somebody else's, on another TV of the house.
         let kids = [Player { near: true, ..plays("Cars", of("Kids", tv("Samsung"))) }];
-        assert_eq!(id(on.playing(&kids)), None);
-        assert!(!on.is_there(&kids[0], &kids));
+        assert_eq!((id(on.playing(&kids)), on.is_there(&kids[0], &kids)), (None, false));
     }
 
     #[test]
     fn a_title_goes_to_a_tv_by_another_name_only_once_it_has_come() {
         let on = on_sony();
-        let heard = |when: &str, p: Player| Player { heard: when.into(), ..p };
-        let there = [heard("12:00", tv("LG webOS TV"))];
-        assert_eq!(id(on.target(&there)), None, "it may be in another room");
-        let opened = Choice { before: Some(vec![("LG webOS TV".into(), "12:00".into())]), ..on.clone() };
-        assert_eq!(id(opened.target(&there)), None, "it was there before");
-        let came = [there.to_vec(), vec![bravia(tv(""))]].concat();
-        assert_eq!((id(opened.target(&came)), id(on.target(&came))), (Some("bravia"), None));
-        // One that was used some minutes ago is listed still, and is heard from again.
-        let back = Choice { before: Some(vec![("bravia".into(), "11:50".into()), ("LG webOS TV".into(), "12:00".into())]), ..on };
-        assert_eq!(id(back.target(&[there.to_vec(), vec![heard("11:50", bravia(tv("")))]].concat())), None);
-        assert_eq!(id(back.target(&[there.to_vec(), vec![heard("12:05", bravia(tv("")))]].concat())), Some("bravia"));
-        let both = [heard("12:05", there[0].clone()), heard("12:05", bravia(tv("")))];
-        assert_eq!(id(back.target(&both)), None, "either could be it");
-        assert_eq!(id(back.target(&[heard("12:05", plays("Up", there[0].clone()))])), None, "somebody watches there");
+        let there = tv("LG webOS TV");
+        assert_eq!(id(on.target(std::slice::from_ref(&there))), None, "it may be in another room");
+        let opened = Choice { before: Some(vec!["LG webOS TV".into()]), ..on.clone() };
+        assert_eq!(id(opened.target(std::slice::from_ref(&there))), None, "it was there before, whatever it does now");
+        let came = [there.clone(), bravia(tv(""))];
+        assert_eq!((id(opened.target(&came)), id(on.target(&came))), (Some("bravia"), None), "and who was there has to be known");
+        let nobody = Choice { before: Some(vec![]), ..on };
+        assert_eq!(id(nobody.target(&came)), None, "either could be it");
+        assert_eq!(id(nobody.target(&[bravia(plays("Up", tv("")))])), None, "somebody watches there");
+        assert_eq!(id(nobody.target(&[of("Bob", bravia(tv("")))])), None, "it is not ours");
+        // An address of its own beside the box's is that of another TV, unless several have it: then it is a proxy's.
+        let near = |name: &str| at("192.168.1.77", tv(name));
+        assert_eq!((id(nobody.target(&[near("LG webOS TV")])), id(opened.target(&[near("LG webOS TV"), near("BRAVIA 4K VH22")]))), (None, Some("BRAVIA 4K VH22")));
     }
 
     #[test]

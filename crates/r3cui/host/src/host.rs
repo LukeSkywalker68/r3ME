@@ -305,7 +305,9 @@ impl Host {
         self.source.as_ref().and_then(|b| b.port.get())
     }
 
+    /// An app that is still on its way is given up as the user goes elsewhere.
     pub fn send_source(&self, intent: SourceIntent) -> bool {
+        self.launch.iter().for_each(Launch::give_up);
         self.source.as_ref().map(|b| b.port.send(intent)).is_some()
     }
 
@@ -313,7 +315,11 @@ impl Host {
         self.power.as_ref().and_then(|b| b.port.get())
     }
 
+    /// So is it as they switch everything off, or it would wake its box again.
     pub fn send_power(&self, intent: PowerIntent) -> bool {
+        if matches!(intent, PowerIntent::Set(false)) {
+            self.launch.iter().for_each(Launch::give_up);
+        }
         self.power.as_ref().map(|b| b.port.send(intent)).is_some()
     }
 
@@ -674,6 +680,11 @@ impl Host {
     /// Opens an app on the box `id`, as its driver lists it, by the `name` it goes by here. `false` when it cannot. Should
     /// it not open, `not_opened` tells of that.
     pub fn open_app(&mut self, id: &str, target: &str, name: &str) -> bool {
+        // One more tap on an app that is on its way is only impatience.
+        if self.launch.as_ref().is_some_and(|l| l.is_opening(id, target)) {
+            self.leads = Some(if self.opening.is_some() { Page::Library } else { Page::Screen });
+            return true;
+        }
         self.leads = Some(Page::Screen);
         (self.launch, self.opening) = (None, None);
         let Some(opening) = self.running.get(id).and_then(|r| r.driver.open_app(target)) else {
@@ -682,7 +693,7 @@ impl Host {
         };
         self.launches += 1;
         let library = TargetKind::App.name_in(target).and_then(|app| self.library_of(app)).cloned();
-        self.launch = Some(Launch::new(id, library.clone(), name, self.launches, opening, self.changed.clone()));
+        self.launch = Some(Launch::new((id, target), library.clone(), name, self.launches, opening, self.changed.clone()));
         self.fronts.told(id, library.clone());
         self.opening = library.map(|driver| Opening::new(id, &driver));
         if self.opening.is_some() {

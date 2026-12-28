@@ -25,6 +25,8 @@ const NEXT_UP: &str = "nextup";
 const FAVOURITES: &str = "favourites";
 /// A device that has said nothing for so long is not there any more.
 const ACTIVE_WITHIN: &str = "960";
+/// How long ago one may have been used that is only to be known of.
+const HEARD_WITHIN: &str = "43200";
 /// Letters whose places are asked for at a time.
 const LETTERS_AT_ONCE: usize = 5;
 
@@ -147,7 +149,6 @@ impl Library {
             obeys: s.supports_remote_control,
             address: without_port(&s.remote_end_point).into(),
             name: if s.device_name.is_empty() { s.client } else { s.device_name },
-            heard: s.last_activity_date,
             id: s.id,
             playing,
         }
@@ -315,6 +316,14 @@ impl Server for Library {
         let within: &[(&str, &str)] = if self.api.flavour() == Flavour::Jellyfin { &[("activeWithinSeconds", ACTIVE_WITHIN)] } else { &[] };
         let sessions: Vec<Session> = self.api.get("/Sessions", within).await?;
         Ok(sessions.into_iter().filter(|s| s.device_id != self.api.device()).map(|s| self.player(s)).collect())
+    }
+
+    async fn heard_of(&self) -> Result<Vec<String>> {
+        if self.api.flavour() != Flavour::Jellyfin {
+            return Ok(Vec::new());
+        }
+        let sessions: Vec<Session> = self.api.get("/Sessions", &[("activeWithinSeconds", HEARD_WITHIN)]).await?;
+        Ok(sessions.into_iter().map(|s| s.id).collect())
     }
 
     async fn viewers(&self) -> Vec<String> {

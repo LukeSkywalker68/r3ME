@@ -517,30 +517,103 @@ async fn a_title_starts_on_a_tv_the_server_knows_by_another_name() {
     assert!(on.server.told().is_empty(), "nothing goes to the TV that was there before");
     on.server.state().players.push(idle("BRAVIA 4K VH22"));
     eventually("and the title starts", || on.server.told() == ["BRAVIA 4K VH22 starts film-0 at 0"]).await;
-    // From the library beside that box's own screen as well, while the app is in front there.
+    // It is known from then on: also in the library beside that box's own screen, whatever plays in another room.
     boxes.set(vec![LinkBox { here: true, ..sony }]);
     boxes.shows("org.example.films", None);
-    on.server.state().players.retain(|p| p.name != "Bedroom");
+    on.server.plays("Bedroom", Some(Playing::new(film(9), false, 0.0)));
     on.ui.send(UiIntent::Browse(true));
-    let there = until(&mut on.stage, |s| s.library.is_some() && s.media.is_some()).await;
-    assert_eq!(there.media.unwrap().on.unwrap().name, "Android TV");
+    let there = until(&mut on.stage, |s| s.library.is_some() && s.media.is_some()).await.media.unwrap();
+    assert_eq!((there.title.as_str(), there.on.unwrap().name.as_str()), ("A film 000", "Android TV"));
+    on.server.plays("BRAVIA 4K VH22", None);
+    until(&mut on.stage, |s| s.media.is_none()).await;
+    let opened = on.shield.opened().len();
+    on.ui.send(UiIntent::Focus(5));
+    on.ui.send(UiIntent::Select);
+    eventually("the next one starts at once", || on.server.told().last().is_some_and(|t| t == "BRAVIA 4K VH22 starts film-5 at 0")).await;
+    assert_eq!(on.shield.opened().len(), opened);
+}
+
+/// The box "Android TV", which the servers know by another name if at all, with this app in front.
+fn sony(front: &str) -> FakeBox {
+    let boxes = FakeBox::default();
+    boxes.set(vec![LinkBox { id: "androidtv".into(), name: "Android TV".into(), address: "192.0.2.50".into(), watched: true, here: true, ..Default::default() }]);
+    boxes.shows(front, None);
+    boxes
+}
+
+/// Ann's TV in some room, which nothing says is this one.
+fn some_tv(name: &str, address: &str) -> Player {
+    Player { address: address.into(), mine: true, playing: None, ..of("Ann", name, 1) }
 }
 
 #[tokio::test]
-async fn a_tv_of_another_name_is_known_by_its_app_that_comes_back_from_under_the_screensaver() {
-    let boxes = FakeBox::default();
-    boxes.set(vec![LinkBox { id: "androidtv".into(), name: "Android TV".into(), address: "192.0.2.50".into(), watched: true, here: true, ..Default::default() }]);
-    boxes.shows("com.google.android.apps.tv.dreamx", None);
-    let idle = |name: &str| Player { address: "172.18.0.1".into(), mine: true, playing: None, heard: "12:00".into(), ..of("Ann", name, 1) };
-    let mut on = on_with(&[], vec![idle("Bedroom"), idle("BRAVIA 4K VH22")], boxes).await;
-    on.server.state().works = true;
-    on.films().await;
-    on.ui.send(UiIntent::Select);
-    eventually("the app is opened there", || !on.shield.opened().is_empty()).await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    assert!(on.server.told().is_empty(), "either may be it");
-    on.server.state().players[1].heard = "12:05".into();
-    eventually("and the title starts", || on.server.told() == ["BRAVIA 4K VH22 starts film-0 at 0"]).await;
+async fn a_tv_in_another_room_is_not_taken_for_the_one_the_app_opens_on() {
+    // Through a proxy, and with an address of its own.
+    for address in ["172.18.0.1", "192.0.2.77"] {
+        let mut on = on_with(&[], vec![some_tv("LG webOS TV", address)], sony("com.example.launcher")).await;
+        on.server.state().works = true;
+        let philips = some_tv("Philips", "172.18.0.1");
+        on.server.state().idle.push(philips.id.clone());
+        on.films().await;
+        on.ui.send(UiIntent::Select);
+        eventually("the app is opened there", || !on.shield.opened().is_empty()).await;
+        // Somebody uses that one meanwhile, and goes back to another that nobody has used for a while. A third comes that is
+        // known to be elsewhere.
+        on.server.plays("LG webOS TV", Some(Playing::new(film(7), false, 0.0)));
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        on.server.plays("LG webOS TV", None);
+        on.server.state().players.push(philips);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        on.server.state().players.push(some_tv("Samsung", "192.0.2.78"));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(on.server.told().is_empty(), "{address}: {:?}", on.server.told());
+    }
+}
+
+#[tokio::test]
+async fn as_the_remote_wakes_no_tv_counts_as_one_that_has_just_come() {
+    // What plays was never answered yet, or that was before the remote slept.
+    for is_first in [true, false] {
+        let mut on = on_with(&[], vec![], sony("com.example.launcher")).await;
+        on.server.state().works = true;
+        on.films().await;
+        if is_first {
+            let (server, boxes) = (FakeServer::default(), sony("com.example.launcher"));
+            (server.state().works, server.state().holds) = (true, true);
+            let driver = Shelf::start(server.clone(), &entry(&FAKE, &[]));
+            driver.links(Arc::new(boxes.clone()));
+            let ui = driver.ui().unwrap();
+            ui.send(UiIntent::Shown(true));
+            let mut stage = ui.view.clone();
+            until(&mut stage, |s| s.library.is_some()).await;
+            on = On { server, shield: boxes, driver, ui, stage };
+            on.films().await;
+        }
+        on.server.state().holds = true;
+        on.server.state().players.push(some_tv("LG webOS TV", "172.18.0.1"));
+        on.ui.send(UiIntent::Select);
+        eventually("the app is opened there", || !on.shield.opened().is_empty()).await;
+        on.server.state().holds = false;
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert!(on.server.told().is_empty(), "first: {is_first}, {:?}", on.server.told());
+    }
+}
+
+#[tokio::test]
+async fn what_plays_on_a_tv_in_another_room_goes_by_the_name_of_that() {
+    // The app is in front here and plays nothing: the server lists that, or it does not.
+    for here in [vec![some_tv("BRAVIA 4K VH22", "172.18.0.1")], vec![]] {
+        for address in ["172.18.0.1", "192.0.2.77"] {
+            let there = Player { playing: Some(Playing::new(film(7), false, 60.0)), ..some_tv("LG webOS TV", address) };
+            let mut on = on_with(&[], [here.clone(), vec![there]].concat(), sony("org.example.films")).await;
+            let media = on.media(|_| true).await;
+            assert_eq!((media.title.as_str(), media.on.unwrap().name.as_str()), ("A film 007", "LG webOS TV"));
+        }
+    }
+    // Where the server names one that is here, the others do not count.
+    let there = Player { playing: Some(Playing::new(film(7), false, 60.0)), ..some_tv("LG webOS TV", "192.0.2.77") };
+    let on = on_with(&[], vec![some_tv("BRAVIA 4K VH22", "192.0.2.50"), there], sony("org.example.films")).await;
+    assert!(on.stage.borrow().media.is_none());
 }
 
 #[tokio::test]

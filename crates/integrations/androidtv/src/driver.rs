@@ -18,6 +18,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
 use tokio::sync::{mpsc, watch};
+use tokio::time::Instant;
 
 pub mod field {
     pub const HOST: &str = "host";
@@ -176,7 +177,11 @@ impl AndroidTv {
             let tv = tv.clone();
             async move {
                 while let Some(PowerIntent::Set(on)) = power_intents.recv().await {
-                    if tv.state().on != on {
+                    if on {
+                        if let Err(e) = tv.wake() {
+                            tracing::warn!("androidtv: waking it: {e}");
+                        }
+                    } else if tv.state().on {
                         press(&tv, KeyCode::Power);
                     }
                 }
@@ -285,26 +290,32 @@ impl Reached {
         }
     }
 
+    /// Whether it opened over ADB; `None` when the box cannot be told that way.
+    async fn tell(&self, package: &str) -> Option<bool> {
+        let adb = self.adb.as_ref()?;
+        tokio::time::timeout(ADB_WITHIN, adb.open(package)).await.ok().flatten()
+    }
+
     /// Over ADB, which starts any app there is; else by its links.
     async fn opens(&self, package: &str) -> Went {
-        let mut woken = None;
-        if !ready(&self.tv, &mut woken).await {
+        if !ready(&self.tv).await {
             return Went::Nowhere;
         }
-        let told = match &self.adb {
-            Some(adb) => tokio::time::timeout(ADB_WITHIN, adb.open(package)).await.ok().flatten(),
-            None => None,
-        };
+        let mut told = self.tell(package).await;
         if told == Some(true) {
             return Went::Well;
         }
         let ways = apps::ways(package);
         for way in &ways {
             let before = self.tv.state().current_app;
-            if !open(&self.tv, &way.link, &mut woken).await {
+            if !open(&self.tv, &way.link).await {
                 return Went::Nowhere;
             }
-            if self.comes(package, before.as_deref().filter(|_| way.is_own), way.is_own).await {
+            // It is there now. As the remote wakes, it may not have been when it was told.
+            if told.is_none() && !way.is_own {
+                told = self.tell(package).await;
+            }
+            if told == Some(true) || self.comes(package, before.as_deref().filter(|_| way.is_own), way.is_own).await {
                 return Went::Well;
             }
         }
@@ -313,12 +324,13 @@ impl Reached {
     }
 
     /// Whether the app gets in front, as far as the box says what is. After a link of the app's own, any other app than the
-    /// one `before` will do: it may go by a package that is not known here.
+    /// one `before` will do: it may go by a package that is not known here. So may the one that was there all along.
     async fn comes(&self, package: &str, before: Option<&str>, is_own: bool) -> bool {
         let mut state = self.tv.watch();
         let is_there = |now: &str| apps::is_same(now, package) || is_own && before != Some(now);
         let there = state.wait_for(|s| s.current_app.as_deref().map_or(is_own, is_there));
-        tokio::time::timeout(if is_own { OWN_WITHIN } else { COMES_WITHIN }, there).await.is_ok_and(|s| s.is_ok())
+        let came = tokio::time::timeout(if is_own { OWN_WITHIN } else { COMES_WITHIN }, there).await.is_ok_and(|s| s.is_ok());
+        came || before.is_some_and(|app| !apps::is_known(app))
     }
 
     async fn run(&self, extra: Extra) {
@@ -404,7 +416,7 @@ impl Driver for AndroidTv {
         }
         let (tv, link, name) = (self.reached.clone()?.tv, link.to_string(), self.spec.name);
         Some(Box::pin(async move {
-            let opened = tokio::time::timeout(OPEN_WITHIN, open(&tv, &link, &mut None)).await.unwrap_or(false);
+            let opened = tokio::time::timeout(OPEN_WITHIN, open(&tv, &link)).await.unwrap_or(false);
             opened.then_some(()).ok_or_else(|| {
                 tracing::warn!("androidtv {link}: not opened");
                 format!("{name} does not answer")
@@ -455,9 +467,8 @@ impl Driver for AndroidTv {
     }
 }
 
-/// Returns once the box is there and awake, and wakes it if it sleeps. That takes the key which also switches it off, so
-/// it is pressed once: `woken` is the connection it went over. `false` when it wants pairing.
-async fn ready(tv: &AndroidTvHandle, woken: &mut Option<u32>) -> bool {
+/// Returns once the box is there and awake, and wakes it if it sleeps. `false` when it wants pairing.
+async fn ready(tv: &AndroidTvHandle) -> bool {
     let mut state = tv.watch();
     loop {
         tv.hurry();
@@ -466,31 +477,26 @@ async fn ready(tv: &AndroidTvHandle, woken: &mut Option<u32>) -> bool {
             Ok(_) => return false,
             Err(_) => continue,
         }
-        // One that does not say it is awake may be all the same.
-        let now = tv.connection();
-        if tv.state().on || *woken == Some(now) {
+        if tv.state().on {
             return true;
         }
-        if tv.press(KeyCode::Power).is_err() {
-            continue;
-        }
-        *woken = Some(now);
-        let awake = tokio::time::timeout(WAKE_WITHIN, state.wait_for(|s| s.on || s.link != Link::Up)).await;
+        let Ok(since) = tv.wake() else { continue };
+        // One that does not say it is awake may be all the same.
+        let awake = tokio::time::timeout_at(since + WAKE_WITHIN, state.wait_for(|s| s.on || s.link != Link::Up)).await;
         if awake.is_ok_and(|s| s.is_ok_and(|s| s.link != Link::Up)) {
             continue;
         }
-        tokio::time::sleep(WAKE_SETTLE).await;
+        tokio::time::sleep_until((Instant::now() + WAKE_SETTLE).min(since + WAKE_WITHIN + WAKE_SETTLE)).await;
         return true;
     }
 }
 
 /// Opens a link, and returns once the box was there to take it. Links are asked for as the remote is picked up, when it
 /// has only just woken: the box may not be connected yet, or by a connection that has died meanwhile, which shows only
-/// once something is sent. So it is sent again until the box is heard from after it. `woken` as for `ready`. `false` when
-/// it wants pairing.
-async fn open(tv: &AndroidTvHandle, link: &str, woken: &mut Option<u32>) -> bool {
+/// once something is sent. So it is sent again until the box is heard from after it. `false` when it wants pairing.
+async fn open(tv: &AndroidTvHandle, link: &str) -> bool {
     let (mut state, mut heard) = (tv.watch(), tv.heard());
-    while ready(tv, woken).await {
+    while ready(tv).await {
         heard.borrow_and_update();
         if tv.launch(link).is_err() {
             continue;
@@ -991,11 +997,22 @@ mod tests {
         adb.turn_off().await;
         adb.turn_on().await;
         assert_eq!(d.open_app(&jellyfin).unwrap().await, Ok(()));
-        assert_eq!(adb.opened(), [JELLYFIN, JELLYFIN]);
+        // The net comes only just after it was asked for.
+        adb.turn_off().await;
+        let opening = tokio::spawn(d.open_app(&jellyfin).unwrap());
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        adb.turn_on().await;
+        assert_eq!(opening.await.unwrap(), Ok(()));
+        // Both connections died while the remote slept.
+        adb.turn_off().await;
+        adb.turn_on().await;
+        tv.kick();
+        assert_eq!(d.open_app(&jellyfin).unwrap().await, Ok(()));
+        assert_eq!(adb.opened(), [JELLYFIN; 4]);
         // Whoever asked has gone: it is not to open out of the blue.
         d.reached.as_ref().unwrap().adb.as_ref().unwrap().open_and_go(JELLYFIN);
         assert_eq!(names(&d.targets(TargetKind::App).await), ["Jellyfin"]);
-        assert_eq!(adb.opened().len(), 2);
+        assert_eq!(adb.opened().len(), 4);
     }
 
     #[tokio::test]
@@ -1007,15 +1024,60 @@ mod tests {
         assert_eq!((adb.is_asleep(), adb.opened().len(), tv.keys()), (false, 1, vec![]));
     }
 
-    #[tokio::test]
-    async fn a_box_that_does_not_say_it_is_awake_is_not_switched_off_again() {
+    const POWER: (KeyCode, Direction) = (KeyCode::Power, Direction::Short);
+
+    /// The driver of a box that sleeps.
+    async fn asleep() -> (FakeTv, AndroidTv) {
         let (tv, credentials) = paired().await;
         let d = driver(&tv, &credentials).await;
         tv.set_on(false);
         until(&mut d.power("").unwrap().view.clone(), |p| *p == Some(Power { on: false })).await;
-        // It has two links, and each is tried.
+        (tv, d)
+    }
+
+    #[tokio::test]
+    async fn a_box_that_does_not_say_it_is_awake_is_not_switched_off_again() {
+        let (tv, d) = asleep().await;
+        // It has two links, and each is tried. Another app opens after that.
         assert!(d.open_app("app.org.xbmc.kodi").unwrap().await.is_err());
-        assert_eq!((tv.launches().len(), tv.keys()), (2, vec![(KeyCode::Power, Direction::Short)]));
+        assert_eq!((tv.launches().len(), tv.keys()), (2, vec![POWER]));
+        assert_eq!(d.open_app("app.com.netflix.ninja").unwrap().await, Ok(()));
+        assert_eq!(tv.keys(), [POWER]);
+        // Once it has said so and sleeps again, it is woken again.
+        tv.set_on(true);
+        until(&mut d.power("").unwrap().view.clone(), |p| *p == Some(Power { on: true })).await;
+        tv.set_on(false);
+        until(&mut d.power("").unwrap().view.clone(), |p| *p == Some(Power { on: false })).await;
+        assert_eq!(d.open_link("netflix://").unwrap().await, Ok(()));
+        assert_eq!(tv.keys(), [POWER, POWER]);
+    }
+
+    #[tokio::test]
+    async fn whoever_asks_while_the_box_wakes_does_not_switch_it_off_again() {
+        let (tv, d) = asleep().await;
+        d.power("").unwrap().send(PowerIntent::Set(true));
+        keys_reach(&tv, &[POWER]).await;
+        let opening = ["app.com.netflix.ninja", "app.com.google.android.youtube.tv"].map(|app| tokio::spawn(d.open_app(app).unwrap()));
+        d.power("").unwrap().send(PowerIntent::Set(true));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!((tv.keys(), tv.launches()), (vec![POWER], vec![]));
+        tv.set_on(true);
+        for opened in opening {
+            assert_eq!(opened.await.unwrap(), Ok(()));
+        }
+        assert_eq!((tv.keys(), tv.launches().len()), (vec![POWER], 2));
+    }
+
+    #[tokio::test]
+    async fn an_app_that_is_in_front_by_a_package_unknown_here_is_not_said_to_be_missing() {
+        let (tv, credentials) = paired().await;
+        let d = driver(&tv, &credentials).await;
+        let mut stage = d.ui().unwrap().view.clone();
+        for (there, went) in [("com.example.appletv.edition", Ok(())), ("com.google.android.youtube.tv", Err("Android TV cannot open it. Is the app installed there?".to_string()))] {
+            tv.set_app(there);
+            until(&mut stage, |s| s.app.as_ref().is_some_and(|a| a.id == there)).await;
+            assert_eq!(d.open_app("app.com.apple.atve.androidtv.appletv").unwrap().await, went, "{there}");
+        }
     }
 
     #[tokio::test]

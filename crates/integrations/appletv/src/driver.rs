@@ -350,29 +350,35 @@ enum Opened {
 #[derive(Debug, Default)]
 struct Front {
     app: Option<String>,
-    /// The one that plays, or has paused.
-    plays: Option<String>,
+    /// The one that plays, or has paused, which is told with it.
+    plays: Option<(String, bool)>,
+    /// The connection was lost since that was told.
+    was_away: bool,
 }
 
 impl Front {
     fn seen(&mut self, s: &TvState) {
         // Without a connection nothing is known to have changed.
         if s.link != Link::Up {
+            self.was_away = true;
             return;
         }
         if s.on() == Some(false) {
             *self = Self::default();
             return;
         }
-        // Once it is back, the box tells anew what plays: an app that did before is no news then.
+        // Once it is back, the box tells anew what plays: an app that did before is no news then, unless it had paused and
+        // goes on, as somebody has gone back to it.
         if !s.told {
             return;
         }
-        let plays = s.playing.as_ref().and_then(|p| p.app.clone());
-        if plays.is_some() && plays != self.plays {
-            self.app.clone_from(&plays);
+        let plays = s.playing.as_ref().and_then(|p| Some((p.app.clone()?, p.paused)));
+        let goes_on = |had_paused: bool, paused: bool| self.was_away && had_paused && !paused;
+        let is_news = |(app, paused): &&(String, bool)| self.plays.as_ref().is_none_or(|(old, had_paused)| old != app || goes_on(*had_paused, *paused));
+        if let Some((app, _)) = plays.as_ref().filter(is_news) {
+            self.app = Some(app.clone());
         }
-        self.plays = plays;
+        (self.plays, self.was_away) = (plays, false);
     }
 
     fn opened(&mut self, what: Opened) {
@@ -676,6 +682,11 @@ mod tests {
             let back = until(&mut stage, |s| s.media.is_some()).await;
             assert_eq!((back.app.unwrap().name.as_str(), back.front.as_deref()), ("Plex", Some("org.siloserver.silo")), "it was left for that one");
         }
+        // It is once it goes on: somebody has gone back to it.
+        tv.kick();
+        until(&mut stage, |s| s.media.is_none()).await;
+        tv.set_paused(false);
+        assert_eq!(until(&mut stage, |s| s.media.as_ref().is_some_and(|m| !m.paused)).await.front, None);
         // Another one is, whenever it began.
         tv.kick();
         until(&mut stage, |s| s.media.is_none()).await;

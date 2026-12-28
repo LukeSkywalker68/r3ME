@@ -178,6 +178,27 @@ async fn a_closed_app_is_opened_on_the_box_and_told_then() {
 }
 
 #[tokio::test]
+async fn a_tv_by_another_name_is_the_one_that_comes_and_not_one_that_was_idle() {
+    for flavour in BOTH {
+        let fake = FakeJellyfin::start(flavour).await;
+        // Used an hour ago, in another room, so it is not listed any more. It is again while the app opens here.
+        fake.tv("LG webOS TV", "172.18.0.1");
+        fake.state().tvs[0].idle = 3600;
+        let mut on = on(&fake).await;
+        on.open(2, "MOVIES").await;
+        on.ui.send(UiIntent::Select);
+        eventually("the app is opened", || !on.shield.opened().is_empty()).await;
+        fake.state().tvs[0].idle = 0;
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        assert_eq!(fake.state().told, Vec::<String>::new(), "{flavour:?}");
+        fake.tv("BRAVIA 4K VH22", "172.18.0.1");
+        on.media(|m| m.title == "A film 000").await;
+        let started = fake.asked().into_iter().filter(|a| a.starts_with("POST") && a.contains("/Playing?")).collect::<Vec<_>>();
+        assert!(matches!(&started[..], [one] if one.contains("/session-2/")), "{started:?}");
+    }
+}
+
+#[tokio::test]
 async fn on_an_apple_tv_the_app_goes_by_its_name_there() {
     for (flavour, app) in [(Flavour::Jellyfin, "org.jellyfin.swiftfin"), (Flavour::Emby, "emby.media.emby-tvos")] {
         let fake = FakeJellyfin::start(flavour).await;

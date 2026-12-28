@@ -136,6 +136,11 @@ fn known(package: &str) -> Option<&'static Known> {
     KNOWN.iter().find(|k| k.package == package).or_else(|| KNOWN.iter().find(own))
 }
 
+/// Whether this is one of the apps listed here, or an edition of one that goes by its name.
+pub fn is_known(package: &str) -> bool {
+    known(package).is_some()
+}
+
 /// Whether both are one app: some have an edition for a certain box, or had another package before.
 pub fn is_same(a: &str, b: &str) -> bool {
     a == b || known(a).zip(known(b)).is_some_and(|(a, b)| a.package == b.package || a.link == b.link && !a.link.is_empty())

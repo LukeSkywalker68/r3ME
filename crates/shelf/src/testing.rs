@@ -254,8 +254,12 @@ pub struct State {
     pub told: Vec<String>,
     /// The next requests fail with this.
     pub fails: Option<Error>,
+    /// The ids of players it leaves out, as nobody has used them for a while.
+    pub idle: Vec<String>,
     /// Nobody may know what plays.
     pub secret: bool,
+    /// What plays is not answered for now, as while the net is not there yet.
+    pub holds: bool,
     /// It does not say who uses it for now.
     pub shy: bool,
     /// Its app does what is asked: a title started on a player plays.
@@ -352,9 +356,17 @@ impl Server for FakeServer {
     }
 
     async fn players(&self) -> Result<Vec<Player>> {
+        while self.state().holds {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
         self.check()?;
         let s = self.state();
         if s.secret { Err(Error::Refused { status: 403, said: "Not for you".into() }) } else { Ok(s.players.clone()) }
+    }
+
+    async fn heard_of(&self) -> Result<Vec<String>> {
+        self.check()?;
+        Ok(self.state().idle.clone())
     }
 
     async fn viewers(&self) -> Vec<String> {

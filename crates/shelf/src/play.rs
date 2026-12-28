@@ -55,11 +55,13 @@ pub(crate) struct Play<S> {
     pub(crate) seen: Arc<Mutex<BTreeMap<String, String>>>,
     /// The box the app was last used on.
     pub(crate) last: Arc<watch::Sender<Option<Spot>>>,
+    /// The player that came on a box, by its id, as the app was opened there from here: one for each box.
+    pub(crate) found: Arc<Mutex<Vec<(Spot, String)>>>,
 }
 
 impl<S> Clone for Play<S> {
     fn clone(&self) -> Self {
-        Self { server: self.server.clone(), follower: self.follower.clone(), links: self.links.clone(), seen: self.seen.clone(), last: self.last.clone() }
+        Self { server: self.server.clone(), follower: self.follower.clone(), links: self.links.clone(), seen: self.seen.clone(), last: self.last.clone(), found: self.found.clone() }
     }
 }
 
@@ -115,16 +117,30 @@ impl<S: Server> Play<S> {
         stage.media.clone().filter(|m| !m.title.is_empty() && !alike(&m.title, &app.name))
     }
 
-    /// The box a player is on: the one looked at if it is there, or else the one at its address. One of ours, or at home,
-    /// may also go by a box's name, or be on the only one with the app in front.
+    /// The box a player is on: the one looked at if it is there, or else the one at its address, or where it was found. One
+    /// of ours, or at home, may also go by a box's name.
     pub(crate) fn box_of(&self, player: &Player, choice: &Choice, players: &[Player]) -> Option<LinkBox> {
         let boxes = self.boxes();
         let looked_at = || boxes.iter().find(|b| choice.place.as_ref() == Some(&b.spot())).filter(|_| choice.is_there(player, players));
         let at = || boxes.iter().find(|b| player.is_at(&b.spot()));
+        let found = || boxes.iter().find(|b| choice.is_found(player, &b.spot()));
         let like = || boxes.iter().find(|b| choice.is_like(player, &b.spot())).filter(|_| choice.is_known(player));
-        // One that says it plays something else is not it.
-        let front = || only(&boxes, |b| self.is_on(&b.id)).filter(|_| player.is_tv && choice.said.is_none() && choice.is_known(player));
-        looked_at().or_else(at).or_else(like).or_else(front).cloned()
+        looked_at().or_else(at).or_else(found).or_else(like).cloned()
+    }
+
+    /// The box whose keys move a player that cannot be told over the network. Where nothing says which it is on, it is the
+    /// only one with the app in front, unless that says it plays something else.
+    pub(crate) fn keys_of(&self, player: &Player, choice: &Choice, players: &[Player]) -> Option<LinkBox> {
+        let boxes = self.boxes();
+        let may_be = |b: &LinkBox| player.is_tv && choice.said.is_none() && choice.is_known(player) && !player.is_elsewhere(&b.spot(), players);
+        self.box_of(player, choice, players).or_else(|| only(&boxes, |b| self.is_on(&b.id)).filter(|b| may_be(b)).cloned())
+    }
+
+    /// This player came as the app was opened on this box.
+    fn is_found_at(&self, spot: &Spot, player: &Player) {
+        let mut found = self.found.lock().unwrap();
+        found.retain(|(at, id)| at != spot && *id != player.id);
+        found.push((spot.clone(), player.id.clone()));
     }
 
     /// Remembers where the app is used, for when it is open nowhere.
@@ -171,7 +187,7 @@ impl<S: Server> Play<S> {
         let _following = self.follower.busy();
         let place = self.place(choice);
         // Without any box the user has to open the app: they may be about to.
-        let ready = if self.boxes().is_empty() { self.follower.until(PLAYERS_WITHIN, |p| choice.target(p).is_some()).await } else { self.follower.ask(PLAYERS_SOON).await };
+        let (ready, is_new) = if self.boxes().is_empty() { (self.follower.until(PLAYERS_WITHIN, |p| choice.target(p).is_some()).await, true) } else { self.follower.ask(PLAYERS_SOON).await };
         if let Some(target) = ready.as_ref().and_then(|p| choice.target(p)) {
             return self.start_on(target, title).await;
         }
@@ -187,11 +203,15 @@ impl<S: Server> Play<S> {
         }
         tell(News::Say(format!("Opening {} on {}…", self.app(), on.name)));
         tracing::info!("{}: {} by its link on {}", self.server.spec().id, title.id, on.name);
+        // The one that comes once the app is in front there is it, whatever the server calls it. Who was there before is only
+        // known by an answer of just now: as the remote wakes, what it knows is old.
+        let before = match ready.filter(|_| is_new && link.opens == Opens::App) {
+            Some(players) => self.there_before(&players).await,
+            None => None,
+        };
         links.open(&on.id, &link.address).ok_or_else(|| self.nowhere(choice))?.await?;
         self.follower.look();
-        // The app is in front there now, so the one that comes is it, whatever the server calls it.
-        let before = ready.iter().flat_map(|all| all.iter()).map(|p| (p.id.clone(), p.heard.clone())).collect();
-        let choice = &Choice { place: Some(on.spot()), front: true, open: S::LISTS_IDLE, before: Some(before), ..choice.clone() };
+        let choice = &Choice { place: Some(on.spot()), open: S::LISTS_IDLE, before, ..choice.clone() };
         if link.opens == Opens::Title && !self.follows() {
             return Ok(Started::Told(format!("{} was told to play it", on.name)));
         }
@@ -211,9 +231,19 @@ impl<S: Server> Play<S> {
         }
         let Some(players) = found else { return Ok(Started::Left) };
         if let Some(target) = choice.target(&players).filter(|_| link.opens == Opens::App) {
-            return self.start_on(target, title).await;
+            let started = self.start_on(target, title).await?;
+            if choice.came(&players).is_some_and(|came| came.id == target.id) {
+                self.is_found_at(&on.spot(), target);
+            }
+            return Ok(started);
         }
         Ok(plays(&players).map_or(Started::Left, |p| Started::On(Box::new(p))))
+    }
+
+    /// The ids of these players and of any other that may be there; `None` when the server does not say.
+    async fn there_before(&self, players: &[Player]) -> Option<Vec<String>> {
+        let idle = tokio::time::timeout(PLAYERS_SOON, self.server.heard_of()).await.ok()?.ok()?;
+        Some(players.iter().map(|p| p.id.clone()).chain(idle).collect())
     }
 
     async fn start_on(&self, target: &Player, title: &Title) -> Result<Started, String> {
@@ -232,7 +262,7 @@ impl<S: Server> Play<S> {
     pub(crate) async fn open_app(&self, choice: &Choice, say: impl Fn(String)) -> Result<(), String> {
         let _following = self.follower.busy();
         let Some((links, on)) = self.place(choice) else { return Ok(()) };
-        if self.is_on(&on.id) || self.follower.ask(PLAYERS_SOON).await.is_some_and(|p| choice.is_open(&p)) {
+        if self.is_on(&on.id) || self.follower.ask(PLAYERS_SOON).await.0.is_some_and(|p| choice.is_open(&p)) {
             return Ok(());
         }
         let link = self.link(None, &on);

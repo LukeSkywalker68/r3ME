@@ -6,6 +6,7 @@ use crate::title::{Card, Contents, Place, Title};
 use r3cui_sdk::api::{Links, Paired, Spec, Target, TargetKind, Track};
 use r3cui_sdk::spot::{share_a_word, share_an_own_word, Spot};
 use std::future::Future;
+use std::net::Ipv4Addr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
@@ -34,14 +35,20 @@ pub struct Player {
     pub mine: bool,
     /// The server says that it is in the same house.
     pub near: bool,
-    /// When the server last heard from it, in its own words; empty when it does not say.
-    pub heard: String,
     pub playing: Option<Playing>,
 }
 
 impl Player {
     pub(crate) fn is_at(&self, spot: &Spot) -> bool {
         !self.address.is_empty() && self.address == spot.address
+    }
+
+    /// Whether its address says that it is another device: one of its own in the same network as this one. An address that
+    /// several have is that of a proxy, and tells nothing.
+    pub(crate) fn is_elsewhere(&self, spot: &Spot, players: &[Player]) -> bool {
+        let network = |address: &str| address.parse::<Ipv4Addr>().ok().map(|a| [a.octets()[0], a.octets()[1], a.octets()[2]]);
+        let is_near = network(&self.address).is_some_and(|own| network(&spot.address) == Some(own));
+        is_near && !self.is_at(spot) && !players.iter().any(|p| p.id != self.id && p.address == self.address)
     }
 
     pub(crate) fn is_called_like(&self, spot: &Spot) -> bool {
@@ -201,6 +208,12 @@ pub trait Server: Send + Sync + 'static {
 
     /// The devices with its app open. A refusal says that this user may not know.
     fn players(&self) -> impl Future<Output = Result<Vec<Player>>> + Send;
+
+    /// The ids of the devices it has heard from for hours, where `players` leaves out those that nobody has used for a while:
+    /// one of them is no news when it is back.
+    fn heard_of(&self) -> impl Future<Output = Result<Vec<String>>> + Send {
+        async { Ok(Vec::new()) }
+    }
 
     /// Plays a title on a device that `starts`, from this second on.
     fn start(&self, _on: &Player, _title: &Title, _from: f64) -> impl Future<Output = Result<()>> + Send {

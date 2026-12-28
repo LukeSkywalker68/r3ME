@@ -6,6 +6,7 @@ export component TrackButton inherits Rectangle {
     in property <string> label;
     // It lies over a picture, which is not to show through.
     in property <bool> solid;
+    out property <bool> pressed: touch.pressed;
     callback tapped();
     width: 200px;
     height: 60px;

@@ -229,9 +229,13 @@ mod tests {
             finger(&app, forward, 60, forward);
             assert_eq!(skips.get(), pressed);
         }
+        // They do not go from under a finger: the last touch ended 600 ms before this.
+        pass(4200);
+        finger(&app, forward, 400, forward);
+        assert_eq!(skips.get(), 13);
         pass(5400);
         finger(&app, forward, 60, forward);
-        assert_eq!(skips.get(), 12, "they went by themselves");
+        assert_eq!(skips.get(), 13, "they went by themselves");
     }
 
     #[test]
@@ -251,32 +255,64 @@ mod tests {
     }
 
     #[test]
-    fn an_ok_held_on_a_look_is_none_for_the_tv() {
+    fn a_key_that_led_to_the_first_page_is_none_for_the_tv_while_it_is_held() {
         use slint::platform::{Key, WindowEvent};
         let app = a_window();
         app.window().dispatch_event(WindowEvent::WindowActiveChanged(true));
         a_film(&app, NowLook::Edge);
+        let (g, nav) = (app.global::<Pages>(), app.global::<crate::Nav>());
         let keys = Rc::new(std::cell::Cell::new(0));
         app.global::<Control>().on_key({
-            let keys = keys.clone();
-            move |_| keys.set(keys.get() + 1)
+            let (keys, weak) = (keys.clone(), app.as_weak());
+            // As the app does with it on the pages beside the screen: Back leads out, and so does OK on what plays.
+            move |_| {
+                keys.set(keys.get() + 1);
+                weak.unwrap().global::<Pages>().invoke_turn(0);
+            }
         });
-        app.global::<crate::Nav>().invoke_open_looks();
-        pass(600);
-        let text = slint::SharedString::from(char::from(Key::Return).to_string());
-        let press = |repeats: usize| {
+        let press = |key: Key, repeats: usize| {
+            let text = slint::SharedString::from(char::from(key).to_string());
             app.window().dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
             for _ in 0..repeats {
                 pass(60);
                 app.window().dispatch_event(WindowEvent::KeyPressRepeated { text: text.clone() });
             }
-            app.window().dispatch_event(WindowEvent::KeyReleased { text: text.clone() });
+            app.window().dispatch_event(WindowEvent::KeyReleased { text });
             pass(100);
+            (app.on_page(PageId::Home), g.get_page(), keys.replace(0))
         };
-        press(4);
-        assert_eq!((app.on_page(PageId::Home), keys.get()), (true, 0), "the look was picked, and no more");
-        press(0);
-        assert_eq!(keys.get(), 1);
+        // From the looks: OK picks one, and Back leaves them.
+        for key in [Key::Return, Key::Escape] {
+            nav.invoke_open_looks();
+            pass(600);
+            assert_eq!(press(key, 4), (true, 0, 0), "no more than that");
+        }
+        // Left goes to the first of them, and only another press of it leaves them.
+        nav.invoke_open_looks();
+        pass(600);
+        nav.set_focus(2);
+        assert_eq!(press(Key::LeftArrow, 6), (false, 0, 0));
+        assert_eq!(press(Key::LeftArrow, 6), (true, 0, 0));
+        for page in [1, 2] {
+            for key in [Key::Return, Key::Escape] {
+                g.invoke_turn(page);
+                pass(600);
+                assert_eq!(press(key, 4), (true, 0, 1), "from page {page}");
+            }
+        }
+        assert_eq!(press(Key::Return, 3), (true, 0, 4), "a new press of it is one for the TV, as long as it is held");
+        // One that puts away why an app did not open.
+        let shown = app.global::<crate::Activity>();
+        for key in [Key::Return, Key::Escape] {
+            shown.on_dismiss({
+                let weak = app.as_weak();
+                move || weak.unwrap().global::<crate::Activity>().set_shown(false)
+            });
+            shown.set_failed(true);
+            shown.set_shown(true);
+            pass(100);
+            assert_eq!(press(key, 3), (true, 0, 0));
+        }
     }
 
     #[test]

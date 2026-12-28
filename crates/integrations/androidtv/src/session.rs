@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, watch, Notify};
+use tokio::time::Instant as Moment;
 use r3cui_sdk::ws::Backoff;
 
 /// The TV pings every 5 s when nothing else is said; three missed pings and it hangs up, so we do the same.
@@ -23,6 +24,8 @@ const IDLE: Duration = Duration::from_secs(16);
 const KEYBOARD: &str = "com.google.android.tv.remote.service";
 
 type Outbox = Arc<Mutex<Option<mpsc::UnboundedSender<RemoteMessage>>>>;
+/// When the box was told to wake up, and over which connection, until it says that it is awake.
+type Waking = Arc<Mutex<Option<(u32, Moment)>>>;
 
 /// Follows a TV and sends it commands. Cheap to clone; the connection ends when the last clone is dropped.
 #[derive(Clone)]
@@ -32,16 +35,17 @@ pub struct AndroidTvHandle {
     heard: watch::Receiver<u64>,
     hurry: Arc<Notify>,
     connection: Arc<AtomicU32>,
+    waking: Waking,
 }
 
 /// Starts following the TV on the current tokio runtime. It connects in the background and keeps doing so.
 pub fn connect(endpoint: impl Into<Endpoint>, credentials: &Credentials) -> Result<AndroidTvHandle> {
     let config = client_config(credentials)?;
     let (state_tx, state) = watch::channel(TvState::default());
-    let (outbox, hurry, connection) = (Outbox::default(), Arc::<Notify>::default(), Arc::<AtomicU32>::default());
     let (heard_tx, heard) = watch::channel(0);
-    tokio::spawn(run(endpoint.into(), config, state_tx, heard_tx, outbox.clone(), hurry.clone(), connection.clone()));
-    Ok(AndroidTvHandle { state, outbox, heard, hurry, connection })
+    let handle = AndroidTvHandle { state, outbox: Outbox::default(), heard, hurry: Arc::default(), connection: Arc::default(), waking: Waking::default() };
+    tokio::spawn(run(endpoint.into(), config, state_tx, heard_tx, Shared { outbox: handle.outbox.clone(), hurry: handle.hurry.clone(), connection: handle.connection.clone(), waking: handle.waking.clone() }));
+    Ok(handle)
 }
 
 impl AndroidTvHandle {
@@ -59,9 +63,21 @@ impl AndroidTvHandle {
         self.heard.clone()
     }
 
-    /// Which connection this is, or the attempt at one. What was sent over another may never have arrived.
-    pub fn connection(&self) -> u32 {
-        self.connection.load(Ordering::SeqCst)
+    /// Wakes the box, and tells since when it has been told to. That takes the key which also switches it off, so it is
+    /// pressed once, whoever asks, until the box says that it is awake; or once more over another connection, as what was
+    /// sent over one that died may never have arrived.
+    pub fn wake(&self) -> Result<Moment> {
+        let mut waking = self.waking.lock().unwrap();
+        let (now, over) = (Moment::now(), self.connection.load(Ordering::SeqCst));
+        if self.state.borrow().on {
+            return Ok(now);
+        }
+        if let Some((_, since)) = waking.filter(|(it, _)| *it == over) {
+            return Ok(since);
+        }
+        self.press(KeyCode::Power)?;
+        *waking = Some((over, now));
+        Ok(now)
     }
 
     /// Tries to connect now, rather than after the pause under way.
@@ -89,14 +105,24 @@ impl AndroidTvHandle {
     }
 }
 
-async fn run(endpoint: Endpoint, config: Arc<ClientConfig>, state: watch::Sender<TvState>, heard: watch::Sender<u64>, outbox: Outbox, hurry: Arc<Notify>, connection: Arc<AtomicU32>) {
+/// What the handles and the connection both have.
+struct Shared {
+    outbox: Outbox,
+    hurry: Arc<Notify>,
+    /// Which connection this is, or the attempt at one.
+    connection: Arc<AtomicU32>,
+    waking: Waking,
+}
+
+async fn run(endpoint: Endpoint, config: Arc<ClientConfig>, state: watch::Sender<TvState>, heard: watch::Sender<u64>, shared: Shared) {
+    let Shared { outbox, hurry, connection, waking } = shared;
     let mut backoff = Backoff::new();
     loop {
         backoff.begin_attempt();
         connection.fetch_add(1, Ordering::SeqCst);
         let started = Instant::now();
         let ended = tokio::select! {
-            ended = follow(&endpoint, config.clone(), &state, &heard, &outbox) => ended,
+            ended = follow(&endpoint, config.clone(), &state, &heard, &outbox, &waking) => ended,
             () = state.closed() => return,
         };
         *outbox.lock().unwrap() = None;
@@ -113,7 +139,7 @@ async fn run(endpoint: Endpoint, config: Arc<ClientConfig>, state: watch::Sender
 }
 
 /// One connection's life; returns why it ended.
-async fn follow(endpoint: &Endpoint, config: Arc<ClientConfig>, state: &watch::Sender<TvState>, heard: &watch::Sender<u64>, outbox: &Outbox) -> Error {
+async fn follow(endpoint: &Endpoint, config: Arc<ClientConfig>, state: &watch::Sender<TvState>, heard: &watch::Sender<u64>, outbox: &Outbox, waking: &Waking) -> Error {
     let tv = match dial(endpoint, endpoint.remote_port, config).await {
         Ok(tv) => tv,
         Err(e) => return e,
@@ -130,8 +156,9 @@ async fn follow(endpoint: &Endpoint, config: Arc<ClientConfig>, state: &watch::S
                     if let Some(reply) = react(&message, &mut active, state) {
                         channel.send(&reply).await?;
                     }
-                    if message.start.is_some() {
+                    if let Some(start) = &message.start {
                         *outbox.lock().unwrap() = Some(commands.clone());
+                        waking.lock().unwrap().take_if(|_| start.started);
                     }
                 }
                 Some(command) = queued.recv() => channel.send(&command).await?,
