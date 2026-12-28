@@ -1,0 +1,46 @@
+import { Pages } from "../globals/pages.slint";
+import { Sys } from "../globals/sys.slint";
+import { Logo } from "../marks/icons.slint";
+import { Theme, Layout, Type } from "../theme.slint";
+import { Spinner } from "../widgets/spinner.slint";
+
+// Where the library of the app that is open comes: whose it is, until it is there or while it cannot be.
+export component LibraryPlace inherits Rectangle {
+    width: Layout.screen-w;
+    height: Layout.screen-h;
+    background: Theme.bg;
+    Logo {
+        x: (parent.width - self.width) / 2;
+        y: Layout.centring + 276px;
+        size: 110px;
+        across: 220px;
+        alone: true;
+        commands: Pages.library.icon;
+        tint: Pages.library.tint.alpha > 0 ? Pages.library.tint : Theme.text;
+    }
+    Text {
+        y: Layout.centring + 412px;
+        width: parent.width;
+        horizontal-alignment: center;
+        text: Pages.library.name;
+        font-size: 26px;
+        color: Theme.t2;
+    }
+    if Pages.library.trouble != "": Text {
+        x: Layout.margin;
+        y: Layout.centring + 456px;
+        width: Layout.content-w;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+        text: Pages.library.trouble;
+        font-size: Type.body;
+        color: Theme.warn;
+    }
+    // In the dark it would only have the screen drawn over and over.
+    if Pages.library.trouble == "" && self.visible && Sys.lit: Spinner {
+        x: (parent.width - self.width) / 2;
+        y: Layout.centring + 468px;
+        size: 28px;
+        tint: Theme.t2;
+    }
+}

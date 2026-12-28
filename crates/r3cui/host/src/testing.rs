@@ -36,7 +36,7 @@ pub static FAKE_PAIRABLE: Spec = Spec {
         VIEWER_FIELD,
         Field { key: FAKE_PAIRABLE_CREDENTIAL, label: "Credential", kind: FieldKind::Credential, required: false, default: None },
     ],
-    provides: Provides { remote: true, ui: true, power: true, links: true, ..Provides::NOTHING },
+    provides: Provides { remote: true, ui: true, power: true, links: true, names_front: true, actions: &[TargetKind::App], ..Provides::NOTHING },
     address: Some(FAKE_HOST),
     pairing: Some(Pairing::Typed { code_len: 6 }),
     many: false,
@@ -63,7 +63,16 @@ pub static FAKE_DEVICE: Spec = Spec {
 pub static FAKE_OWN_KEYS: Spec = Spec { id: "fake-own-keys", name: "Own keys", trademark: Trademark::None, icon: "", fields: &[], address: None, provides: Provides { remote: true, source: true, power: true, own_keys: true, ..Provides::NOTHING }, pairing: None, many: false, taught: None, apps: &[] };
 
 /// A driver of an app that runs on boxes, as a media server's is.
-pub static FAKE_APP: Spec = Spec { id: "fake-app", name: "Films", trademark: Trademark::None, icon: "", fields: &[VIEWER_FIELD], address: None, provides: Provides { remote: true, ui: true, ..Provides::NOTHING }, pairing: None, many: false, taught: None, apps: &["org.example.films"] };
+pub static FAKE_APP: Spec = Spec { id: "fake-app", name: "Films", trademark: Trademark::None, icon: "", fields: &[VIEWER_FIELD], address: None, provides: Provides { remote: true, ui: true, library: true, ..Provides::NOTHING }, pairing: None, many: false, taught: None, apps: &["org.example.films"] };
+
+/// Another of these, with an app of its own.
+pub static FAKE_APP_TOO: Spec = Spec { id: "fake-app-too", name: "Series", apps: &["org.example.series"], ..FAKE_APP };
+
+/// A box that names only the app that plays.
+pub static FAKE_BOX: Spec = Spec { id: "fake-box", name: "Telly", trademark: Trademark::None, icon: "", fields: &[], address: None, provides: Provides { remote: true, ui: true, links: true, ..Provides::NOTHING }, pairing: None, many: false, taught: None, apps: &[] };
+
+/// The same, and it opens apps.
+pub static FAKE_WAKER: Spec = Spec { id: "fake-waker", name: "Waker", provides: Provides { remote: true, ui: true, links: true, actions: &[TargetKind::App], ..Provides::NOTHING }, ..FAKE_BOX };
 
 #[derive(Clone)]
 pub struct FakeDriver(Arc<Inner>);
@@ -88,6 +97,11 @@ struct Inner {
     under_way: watch::Sender<bool>,
     links: Mutex<Option<Arc<dyn Links>>>,
     opened: Mutex<Vec<String>>,
+    /// The apps this one was told to open, and why it does not, if it does not.
+    apps: Mutex<Vec<String>>,
+    refuses: Mutex<Option<String>>,
+    /// It answers to that.
+    answers: watch::Sender<bool>,
     targets: Mutex<Vec<Target>>,
     on: watch::Sender<Vec<String>>,
 }
@@ -123,6 +137,9 @@ impl FakeDriver {
             under_way: watch::channel(false).0,
             links: Mutex::default(),
             opened: Mutex::default(),
+            apps: Mutex::default(),
+            refuses: Mutex::default(),
+            answers: watch::channel(true).0,
             targets: Mutex::default(),
             on: watch::channel(Vec::new()).0,
         }))
@@ -184,6 +201,25 @@ impl FakeDriver {
     /// The links this one was told to open.
     pub fn links_opened(&self) -> Vec<String> {
         self.0.opened.lock().unwrap().clone()
+    }
+
+    /// The apps this one was told to open, by their targets.
+    pub fn apps_opened(&self) -> Vec<String> {
+        self.0.apps.lock().unwrap().clone()
+    }
+
+    /// Opens no app from here on, for this reason.
+    pub fn refuse(&self, why: &str) {
+        *self.0.refuses.lock().unwrap() = Some(why.into());
+    }
+
+    /// How opening an app went is not told until `answer`.
+    pub fn hold_answers(&self) {
+        self.0.answers.send_replace(false);
+    }
+
+    pub fn answer(&self) {
+        self.0.answers.send_replace(true);
     }
 
     pub fn set_progress(&self, p: Option<Progress>) {
@@ -312,6 +348,17 @@ impl Driver for FakeDriver {
         Some(Box::pin(async { Ok(()) }))
     }
 
+    fn open_app(&self, target: &str) -> Option<r3cui_sdk::infrared::Answer<()>> {
+        self.0.spec.provides.actions.contains(&TargetKind::App).then_some(())?;
+        self.0.apps.lock().unwrap().push(target.to_string());
+        let answer = self.0.refuses.lock().unwrap().clone().map_or(Ok(()), Err);
+        let mut answers = self.0.answers.subscribe();
+        Some(Box::pin(async move {
+            let _ = answers.wait_for(|yes| *yes).await;
+            answer
+        }))
+    }
+
     fn targets(&self, _kind: TargetKind) -> Targets<'_> {
         Box::pin(async { self.0.targets.lock().unwrap().clone() })
     }
@@ -335,16 +382,14 @@ pub struct Fakes(Arc<Mutex<HashMap<String, (FakeDriver, usize)>>>);
 
 impl Fakes {
     pub fn registry(&self) -> Registry {
-        let start = |fakes: Fakes| -> crate::registry::Start {
+        self.registry_of(&[&FAKE_GLOBAL, &FAKE_PLAYER, &FAKE_PAIRABLE, &FAKE_DEVICE, &FAKE_OWN_KEYS, &FAKE_APP])
+    }
+
+    /// One with these alone.
+    pub fn registry_of(&self, specs: &[&'static Spec]) -> Registry {
+        let start = |spec: &'static Spec| -> crate::registry::Start {
+            let fakes = self.clone();
             Box::new(move |e: &DriverEntry| {
-                let spec = match e.kind.as_str() {
-                    k if k == FAKE_GLOBAL.id => &FAKE_GLOBAL,
-                    k if k == FAKE_PAIRABLE.id => &FAKE_PAIRABLE,
-                    k if k == FAKE_DEVICE.id => &FAKE_DEVICE,
-                    k if k == FAKE_OWN_KEYS.id => &FAKE_OWN_KEYS,
-                    k if k == FAKE_APP.id => &FAKE_APP,
-                    _ => &FAKE_PLAYER,
-                };
                 let fake = FakeDriver::new(spec);
                 let mut all = fakes.0.lock().unwrap();
                 let starts = all.get(&e.kind).map_or(0, |(_, n)| *n);
@@ -352,7 +397,7 @@ impl Fakes {
                 Arc::new(fake)
             })
         };
-        Registry::new().with(&FAKE_GLOBAL, start(self.clone())).with(&FAKE_PLAYER, start(self.clone())).with(&FAKE_PAIRABLE, start(self.clone())).with(&FAKE_DEVICE, start(self.clone())).with(&FAKE_OWN_KEYS, start(self.clone())).with(&FAKE_APP, start(self.clone()))
+        specs.iter().fold(Registry::new(), |all, spec| all.with(spec, start(spec)))
     }
 
     pub fn get(&self, kind: &str) -> FakeDriver {

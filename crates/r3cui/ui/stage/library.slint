@@ -1,6 +1,8 @@
 import { Fx } from "../globals/fx.slint";
+import { Sys } from "../globals/sys.slint";
 import { Theme, Layout, Motion, Type } from "../theme.slint";
 import { Glyph, Icons, Marks } from "../marks/icons.slint";
+import { Tap } from "../widgets/tap.slint";
 import { CardWall } from "cards.slint";
 
 import { Haptic, LibItem, LibMode, WallStyle } from "../types.slint";
@@ -18,7 +20,7 @@ component PosterTile inherits Rectangle {
     background: @linear-gradient(165deg, #3A3E45 0%, #25282D 55%, #1A1C20 100%);
     Rectangle { background: @linear-gradient(135deg, #FFFFFF12 0%, #FFFFFF00 45%, #FFFFFF08 100%); }
     Rectangle { border-width: 1px; border-color: #FFFFFF10; }
-    if !root.loaded && root.awaited: Rectangle {
+    if !root.loaded && root.awaited && Sys.lit: Rectangle {
         x: (parent.width - 24px) / 2;
         y: parent.height * 0.34 - 12px;
         width: 24px;
@@ -283,11 +285,17 @@ component PlayingBar inherits Rectangle {
     in property <color> accent;
     callback tapped();
     callback play-pause();
+    callback aside(length);
+    callback let-go(length);
     height: Layout.playing-bar;
     border-radius: Layout.card-radius;
     background: Theme.raised-hi;
     clip: true;
-    TouchArea { mouse-cursor: Theme.cursor; clicked => { root.tapped(); } }
+    Tap {
+        tapped => { root.tapped(); }
+        aside(by) => { root.aside(by); }
+        let-go(by) => { root.let-go(by); }
+    }
     Rectangle {
         x: 10px;
         y: 8px;
@@ -319,7 +327,11 @@ component PlayingBar inherits Rectangle {
             commands: root.paused ? Marks.play : Marks.pause;
             fill: Theme.text;
         }
-        TouchArea { mouse-cursor: Theme.cursor; clicked => { root.play-pause(); } }
+        Tap {
+            tapped => { root.play-pause(); }
+            aside(by) => { root.aside(by); }
+            let-go(by) => { root.let-go(by); }
+        }
     }
     Rectangle {
         y: parent.height - self.height;
@@ -344,6 +356,12 @@ export component Library inherits Rectangle {
     callback touch-title(int);
     callback touch-open();
     callback touch-back();
+    // A finger goes to the side, by so much, and is let go there. That is no tap on what is under it.
+    callback aside(length);
+    callback let-go(length);
+    // It is a page beside others, whose dots are at the foot.
+    in property <bool> beside;
+    property <length> dots: root.beside ? 14px : 0px;
     // What plays meanwhile: a line at the foot of the wall.
     in property <bool> playing;
     in property <string> playing-title;
@@ -354,7 +372,7 @@ export component Library inherits Rectangle {
     callback touch-playing();
     callback play-pause();
     // How much of the foot that takes.
-    property <length> foot: root.playing ? Layout.playing-bar + 12px : 0px;
+    property <length> foot: root.dots + (root.playing ? Layout.playing-bar + 12px : 0px);
     in property <WallStyle> wall-style: WallStyle.fade;
     // Cards under a big picture, in place of the wall of posters.
     in property <bool> cards;
@@ -522,6 +540,10 @@ export component Library inherits Rectangle {
             property <int> from;
             property <bool> dragged;
             property <bool> held;
+            property <bool> sideways;
+            // Measured on the screen: a page goes along with the finger.
+            property <length> began;
+            property <length> aside-by: self.absolute-position.x + self.mouse-x - self.began;
             pure function title-at(x: length, y: length) -> int {
                 // Behind the heading there may be a title, but none to see.
                 if (y < 104px) { return -1; }
@@ -541,10 +563,16 @@ export component Library inherits Rectangle {
                     self.from = root.at;
                     self.dragged = false;
                     self.held = false;
+                    self.sideways = false;
+                    self.began = self.absolute-position.x + self.mouse-x;
+                } else if (self.sideways && (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel)) {
+                    root.let-go(e.kind == PointerEventKind.up ? self.aside-by : 0px);
                 }
             }
             moved => {
-                let rows = round((self.pressed-y - self.mouse-y) / 80px);
+                if (!self.dragged && !self.held && Motion.is-aside(self.aside-by, self.mouse-y - self.pressed-y)) { self.sideways = true; }
+                if (self.sideways) { root.aside(self.aside-by); }
+                let rows = self.sideways ? 0 : round((self.pressed-y - self.mouse-y) / 80px);
                 if (rows != 0) { self.dragged = true; }
                 if (self.dragged) {
                     let to = clamp(self.from + rows * 3, 0, root.total - 1);
@@ -553,7 +581,7 @@ export component Library inherits Rectangle {
             }
             clicked => {
                 let to = self.title-at(self.mouse-x, self.mouse-y);
-                if (!self.dragged && !self.held && to >= 0 && to < root.total) {
+                if (!self.dragged && !self.held && !self.sideways && to >= 0 && to < root.total) {
                     if (to != root.at) { root.touch-title(to); }
                     root.touch-open();
                 }
@@ -561,7 +589,7 @@ export component Library inherits Rectangle {
         }
         Timer {
             interval: Motion.touch-hold;
-            running: grid-touch.pressed && !grid-touch.dragged && !grid-touch.held;
+            running: grid-touch.pressed && !grid-touch.dragged && !grid-touch.held && !grid-touch.sideways;
             triggered => {
                 let to = grid-touch.title-at(grid-touch.pressed-x, grid-touch.pressed-y);
                 if (to >= 0 && to < root.total) {
@@ -619,6 +647,8 @@ export component Library inherits Rectangle {
         scenes: root.scenes;
         touch-title(i) => { root.touch-title(i); }
         touch-open => { root.touch-open(); }
+        aside(by) => { root.aside(by); }
+        let-go(by) => { root.let-go(by); }
     }
 
     if root.mode == LibMode.wall: Rectangle {
@@ -641,11 +671,19 @@ export component Library inherits Rectangle {
                 color: root.cards ? #F1F3F3CC : Theme.t2;
             }
             count-text := Text { x: 24px; width: root.width - 48px; height: 100%; vertical-alignment: center; horizontal-alignment: right; text: root.count; font-size: 15px; color: Theme.t3; }
-            TouchArea { mouse-cursor: Theme.cursor; enabled: root.can-go-back; clicked => { root.touch-back(); } }
+            // Where it leads nowhere it can still be swiped away.
+            Tap {
+                enabled: root.can-go-back || root.beside;
+                tapped => {
+                    if (root.can-go-back) { root.touch-back(); }
+                }
+                aside(by) => { root.aside(by); }
+                let-go(by) => { root.let-go(by); }
+            }
         }
         if root.playing: PlayingBar {
             x: 12px;
-            y: root.height - self.height - 12px;
+            y: root.height - self.height - 12px - root.dots;
             width: root.width - 24px;
             title: root.playing-title;
             sub: root.playing-sub;
@@ -655,6 +693,8 @@ export component Library inherits Rectangle {
             accent: root.accent;
             tapped => { root.touch-playing(); }
             play-pause => { root.play-pause(); }
+            aside(by) => { root.aside(by); }
+            let-go(by) => { root.let-go(by); }
         }
         if root.notice != "": Rectangle {
             // A long one takes more lines: upwards, away from the words, or on the sheet into the room under the posters.

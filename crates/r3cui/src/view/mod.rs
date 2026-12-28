@@ -11,6 +11,7 @@ pub(crate) mod keyboard;
 pub(crate) mod language;
 pub(crate) mod lava;
 pub(crate) mod library;
+pub(crate) mod pages;
 pub(crate) mod qr;
 pub(crate) mod scenes;
 pub(crate) mod screen;
@@ -361,6 +362,7 @@ pub(crate) fn apply_now(app: &AppWindow, m: &Model) {
     }
     voice::show(app, m.voice.as_ref());
     activity::show(app, m.progress.as_ref());
+    pages::show(app, m);
 
     app.global::<Wifi>().set_name(m.wifi_ssid.as_str().into());
     let entries = wifi::entries(&m.wifi_saved, &m.wifi);
@@ -385,7 +387,13 @@ pub(crate) fn apply_now(app: &AppWindow, m: &Model) {
     app.global::<Health>().set_warning(m.warning.as_str().into());
 
     // As the screen is about to be: a library on its way out does not show what plays any more.
-    app.global::<Lib>().set_playing(m.library && m.staged && !m.title.is_empty());
+    let playing = (m.library || m.pages.library.is_some()) && m.staged && !m.title.is_empty();
+    if app.global::<Lib>().get_playing() && !playing {
+        // A finger may have the pages by the line that goes.
+        app.global::<crate::Pages>().set_carried(false);
+    }
+    app.global::<Lib>().set_playing(playing);
+    app.global::<Lib>().set_own(m.own_library);
     app.global::<Playback>().set_staged(m.staged);
     app.global::<Playback>().set_title(m.title.as_str().into());
     app.global::<Playback>().set_sub(m.media_sub.as_str().into());

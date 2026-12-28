@@ -132,7 +132,7 @@ async fn a_title_is_played_by_its_link_and_followed_and_paused_by_the_boxs_keys(
     let m = on.media(|_| true).await;
     assert_eq!((m.title.as_str(), m.subtitle.as_str(), m.total.as_secs(), m.format.as_str()), ("A film 004", "1974", 6000, "truehd Atmos 8 channels"));
     assert_eq!((m.seekable, m.audio.len()), (false, 0), "it is not told over the network");
-    assert!(m.poster.contains("width=400&height=600") && m.poster.contains("%2Flibrary%2Fmetadata%2F5%2Fthumb%2F1"));
+    assert!(m.poster.contains("width=480&height=720") && m.poster.contains("%2Flibrary%2Fmetadata%2F5%2Fthumb%2F1"));
     on.ui.send(UiIntent::PlayPause);
     eventually("the key is pressed", || on.shield.keys() == [RemoteKey::PlayPause]).await;
     assert!(fake.state().told.is_empty());

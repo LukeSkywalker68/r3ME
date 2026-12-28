@@ -2,6 +2,7 @@ import { Control } from "../globals/control.slint";
 import { Fx } from "../globals/fx.slint";
 import { Home } from "../globals/home.slint";
 import { Lib } from "../globals/lib.slint";
+import { Pages } from "../globals/pages.slint";
 import { Playback } from "../globals/playback.slint";
 import { Sys } from "../globals/sys.slint";
 import { Theme, Layout, Type, Motion } from "../theme.slint";
@@ -9,6 +10,7 @@ import { Capture, HomeView, LibMode } from "../types.slint";
 import { Library } from "library.slint";
 import { MarkView } from "mark.slint";
 import { OffView } from "off.slint";
+import { PageDots, Pager } from "pager.slint";
 import { PlayingView } from "playing.slint";
 import { StageSwap } from "swap.slint";
 
@@ -23,16 +25,23 @@ export component Stage inherits Rectangle {
     transform-scale: Fx.capturing == Capture.stage ? 1 : (1 - Motion.recede-scale * root.recede) * (Fx.swapping && !Fx.swap-plain ? 0.97 + 0.03 * dissolve.progress : 1);
     opacity: Fx.capturing == Capture.stage ? 1 : 1 - Motion.recede-dim * root.recede;
 
-    // The input's UI slot, playing
-    PlayingView {
-        opacity: Home.view == HomeView.playing ? 1 : 0;
-        visible: self.opacity > 0;
-    }
+    // The input's own screen, and the pages beside it.
+    property <bool> has-pages: Home.view == HomeView.playing || Home.view == HomeView.mark;
+    pager := Pager {
+        width: Layout.screen-w;
+        height: Layout.screen-h;
+        visible: root.has-pages;
+        // The input's UI slot, playing
+        PlayingView {
+            opacity: Home.view == HomeView.playing ? 1 : 0;
+            visible: self.opacity > 0;
+        }
 
-    // The current input, shown as its mark. An input showing its library looks the same as any other.
-    MarkView {
-        opacity: Home.view == HomeView.mark ? 1 : 0;
-        visible: self.opacity > 0;
+        // The current input, shown as its mark. An input showing its library looks the same as any other.
+        MarkView {
+            opacity: Home.view == HomeView.mark ? 1 : 0;
+            visible: self.opacity > 0;
+        }
     }
 
     // Power off
@@ -41,8 +50,11 @@ export component Stage inherits Rectangle {
         visible: self.opacity > 0;
     }
 
-    // The input's library wall, mirrored; also the previews' library variations.
+    // The input's library wall, mirrored; also the previews' library variations. That of the app open on a TV box is on the
+    // page beside the box's own screen.
     lib := Library {
+        x: Lib.beside ? pager.at + Pages.of-library * Layout.screen-w : 0px;
+        beside: Lib.beside;
         mode: Lib.mode;
         heading: Lib.heading;
         count: Lib.count;
@@ -56,6 +68,16 @@ export component Stage inherits Rectangle {
         touch-title(i) => { Lib.touch-title(i); }
         touch-open => { Lib.touch-open(); }
         touch-back => { Lib.touch-back(); }
+        aside(by) => {
+            if (Lib.beside) { Pages.carry(by); }
+        }
+        let-go(by) => {
+            if (Lib.beside) {
+                Pages.let-go(by);
+            } else if (Lib.can-go-back && by > Motion.turn-by) {
+                Lib.touch-back();
+            }
+        }
         playing: Lib.playing;
         playing-title: Playback.title;
         playing-sub: Playback.sub == "" || Playback.time-left == "" ? Playback.sub + Playback.time-left : Playback.sub + " · " + Playback.time-left;
@@ -72,9 +94,11 @@ export component Stage inherits Rectangle {
         scene-line: Lib.scene-line;
         scene: Lib.scene;
         scenes: Lib.scenes;
-        opacity: Home.view == HomeView.wall ? 1 : 0;
-        visible: self.opacity > 0 && Lib.mode != LibMode.off;
+        opacity: Home.view == HomeView.wall || Lib.beside ? 1 : 0;
+        visible: self.opacity > 0 && Lib.mode != LibMode.off && (!Lib.beside || (root.has-pages && abs(self.x / 1px) < self.width / 1px));
     }
+
+    if root.has-pages && Pages.count > 1: PageDots { }
 
     if !Sys.connected: Text {
         y: Layout.screen-h - 28px;

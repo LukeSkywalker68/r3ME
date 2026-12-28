@@ -50,7 +50,7 @@ pub static SPEC: Spec = Spec {
         hidden(field::SERVER_TOKEN, "Server's token"),
         hidden(field::PROFILE_LOGIN, "Profile's token"),
     ],
-    provides: Provides { remote: true, ui: true, ..Provides::NOTHING },
+    provides: Provides { remote: true, ui: true, library: true, ..Provides::NOTHING },
     address: None,
     pairing: Some(Pairing::Shown),
     many: false,

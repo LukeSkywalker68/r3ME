@@ -277,6 +277,11 @@ fn known_wide(id: &str) -> String {
     if is_known { format!("https://images.metahub.space/background/medium/{id}/img") } else { String::new() }
 }
 
+/// The poster of what plays, as large as the screen: the catalogue Stremio brings along names the small one, of 300 by 450.
+pub fn larger(poster: String) -> String {
+    poster.replacen("//images.metahub.space/poster/small/", "//images.metahub.space/poster/medium/", 1)
+}
+
 impl Meta {
     fn what(&self) -> What {
         match self.kind.as_str() {
@@ -371,6 +376,8 @@ mod tests {
         let t = m.title();
         assert_eq!((t.what, t.year, t.minutes, t.rating, t.genres.len()), (What::Film, 2016, 116, 7.9, 1));
         assert_eq!((t.id.as_str(), t.backdrop.as_str()), ("movie/tt2543164/tt2543164", "https://images.metahub.space/background/medium/tt2543164/img"));
+        assert_eq!(larger("https://images.metahub.space/poster/small/tt2543164/img".into()), "https://images.metahub.space/poster/medium/tt2543164/img");
+        assert_eq!(larger("https://other.example/poster/small/1.jpg".into()), "https://other.example/poster/small/1.jpg", "another catalogue has its own addresses");
     }
 
     #[test]

@@ -3,15 +3,17 @@
 
 use r3cui_sdk::activities::Activities;
 use r3cui_sdk::infrared::Infrared;
-use r3cui_sdk::api::{Activate, Driver, KeyLight, LinkBox, Power, PowerIntent, PowerPort, Progress, RemoteKey, SourceIntent, SourcePort, Sources, Stage, Status, Target, TargetKind, Targets, UiIntent, UiPort, Voice, VoiceIntent, VoicePort, Volume, VolumeIntent, VolumePort, VIEWER};
+use r3cui_sdk::api::{Activate, Driver, KeyLight, Library, LinkBox, Picture, Power, PowerIntent, PowerPort, Progress, RemoteKey, SourceIntent, SourcePort, Sources, Stage, Status, Target, TargetKind, Targets, UiIntent, UiPort, Voice, VoiceIntent, VoicePort, Volume, VolumeIntent, VolumePort, VIEWER};
 use r3cui_sdk::spot::{is_called_after, Spot};
 use crate::config::{Binding, DriverEntry, Modules, Role};
 use crate::inputs::{self, Input};
 use crate::boxes::Boxes;
 use crate::registry::Registry;
+use crate::beside::{Beside, Fronts, Launch, Opening, Page, Word};
 use buttons::Button;
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Instant;
 use tokio::sync::watch;
 use tokio::task::{JoinHandle, JoinSet};
 
@@ -70,6 +72,20 @@ pub struct Host {
     activities: Option<Arc<dyn Activities>>,
     /// The boxes set up, for drivers whose own app runs on one.
     boxes: Arc<Boxes>,
+    /// The library beside the input's own screen, and the page the user is on.
+    beside: Option<Beside>,
+    page: Page,
+    /// The app opened from here last, and how many were.
+    launch: Option<Launch>,
+    launches: u32,
+    /// The one whose library that is to be.
+    opening: Option<Opening>,
+    /// What is known of the app in front on a box that does not always say it, and the drivers that find out about theirs,
+    /// by their starts.
+    fronts: Fronts,
+    looks: BTreeMap<String, u64>,
+    /// Where the user is led to, until it was asked for.
+    leads: Option<Page>,
 }
 
 impl Host {
@@ -91,6 +107,14 @@ impl Host {
             infrared: None,
             activities: None,
             boxes: Arc::default(),
+            beside: None,
+            page: Page::Screen,
+            launch: None,
+            launches: 0,
+            opening: None,
+            fronts: Fronts::default(),
+            looks: BTreeMap::new(),
+            leads: None,
         };
         host.apply(modules);
         host
@@ -128,6 +152,7 @@ impl Host {
             }
         }
         self.shown.retain(|id, _| self.running.contains_key(id));
+        self.looks.retain(|id, _| self.running.contains_key(id));
         self.modules = modules;
         self.bind();
     }
@@ -188,7 +213,7 @@ impl Host {
         self.key_light = self.running.values().find_map(|r| r.driver.key_light());
         let boxes = self.running.iter().filter(|(_, r)| r.driver.spec().provides.links);
         let viewer = |id: &String| self.modules.drivers.get(id).and_then(|e| e.text(VIEWER));
-        let told = |id: &String| LinkBox { id: id.clone(), name: self.name_of(id), address: self.address(id).unwrap_or_default(), watched: false, viewer: viewer(id) };
+        let told = |id: &String| LinkBox { id: id.clone(), name: self.name_of(id), address: self.address(id).unwrap_or_default(), watched: false, here: false, viewer: viewer(id) };
         self.boxes.set(boxes.map(|(id, r)| (told(id), r.driver.clone())).collect());
 
         let changed = self.changed.clone();
@@ -324,6 +349,11 @@ impl Host {
         self.running.values().find_map(|r| r.driver.progress()?.borrow().clone())
     }
 
+    /// The app opened from here last, if it did not open, and why. Its runs are counted apart from those of `progress`.
+    pub fn not_opened(&self) -> Option<Progress> {
+        self.launch.as_ref()?.failure()
+    }
+
     /// Something asked for here is still being done, such as the steps that bring an activity on.
     pub fn under_way(&self) -> bool {
         self.running.values().any(|r| r.driver.under_way().is_some_and(|u| *u.borrow()))
@@ -421,7 +451,8 @@ impl Host {
     /// The driver that knows the titles of the app in front on the box `id`, by its own id.
     fn guest_of(&self, id: &str) -> Option<&str> {
         let host = self.running.get(id).filter(|r| r.driver.spec().provides.links)?;
-        let front = host.driver.ui()?.view.borrow().app.as_ref().map(|app| app.id.clone())?;
+        let Stage { app, front, .. } = host.driver.ui()?.get();
+        let front = front.or(app.map(|app| app.id))?;
         self.running.iter().find(|(_, r)| r.driver.spec().speaks_for(&front)).map(|(id, _)| id.as_str())
     }
 
@@ -443,26 +474,234 @@ impl Host {
         self.guest_stage(input).map(|(_, stage)| stage).or_else(|| self.ui_of(input).map(|p| p.get())).unwrap_or_default()
     }
 
-    /// `false` when the input has nothing in its remote slot.
-    pub fn key(&self, input: Option<&Input>, key: RemoteKey) -> bool {
+    /// `false` when the input has nothing in its remote slot. On the page of the library beside it they are for that.
+    pub fn key(&mut self, input: Option<&Input>, key: RemoteKey) -> bool {
+        if let Some(done) = self.key_in_library(input, key) {
+            return done;
+        }
+        if self.page == Page::Apps && key == RemoteKey::Back {
+            self.leads = Some(Page::Screen);
+            return true;
+        }
+        if let Some(on) = self.box_of(input).filter(|_| key == RemoteKey::Home) {
+            self.opening.take_if(|o| o.on == on);
+            self.fronts.goes_home(&on);
+        }
         let remote = input.and_then(|i| self.running.get(i.remote.as_deref()?)?.driver.remote());
         remote.is_some_and(|r| r.send(key).is_ok())
     }
 
-    pub fn send_ui(&self, input: Option<&Input>, intent: UiIntent) -> bool {
+    /// A key while the user is on the page of the library. `None` for one that is the TV's there too.
+    fn key_in_library(&mut self, input: Option<&Input>, key: RemoteKey) -> Option<bool> {
+        let b = self.beside_of(input).filter(|_| self.page == Page::Library)?;
+        let (driver, inside) = (self.running.get(&b.driver)?.driver.clone(), self.is_inside(b));
+        let is_dark = self.shown.get(&b.driver) == Some(&false);
+        let plays = self.stage(input).media.is_some();
+        match key {
+            // What plays there may be another app's than the one whose library this is.
+            RemoteKey::PlayPause if plays => Some(self.send_ui(input, UiIntent::PlayPause)),
+            RemoteKey::PlayPause | RemoteKey::Stop | RemoteKey::Previous | RemoteKey::Next | RemoteKey::Record if plays || is_dark || inside.is_none() => None,
+            // In the dark the key only wakes the remote: nothing is opened or left that the user does not see.
+            RemoteKey::Select | RemoteKey::Back | RemoteKey::Home | RemoteKey::Menu if is_dark => Some(true),
+            RemoteKey::Back | RemoteKey::Home if inside != Some(true) => Some(self.leads_out()),
+            RemoteKey::Menu => Some(self.leads_out()),
+            // There is nothing to move in yet.
+            _ if inside.is_none() => Some(true),
+            key => Some(driver.remote().is_some_and(|r| r.send(key).is_ok())),
+        }
+    }
+
+    fn leads_out(&mut self) -> bool {
+        self.leads = Some(Page::Screen);
+        true
+    }
+
+    pub fn send_ui(&mut self, input: Option<&Input>, intent: UiIntent) -> bool {
         // What is done to a title goes to the driver that shows it.
         let to_the_title = matches!(intent, UiIntent::PlayPause | UiIntent::Seek(_) | UiIntent::Audio(_) | UiIntent::Subtitle(_));
+        if let Some((driver, is_inside)) = self.looked_at(input).filter(|_| !to_the_title) {
+            if intent == UiIntent::NowPlaying || !is_inside && intent == UiIntent::Back {
+                return self.leads_out();
+            }
+            return driver.ui().map(|p| p.send(intent)).is_some();
+        }
         let guest = self.guest_stage(input).filter(|_| to_the_title).map(|(port, _)| port);
         guest.or_else(|| self.ui_of(input)).map(|p| p.send(intent)).is_some()
     }
 
+    /// Whether the screen of `input` has a library of its own.
+    pub fn has_library(&self, input: Option<&Input>) -> bool {
+        input.and_then(|i| self.running.get(i.ui.as_deref()?)).is_some_and(|r| r.driver.spec().provides.library)
+    }
+
+    /// The box that has the screen of `input`, by its id.
+    pub fn box_of(&self, input: Option<&Input>) -> Option<String> {
+        let id = input?.ui.as_deref()?;
+        self.running.get(id).filter(|r| r.driver.spec().provides.links).map(|_| id.to_string())
+    }
+
+    /// Whether the driver `id` tells which apps its box has, and opens them.
+    pub fn has_apps(&self, id: &str) -> bool {
+        self.running.get(id).is_some_and(|r| r.driver.spec().provides.actions.contains(&TargetKind::App))
+    }
+
+    fn libraries(&self) -> impl Iterator<Item = (&String, &Running)> {
+        self.running.iter().filter(|(_, r)| r.driver.spec().provides.library)
+    }
+
+    fn library_of(&self, app: &str) -> Option<&String> {
+        self.libraries().find(|(_, r)| r.driver.spec().speaks_for(app)).map(|(id, _)| id)
+    }
+
+    /// The driver with the library of the app in front on the box `on`, and that of the one which the box itself names.
+    fn library_in_front(&mut self, on: &str) -> (Option<String>, Option<String>) {
+        let Some((driver, stage)) = self.running.get(on).map(|r| r.driver.clone()).zip(self.stage_of(on)) else { return (None, None) };
+        let Stage { app, front, media, .. } = stage;
+        let plays = front.is_none() && media.is_some_and(|m| !m.paused);
+        let app = front.or(app.map(|app| app.id));
+        let its = app.as_deref().and_then(|app| self.library_of(app)).cloned();
+        if driver.spec().provides.names_front {
+            return (its.clone(), its);
+        }
+        let is_open = |r: &Running| r.driver.ui().is_some_and(|ui| ui.view.borrow().open);
+        let open = self.libraries().filter(|(_, r)| is_open(r)).map(|(id, _)| id.clone()).collect();
+        (self.fronts.hear(on, Word { app, its: its.clone(), plays }, open).map(String::from), its)
+    }
+
+    /// Has it found out which of the apps with a library is open on the box `on`, while that does not always say so.
+    fn look(&mut self, on: Option<&str>, awake: bool) {
+        let unsure = on.and_then(|on| self.running.get(on)).is_some_and(|r| awake && !r.driver.spec().provides.names_front);
+        let now: BTreeMap<String, u64> = self.libraries().filter(|_| unsure).map(|(id, r)| (id.clone(), r.start)).collect();
+        let tell = |id: &str, yes: bool| {
+            if let Some(ui) = self.running.get(id).and_then(|r| r.driver.ui()) {
+                ui.send(UiIntent::Look(yes));
+            }
+        };
+        now.iter().filter(|(id, start)| self.looks.get(*id) != Some(*start)).for_each(|(id, _)| tell(id, true));
+        self.looks.keys().filter(|id| !now.contains_key(*id)).for_each(|id| tell(id, false));
+        self.looks = now;
+    }
+
+    /// Keeps the library beside the screen of `input` that of the app in front there, before it is asked for.
+    pub fn follow_library(&mut self, input: Option<&Input>, awake: bool) {
+        self.boxes.watching(input);
+        let failed = self.launch.as_mut().and_then(|l| l.just_failed().then(|| (l.on.clone(), l.library.clone())));
+        if let Some((on, _)) = &failed {
+            self.fronts.told_in_vain(on);
+            self.opening = None;
+        }
+        let on = self.box_of(input);
+        self.look(on.as_deref(), awake);
+        let (told, named) = on.as_deref().map_or((None, None), |on| self.library_in_front(on));
+        // Until it has answered, a box may still name the app that was there before.
+        let there = named.filter(|_| self.launch.as_ref().is_some_and(|l| l.has_answered()));
+        self.opening = self.opening.take().filter(|o| o.goes_on(on.as_deref(), there.as_deref(), Instant::now()));
+        let front = self.opening.as_ref().map(|o| o.driver.clone()).or(told);
+        // A library that was only there for an app that did not open is left.
+        let in_vain = failed.is_some_and(|(at, library)| Some(at) == on && library.is_some() && library != front && self.beside.as_ref().map(|b| &b.driver) == library.as_ref());
+        if in_vain && self.page == Page::Library {
+            self.leads = Some(Page::Screen);
+        }
+        let now = self.beside.take();
+        let runs_on = |b: &Beside| input.is_some_and(|i| i.id == b.input) && self.running.get(&b.driver).is_some_and(|r| r.start == b.start);
+        // Nothing is taken away under the user, as by the TV's screensaver. On another page it goes.
+        let stays = |b: &Beside| front.as_ref().map_or(self.page == Page::Library, |id| *id == b.driver);
+        self.beside = match now {
+            Some(b) if runs_on(&b) && stays(&b) => Some(b),
+            before => {
+                let next = front.zip(input).and_then(|(id, input)| Some(Beside::new(&id, self.running.get(&id)?.start, &input.id, self.stage_of(&id)?.left)));
+                self.boxes.have_library(next.is_some());
+                // The same driver may be the next one's too: then it is only told that.
+                if let Some(b) = before.filter(|b| next.as_ref().is_none_or(|n| n.driver != b.driver)) {
+                    self.tell_library(&b.driver, false);
+                }
+                if let Some(b) = &next {
+                    self.tell_library(&b.driver, true);
+                }
+                next
+            }
+        };
+        let stage = self.beside.as_ref().and_then(|b| self.stage_of(&b.driver));
+        if let Some((b, stage)) = self.beside.as_mut().zip(stage) {
+            if b.sees(&stage) && self.page == Page::Library {
+                self.leads = Some(Page::Screen);
+            }
+        }
+    }
+
+    fn stage_of(&self, id: &str) -> Option<Stage> {
+        Some(self.running.get(id)?.driver.ui()?.get())
+    }
+
+    fn tell_library(&self, id: &str, wanted: bool) {
+        if let Some(ui) = self.running.get(id).and_then(|r| r.driver.ui()) {
+            ui.send(UiIntent::Browse(wanted));
+        }
+    }
+
+    fn beside_of(&self, input: Option<&Input>) -> Option<&Beside> {
+        self.beside.as_ref().filter(|b| input.is_some_and(|i| i.id == b.input))
+    }
+
+    /// Whose library there is beside the screen of `input`, and that library, once it has come.
+    pub fn library(&self, input: Option<&Input>) -> Option<(&str, Option<Library>)> {
+        let b = self.beside_of(input)?;
+        Some((&b.driver, self.stage_of(&b.driver)?.library))
+    }
+
+    /// The user has come to this one of the pages of the input on now.
+    pub fn at(&mut self, page: Page) {
+        self.page = page;
+    }
+
+    /// Where the user is led to, told once: out of that library with a key or by starting a title from it, and to where an
+    /// app they opened is seen to open, or to its library.
+    pub fn leads_to(&mut self) -> Option<Page> {
+        self.leads.take()
+    }
+
+    /// The driver whose library the user is in, once that has come, and whether they are inside one of its lists.
+    fn looked_at(&self, input: Option<&Input>) -> Option<(Arc<dyn Driver>, bool)> {
+        let b = self.beside_of(input).filter(|_| self.page == Page::Library)?;
+        Some((self.running.get(&b.driver)?.driver.clone(), self.is_inside(b)?))
+    }
+
+    /// Whether the user is inside one of its lists: as it is now, or as it was before the remote was dark.
+    fn is_inside(&self, b: &Beside) -> Option<bool> {
+        self.stage_of(&b.driver)?.library.map(|l| l.back).or(b.inside)
+    }
+
+    /// Opens an app on the box `id`, as its driver lists it, by the `name` it goes by here. `false` when it cannot. Should
+    /// it not open, `not_opened` tells of that.
+    pub fn open_app(&mut self, id: &str, target: &str, name: &str) -> bool {
+        self.leads = Some(Page::Screen);
+        (self.launch, self.opening) = (None, None);
+        let Some(opening) = self.running.get(id).and_then(|r| r.driver.open_app(target)) else {
+            tracing::warn!("{id} cannot open {target}");
+            return false;
+        };
+        self.launches += 1;
+        let library = TargetKind::App.name_in(target).and_then(|app| self.library_of(app)).cloned();
+        self.launch = Some(Launch::new(id, library.clone(), name, self.launches, opening, self.changed.clone()));
+        self.fronts.told(id, library.clone());
+        self.opening = library.map(|driver| Opening::new(id, &driver));
+        if self.opening.is_some() {
+            self.leads = Some(Page::Library);
+        }
+        true
+    }
+
+    pub fn app_icon(&self, id: &str, target: &str) -> Option<Picture> {
+        self.running.get(id)?.driver.app_icon(target)
+    }
+
     /// Tells UI drivers whether they are on screen, as that changes: the input's own, the one that knows the app in front
-    /// on it, and the boxes a driver looks at.
+    /// on it, the one whose library is beside it, and the boxes a driver looks at.
     pub fn show(&mut self, input: Option<&Input>, awake: bool) {
         self.boxes.watching(input);
         let mut now: BTreeMap<String, bool> = self.boxes.looked_at().borrow().keys().map(|id| (id.clone(), true)).collect();
         if let Some(own) = input.and_then(|i| i.ui.as_deref()) {
-            for id in [Some(own), self.guest_of(own)].into_iter().flatten() {
+            for id in [Some(own), self.guest_of(own), self.beside.as_ref().map(|b| b.driver.as_str())].into_iter().flatten() {
                 *now.entry(id.to_string()).or_default() |= awake;
             }
         }
@@ -642,7 +881,7 @@ mod tests {
 
     #[tokio::test]
     async fn keys_go_to_the_current_inputs_remote_slot() {
-        let (host, fakes) = setup();
+        let (mut host, fakes) = setup();
         let (global, player) = (fakes.get(FAKE_GLOBAL.id), fakes.get(FAKE_PLAYER.id));
         assert!(host.inputs().is_empty(), "the source hasn't reported yet");
         report_sources(&global, "KODI");

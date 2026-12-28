@@ -98,6 +98,9 @@ impl Shelf {
             connected: false,
             opening: None,
             browsing: false,
+            visited: false,
+            left: 0,
+            looks: false,
             session: String::new(),
             seek: None,
             pausing: None,
@@ -270,6 +273,12 @@ struct Brain<S> {
     opening: Option<u64>,
     /// The library is up although something plays.
     browsing: bool,
+    /// It is looked at over the screen of a box, and is up there whatever plays.
+    visited: bool,
+    /// How many titles were started from there.
+    left: u32,
+    /// Whether the app is open on the box the user watches is to be found out.
+    looks: bool,
     /// The player and the title last on Now Playing.
     session: String,
     seek: Option<Seek>,
@@ -377,11 +386,34 @@ impl<S: Server> Brain<S> {
     /// The box the setup names, and the one looked at: that of the input on now while the app is in front there, or else
     /// the setup's own.
     fn boxes(&self, all: &[LinkBox]) -> (Option<LinkBox>, Option<LinkBox>) {
-        let set = self.play_on.as_ref().and_then(|name| all.iter().find(|b| b.name == *name));
+        let named = || self.play_on.as_ref().and_then(|name| all.iter().find(|b| b.name == *name));
+        // A library looked at over a box's own screen is for that box.
+        let set = all.iter().find(|b| b.here).or_else(named);
         let watched = all.iter().find(|b| b.watched);
         let in_front = watched.filter(|b| self.play.is_on(&b.id));
         let place = in_front.or(set).or(watched.filter(|_| self.play_on.is_none()));
         (set.cloned(), place.cloned())
+    }
+
+    /// The box the setup names, when the user sits in front of another one.
+    fn elsewhere(&self) -> Option<String> {
+        let all = self.play.boxes();
+        let set = self.boxes(&all).0?;
+        all.iter().any(|b| b.watched && b.id != set.id).then_some(set.name)
+    }
+
+    /// Whether the app is open on the box the user watches, so far as the server knows.
+    fn is_open_there(&self, players: &[Player]) -> bool {
+        let Some(on) = self.play.boxes().into_iter().find(|b| b.watched) else { return false };
+        let there = Choice { place: Some(on.spot()), viewer: self.viewer_at(Some(&on)), said: None, front: false, open: false, ..self.choice() };
+        players.iter().any(|p| p.is_tv && there.is_there(p, players))
+    }
+
+    /// Whose playback is wanted on this box: whoever is named for it, if the server knows them, goes before whom the
+    /// server's own setup names.
+    fn viewer_at(&self, on: Option<&LinkBox>) -> Option<String> {
+        let named = on.and_then(|b| b.viewer.clone()).filter(|name| self.known.iter().any(|k| alike(k, name)));
+        named.or_else(|| self.viewer.clone())
     }
 
     /// Which device the remote is for, with the input on now, and whose.
@@ -389,19 +421,20 @@ impl<S: Server> Brain<S> {
         let all = self.play.boxes();
         let (set, place) = self.boxes(&all);
         let in_front = place.as_ref().is_some_and(|b| self.play.is_on(&b.id));
+        let viewer = self.viewer_at(place.as_ref());
         let shows = |b: &LinkBox| self.look.as_ref().filter(|(id, _)| *id == b.id).and_then(|(id, l)| self.play.said(id, l));
-        // Whoever is named for this one box, if the server knows them, goes before whom the server's own setup names.
-        let named = place.as_ref().and_then(|b| b.viewer.clone()).filter(|name| self.known.iter().any(|k| alike(k, name)));
         Choice {
             named: self.play_on.clone().filter(|_| set.is_none()),
             only: set.is_some() && set == place,
             to: set.or_else(|| all.iter().find(|b| b.watched).cloned().filter(|_| self.play_on.is_none())).map(|b| b.spot()),
             said: place.as_ref().filter(|_| in_front).and_then(shows),
+            front: in_front,
             open: in_front && S::LISTS_IDLE,
+            before: None,
             place: place.map(|b| b.spot()),
             boxes: all.iter().map(LinkBox::spot).collect(),
             last: self.last.clone(),
-            viewer: named.or_else(|| self.viewer.clone()),
+            viewer,
             started: self.started.clone(),
         }
     }
@@ -459,9 +492,28 @@ impl<S: Server> Brain<S> {
             UiIntent::Subtitle(i) => self.tell(Command::Subtitle(i)),
             UiIntent::Focus(at) => self.browser.focus(at),
             UiIntent::Select => self.touched(),
-            UiIntent::NowPlaying => self.browsing = false,
-            UiIntent::Back if self.playing().is_some() && !self.browsing => self.browsing = true,
+            UiIntent::NowPlaying => self.leave(),
+            UiIntent::Back if self.playing().is_some() && !self.in_library() => self.browsing = true,
             UiIntent::Back => self.back(),
+            UiIntent::Browse(yes) => (self.browsing, self.visited) = (false, yes),
+            UiIntent::Look(yes) => {
+                self.looks = yes;
+                self.play.follower.looks(yes && self.connected);
+            }
+        }
+    }
+
+    /// The library is up whether or not something plays.
+    fn in_library(&self) -> bool {
+        self.browsing || self.visited
+    }
+
+    /// Out of the library, to what plays. One beside the screen of a box stays there, and the host leads from it.
+    fn leave(&mut self) {
+        if self.visited {
+            self.left += 1;
+        } else {
+            self.browsing = false;
         }
     }
 
@@ -477,7 +529,7 @@ impl<S: Server> Brain<S> {
             }
             return self.pass_no_more();
         }
-        if let Some((player, _)) = self.playing().filter(|_| !self.browsing) {
+        if let Some((player, _)) = self.playing().filter(|_| !self.in_library()) {
             // What cannot be told over the network is moved as with the TV's own remote.
             let arrows = matches!(key, RemoteKey::Left | RemoteKey::Right | RemoteKey::Up | RemoteKey::Down);
             if arrows && !player.obeys && self.box_of(&player).is_some_and(|b| self.play.press(&b.id, key)) {
@@ -508,8 +560,8 @@ impl<S: Server> Brain<S> {
                 self.browser.home();
             }
             // Out of the library, to what plays meanwhile.
-            RemoteKey::Menu => self.browsing = false,
-            RemoteKey::PlayPause if self.browsing => self.play_pause(),
+            RemoteKey::Menu => self.leave(),
+            RemoteKey::PlayPause if self.in_library() && self.playing().is_some() => self.play_pause(),
             RemoteKey::PlayPause => self.open_focused(),
             RemoteKey::Stop => self.tell(Command::Stop),
             RemoteKey::Previous | RemoteKey::Next | RemoteKey::Record => {}
@@ -524,6 +576,7 @@ impl<S: Server> Brain<S> {
                 self.status.send_replace(Status::new(Health::Up));
                 self.browser.enter(Place::Home, home);
                 self.play.follower.shown(self.shown);
+                self.play.follower.looks(self.looks);
                 self.ask_who();
                 if self.picked_early.take().is_some_and(|t| self.shown && t.elapsed() < STILL_THERE) {
                     self.picked();
@@ -560,7 +613,8 @@ impl<S: Server> Brain<S> {
                 self.say(format!("{what}: the arrows and OK go there now. Home brings them back."), true);
             }
             Done::Started(_, Ok(Started::On(player))) => {
-                (self.starting, self.notice, self.browsing) = (None, None, false);
+                (self.starting, self.notice) = (None, None);
+                self.leave();
                 let Player { id, name, playing, .. } = *player;
                 self.started = playing.map(|now| (id, now.title.id));
                 self.last = Some(name);
@@ -573,7 +627,12 @@ impl<S: Server> Brain<S> {
                 self.starting = None;
                 self.pass_no_more();
             }
-            Done::AppOpened(_, Ok(())) => (self.starting, self.notice) = (None, None),
+            Done::AppOpened(_, Ok(())) => {
+                (self.starting, self.notice) = (None, None);
+                if let Some(on) = self.elsewhere() {
+                    self.say(format!("Titles play on {on}, as set under Play on"), false);
+                }
+            }
             Done::Started(_, Err(why)) | Done::AppOpened(_, Err(why)) => {
                 (self.starting, self.notice) = (None, None);
                 self.say(why, false);
@@ -677,7 +736,7 @@ impl<S: Server> Brain<S> {
             Open::Nothing => {}
             Open::Place(place) => self.open(place),
             // On to it, rather than from the start.
-            Open::Play(id) if self.plays(&id) => self.browsing = false,
+            Open::Play(id) if self.plays(&id) => self.leave(),
             Open::Play(id) => {
                 let name = self.browser.focused_title();
                 self.start(id, name);
@@ -819,7 +878,7 @@ impl<S: Server> Brain<S> {
         self.seek.take_if(|s| s.until <= now || s.due.is_none() && at.is_some_and(|at| (at - s.to).abs() < 3.0));
         self.pausing.take_if(|p| p.since + HOLD <= now || playing.as_ref().is_none_or(|(_, playing)| playing.paused == p.paused));
         let media = playing.as_ref().map(|(player, playing)| self.media(player, playing, now));
-        let library = ((media.is_none() || self.browsing) && self.shown).then(|| self.browser.library(self.notice.as_ref().map_or("", |n| n.text.as_str()), self.browsing)).flatten();
+        let library = ((media.is_none() || self.in_library()) && self.shown).then(|| self.browser.library(self.notice.as_ref().map_or("", |n| n.text.as_str()), self.browsing)).flatten();
         if library.is_some() {
             for want in self.browser.wants() {
                 let server = self.play.server.clone();
@@ -833,7 +892,11 @@ impl<S: Server> Brain<S> {
                 });
             }
         }
-        let next = Stage { media, library, app: None };
+        let open = match players {
+            Some(players) if self.looks => self.is_open_there(players),
+            _ => self.stage.borrow().open,
+        };
+        let next = Stage { media, library, open, left: self.left, ..Stage::default() };
         self.stage.send_if_modified(|s| {
             let changed = *s != next;
             *s = next;

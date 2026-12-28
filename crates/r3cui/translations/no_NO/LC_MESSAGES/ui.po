@@ -31,6 +31,10 @@ msgstr "Wi-Fi"
 msgid "Hardware"
 msgstr "Maskinvare"
 
+#: ui/globals/menu.slint ui/pages/look.slint
+msgid "Now Playing"
+msgstr "Spilles nå"
+
 #: ui/globals/menu.slint ui/pages/language.slint
 msgid "Language"
 msgstr "Språk"
@@ -74,6 +78,30 @@ msgstr "Hvilemodus etter"
 #: ui/globals/power-saving.slint
 msgid "Wake on pick-up"
 msgstr "Vekk ved løft"
+
+#: ui/globals/prefs.slint
+msgid "Edge to edge"
+msgstr "Kant til kant"
+
+#: ui/globals/prefs.slint
+msgid "Whole picture"
+msgstr "Hele bildet"
+
+#: ui/globals/prefs.slint
+msgid "Only the picture"
+msgstr "Bare bildet"
+
+#: ui/globals/prefs.slint
+msgid "As large as the screen, with the buttons over its lower part."
+msgstr "Så stort som skjermen, med knappene over den nederste delen."
+
+#: ui/globals/prefs.slint
+msgid "Nothing covers it. The buttons are under it, in one row."
+msgstr "Ingenting dekker det. Knappene er under, på én rad."
+
+#: ui/globals/prefs.slint
+msgid "The buttons come when you touch it, and go after some seconds."
+msgstr "Knappene kommer når du berører det, og forsvinner etter noen sekunder."
 
 #: ui/globals/statistics.slint
 msgid "If enabled, your remote sends a heartbeat once a day while it's on, with {0}'s version and a random ID. This helps me gauge how many people are using {0}."
@@ -651,6 +679,18 @@ msgstr "Innstillinger"
 msgid "Band"
 msgstr "Bånd"
 
+#: ui/stage/apps-page.slint
+msgid "Add"
+msgstr "Legg til"
+
+#: ui/stage/apps-page.slint src/app/integrations.rs
+msgid "Apps"
+msgstr "Apper"
+
+#: ui/stage/apps-page.slint
+msgid "Pin the apps you open most, for one touch from here."
+msgstr "Fest appene du åpner oftest, så er de ett trykk unna her."
+
 #: ui/stage/library.slint
 msgid "Now playing"
 msgstr "Spilles nå"
@@ -666,6 +706,10 @@ msgstr "{}  ·  satt på pause"
 #: ui/stage/playing-screen.slint
 msgid "{}  ·  {}"
 msgstr "{}  ·  {}"
+
+#: ui/stage/playing-screen.slint
+msgid "Library"
+msgstr "Bibliotek"
 
 #: ui/widgets/hold-page.slint
 msgid "Back cancels"
@@ -876,6 +920,10 @@ msgid "None"
 msgstr "Ingen"
 
 #: src/app/integrations.rs
+msgid "Add apps"
+msgstr "Legg til apper"
+
+#: src/app/integrations.rs
 msgid "Icon"
 msgstr "Ikon"
 
@@ -980,6 +1028,10 @@ msgid "Add a device for it first"
 msgstr "Legg til en enhet for det først"
 
 #: src/app/integrations.rs
+msgid "These are the usual ones. For those it has, turn on {} under Integrations, {}."
+msgstr "Dette er de vanlige. Slå på {} under Integrasjoner, {} for å se dem den har."
+
+#: src/app/integrations.rs
 msgid "Unknown type"
 msgstr "Ukjent type"
 
@@ -1036,12 +1088,36 @@ msgid "Learned from another remote"
 msgstr "Lært fra en annen fjernkontroll"
 
 #: src/app/integrations.rs
+msgid "A swipe away from its input"
+msgstr "Et sveip fra inngangen"
+
+#: src/app/integrations.rs
 msgid "Pick it there for the inputs and power"
 msgstr "Velg den der for innganger og strøm"
 
 #: src/app/integrations.rs
 msgid "Remove {}"
 msgstr "Fjern {}"
+
+#: src/app/integrations.rs
+msgid "{} of {}"
+msgstr "{} av {}"
+
+#: src/app/integrations.rs
+msgid "Move up"
+msgstr "Flytt opp"
+
+#: src/app/integrations.rs
+msgid "Move down"
+msgstr "Flytt ned"
+
+#: src/app/integrations.rs
+msgid "Remove"
+msgstr "Fjern"
+
+#: src/app/integrations.rs
+msgid "Nothing found"
+msgstr "Ingenting funnet"
 
 #: src/app/integrations.rs
 msgid "Contacting {}…"
@@ -1086,14 +1162,6 @@ msgstr "Skjult"
 #: src/app/integrations.rs
 msgid "Show in the list"
 msgstr "Vis i listen"
-
-#: src/app/integrations.rs
-msgid "Move up"
-msgstr "Flytt opp"
-
-#: src/app/integrations.rs
-msgid "Move down"
-msgstr "Flytt ned"
 
 #: src/app/integrations.rs
 msgid "Where the buttons go"
@@ -1148,10 +1216,6 @@ msgid "No action"
 msgstr ""
 
 #: src/app/integrations.rs
-msgid "Remove"
-msgstr ""
-
-#: src/app/integrations.rs
 msgid "When held"
 msgstr ""
 
@@ -1162,10 +1226,6 @@ msgstr "Last opp en logo"
 #: src/app/integrations.rs
 msgid "{} · offline"
 msgstr "{} · frakoblet"
-
-#: src/app/integrations.rs
-msgid "Nothing found"
-msgstr "Ingenting funnet"
 
 #: src/app/integrations.rs
 msgid "Wrong code"

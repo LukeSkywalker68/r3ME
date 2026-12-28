@@ -39,6 +39,8 @@ pub(crate) struct Model {
     pub staged: bool,
     /// That stage is a library, whatever plays under it.
     pub library: bool,
+    /// That stage has a library to go to, also while it shows what plays.
+    pub own_library: bool,
     /// The input was just picked here and the source has not confirmed it yet.
     pub switching: bool,
     pub title: String,
@@ -54,6 +56,8 @@ pub(crate) struct Model {
     pub has_subtitles: bool,
     /// It can be told to go to another place in it.
     pub seekable: bool,
+    /// What there is beside the input's own screen.
+    pub pages: Pages,
     /// The app in front on the input's screen slot, when it has one, and its logo.
     pub app: String,
     pub app_mark: Option<&'static marks::App>,
@@ -75,6 +79,32 @@ pub(crate) struct Model {
     pub scanning: bool,
     pub warning: String,
     pub key_light: KeyLight,
+}
+
+/// The pages beside an input's own screen. There are some when that is a TV box's.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Pages {
+    /// The box, by its name.
+    pub on: String,
+    /// Whose library there is: that of the app open on it.
+    pub library: Option<Owner>,
+    /// The apps pinned for it, if it tells of its apps.
+    pub apps: Option<Vec<PinnedApp>>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Owner {
+    pub name: String,
+    pub icon: &'static str,
+    /// Why its library is not to be had now; empty when it is.
+    pub trouble: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct PinnedApp {
+    /// As its box lists it.
+    pub target: String,
+    pub name: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

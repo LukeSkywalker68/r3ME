@@ -31,6 +31,10 @@ msgstr "WiFi"
 msgid "Hardware"
 msgstr "Hardware"
 
+#: ui/globals/menu.slint ui/pages/look.slint
+msgid "Now Playing"
+msgstr "Läuft gerade"
+
 #: ui/globals/menu.slint ui/pages/language.slint
 msgid "Language"
 msgstr "Sprach"
@@ -74,6 +78,30 @@ msgstr "Ruhezustand nach"
 #: ui/globals/power-saving.slint
 msgid "Wake on pick-up"
 msgstr "Beim Hochheben aufwachen"
+
+#: ui/globals/prefs.slint
+msgid "Edge to edge"
+msgstr "Randlos"
+
+#: ui/globals/prefs.slint
+msgid "Whole picture"
+msgstr "Ganzes Bild"
+
+#: ui/globals/prefs.slint
+msgid "Only the picture"
+msgstr "Nur das Bild"
+
+#: ui/globals/prefs.slint
+msgid "As large as the screen, with the buttons over its lower part."
+msgstr "So gross wie der Bildschirm, mit den Bedienelementen über dem unteren Teil."
+
+#: ui/globals/prefs.slint
+msgid "Nothing covers it. The buttons are under it, in one row."
+msgstr "Nichts verdeckt es. Die Bedienelemente stehen darunter, in einer Reihe."
+
+#: ui/globals/prefs.slint
+msgid "The buttons come when you touch it, and go after some seconds."
+msgstr "Die Bedienelemente erscheinen, wenn du es berührst, und verschwinden nach einigen Sekunden."
 
 #: ui/globals/statistics.slint
 msgid "If enabled, your remote sends a heartbeat once a day while it's on, with {0}'s version and a random ID. This helps me gauge how many people are using {0}."
@@ -651,6 +679,18 @@ msgstr "Ystellige"
 msgid "Band"
 msgstr "Band"
 
+#: ui/stage/apps-page.slint
+msgid "Add"
+msgstr "Hinzufügen"
+
+#: ui/stage/apps-page.slint src/app/integrations.rs
+msgid "Apps"
+msgstr "Apps"
+
+#: ui/stage/apps-page.slint
+msgid "Pin the apps you open most, for one touch from here."
+msgstr "Hefte die Apps an, die du am häufigsten öffnest: Dann reicht hier eine Berührung."
+
 #: ui/stage/library.slint
 msgid "Now playing"
 msgstr "Läuft gerade"
@@ -666,6 +706,10 @@ msgstr "{}  ·  pausiert"
 #: ui/stage/playing-screen.slint
 msgid "{}  ·  {}"
 msgstr "{}  ·  {}"
+
+#: ui/stage/playing-screen.slint
+msgid "Library"
+msgstr "Bibliothek"
 
 #: ui/widgets/hold-page.slint
 msgid "Back cancels"
@@ -876,6 +920,10 @@ msgid "None"
 msgstr "Keni"
 
 #: src/app/integrations.rs
+msgid "Add apps"
+msgstr "Apps hinzufügen"
+
+#: src/app/integrations.rs
 msgid "Icon"
 msgstr "Symbol"
 
@@ -980,6 +1028,10 @@ msgid "Add a device for it first"
 msgstr "Füge zuerst ein Gerät dafür hinzu"
 
 #: src/app/integrations.rs
+msgid "These are the usual ones. For those it has, turn on {} under Integrations, {}."
+msgstr "Das sind die üblichen. Für die vorhandenen schalte {} unter Integratione, {} ein."
+
+#: src/app/integrations.rs
 msgid "Unknown type"
 msgstr "Unbekannter Typ"
 
@@ -1036,12 +1088,36 @@ msgid "Learned from another remote"
 msgstr "Von einer anderen Fernbedienung gelernt"
 
 #: src/app/integrations.rs
+msgid "A swipe away from its input"
+msgstr "Einmal wischen neben seinem Eingang"
+
+#: src/app/integrations.rs
 msgid "Pick it there for the inputs and power"
 msgstr "Wähle sie dort für Eingänge und Ein/Aus"
 
 #: src/app/integrations.rs
 msgid "Remove {}"
 msgstr "{} entfernen"
+
+#: src/app/integrations.rs
+msgid "{} of {}"
+msgstr "{} von {}"
+
+#: src/app/integrations.rs
+msgid "Move up"
+msgstr "Nach oben"
+
+#: src/app/integrations.rs
+msgid "Move down"
+msgstr "Nach unten"
+
+#: src/app/integrations.rs
+msgid "Remove"
+msgstr "Entfernen"
+
+#: src/app/integrations.rs
+msgid "Nothing found"
+msgstr "Nichts gefunden"
 
 #: src/app/integrations.rs
 msgid "Contacting {}…"
@@ -1086,14 +1162,6 @@ msgstr "Versteckt"
 #: src/app/integrations.rs
 msgid "Show in the list"
 msgstr "In der Liste zeigen"
-
-#: src/app/integrations.rs
-msgid "Move up"
-msgstr "Nach oben"
-
-#: src/app/integrations.rs
-msgid "Move down"
-msgstr "Nach unten"
 
 #: src/app/integrations.rs
 msgid "Where the buttons go"
@@ -1148,10 +1216,6 @@ msgid "No action"
 msgstr ""
 
 #: src/app/integrations.rs
-msgid "Remove"
-msgstr ""
-
-#: src/app/integrations.rs
 msgid "When held"
 msgstr ""
 
@@ -1162,10 +1226,6 @@ msgstr "Logo hochladen"
 #: src/app/integrations.rs
 msgid "{} · offline"
 msgstr "{} · offline"
-
-#: src/app/integrations.rs
-msgid "Nothing found"
-msgstr "Nichts gefunden"
 
 #: src/app/integrations.rs
 msgid "Wrong code"

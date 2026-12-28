@@ -1,4 +1,4 @@
-use appletv::testing::{FakeAppleTv, FakeOptions, FakePlaying};
+use appletv::testing::{FakeAppleTv, FakeOptions, FakePlaying, FAKE_APPS};
 use appletv::{connect, pair, AppleTvHandle, Attention, Credentials, Error, HidCommand, Link, MediaCommand, TvState};
 use std::time::Duration;
 
@@ -74,8 +74,8 @@ async fn buttons_media_and_launches_reach_the_tv() {
     handle.press(HidCommand::Select).unwrap();
     handle.press(HidCommand::Menu).unwrap();
     handle.media(MediaCommand::NextTrack).unwrap();
-    handle.launch("com.fake.player").unwrap();
-    handle.launch("https://tv.apple.com/show/1").unwrap();
+    assert!(handle.launch("com.fake.player").unwrap().await.unwrap().is_ok());
+    assert!(handle.launch("https://tv.apple.com/show/1").unwrap().await.unwrap().is_ok());
     eventually("the commands", || tv.presses().len() == 2 && tv.media().len() == 1 && tv.launches().len() == 2).await;
     assert_eq!(tv.presses(), [HidCommand::Select, HidCommand::Menu]);
     assert_eq!(tv.media(), [MediaCommand::NextTrack]);
@@ -124,6 +124,19 @@ async fn what_is_playing_arrives_on_connecting_and_follows_the_tv() {
 
     tv.stop();
     until(&handle, |s| s.playing.is_none()).await;
+}
+
+#[tokio::test]
+async fn the_apps_come_with_their_names_and_one_by_one_with_their_icons() {
+    let tv = FakeAppleTv::start().await;
+    let handle = ready(&tv).await;
+    let named = |all: &[(&str, &str)]| all.iter().map(|(id, name)| (id.to_string(), name.to_string())).collect::<Vec<_>>();
+    assert_eq!(handle.apps().await, Some(named(FAKE_APPS)));
+    assert_eq!(handle.app_icon("com.fake.player").await.as_deref(), Some(&b"the icon of Fake Player"[..]));
+    assert_eq!(handle.app_icon("com.fake.other").await, None);
+    let old = FakeAppleTv::start_with(FakeOptions { remote_session: false, ..FakeOptions::default() }).await;
+    let handle = ready(&old).await;
+    assert_eq!((handle.apps().await, handle.app_icon("com.fake.player").await), (Some(named(FAKE_APPS)), None), "an older one tells the names alone");
 }
 
 #[tokio::test]

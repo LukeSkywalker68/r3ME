@@ -2,6 +2,7 @@
 //! list), the host that runs them, and the targets they last offered. The drivers themselves are integrations, each
 //! its own crate on `r3cui-sdk`, listed by the app; nothing here names one. See `docs/drivers.md`.
 
+mod beside;
 mod boxes;
 pub mod config;
 #[allow(clippy::module_inception)]
@@ -13,7 +14,8 @@ pub mod registry;
 pub mod testing;
 
 pub use config::{Binding, Modules, Role, Slot, Store};
-pub use config::HoldAction;
+pub use beside::Page;
+pub use config::{HoldAction, Pin};
 pub use host::{Host, KeyHold};
 pub use inputs::Input;
 pub use known::KnownTargets;

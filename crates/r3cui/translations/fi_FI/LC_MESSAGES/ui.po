@@ -31,6 +31,10 @@ msgstr "Wi-Fi"
 msgid "Hardware"
 msgstr "Laitteisto"
 
+#: ui/globals/menu.slint ui/pages/look.slint
+msgid "Now Playing"
+msgstr "Nyt toistetaan"
+
 #: ui/globals/menu.slint ui/pages/language.slint
 msgid "Language"
 msgstr "Kieli"
@@ -74,6 +78,30 @@ msgstr "Lepotilan viive"
 #: ui/globals/power-saving.slint
 msgid "Wake on pick-up"
 msgstr "Herätys nostettaessa"
+
+#: ui/globals/prefs.slint
+msgid "Edge to edge"
+msgstr "Reunasta reunaan"
+
+#: ui/globals/prefs.slint
+msgid "Whole picture"
+msgstr "Koko kuva"
+
+#: ui/globals/prefs.slint
+msgid "Only the picture"
+msgstr "Vain kuva"
+
+#: ui/globals/prefs.slint
+msgid "As large as the screen, with the buttons over its lower part."
+msgstr "Näytön kokoinen, painikkeet sen alaosan päällä."
+
+#: ui/globals/prefs.slint
+msgid "Nothing covers it. The buttons are under it, in one row."
+msgstr "Mikään ei peitä sitä. Painikkeet ovat sen alla yhdessä rivissä."
+
+#: ui/globals/prefs.slint
+msgid "The buttons come when you touch it, and go after some seconds."
+msgstr "Painikkeet tulevat näkyviin, kun kosketat kuvaa, ja katoavat muutaman sekunnin kuluttua."
 
 #: ui/globals/statistics.slint
 msgid "If enabled, your remote sends a heartbeat once a day while it's on, with {0}'s version and a random ID. This helps me gauge how many people are using {0}."
@@ -651,6 +679,18 @@ msgstr "Asetukset"
 msgid "Band"
 msgstr "Taajuus"
 
+#: ui/stage/apps-page.slint
+msgid "Add"
+msgstr "Lisää"
+
+#: ui/stage/apps-page.slint src/app/integrations.rs
+msgid "Apps"
+msgstr "Sovellukset"
+
+#: ui/stage/apps-page.slint
+msgid "Pin the apps you open most, for one touch from here."
+msgstr "Kiinnitä useimmin avaamasi sovellukset, niin ne aukeavat tästä yhdellä kosketuksella."
+
 #: ui/stage/library.slint
 msgid "Now playing"
 msgstr "Nyt toistetaan"
@@ -666,6 +706,10 @@ msgstr "{}  ·  tauolla"
 #: ui/stage/playing-screen.slint
 msgid "{}  ·  {}"
 msgstr "{}  ·  {}"
+
+#: ui/stage/playing-screen.slint
+msgid "Library"
+msgstr "Kirjasto"
 
 #: ui/widgets/hold-page.slint
 msgid "Back cancels"
@@ -876,6 +920,10 @@ msgid "None"
 msgstr "Ei mitään"
 
 #: src/app/integrations.rs
+msgid "Add apps"
+msgstr "Lisää sovelluksia"
+
+#: src/app/integrations.rs
 msgid "Icon"
 msgstr "Kuvake"
 
@@ -980,6 +1028,10 @@ msgid "Add a device for it first"
 msgstr "Lisää ensin siihen sopiva laite"
 
 #: src/app/integrations.rs
+msgid "These are the usual ones. For those it has, turn on {} under Integrations, {}."
+msgstr "Nämä ovat tavallisimmat. Näet asennetut, kun otat käyttöön {} kohdassa Integraatiot, {}."
+
+#: src/app/integrations.rs
 msgid "Unknown type"
 msgstr "Tuntematon tyyppi"
 
@@ -1036,12 +1088,36 @@ msgid "Learned from another remote"
 msgstr "Opittu toisesta kaukosäätimestä"
 
 #: src/app/integrations.rs
+msgid "A swipe away from its input"
+msgstr "Pyyhkäisyn päässä sen tulosta"
+
+#: src/app/integrations.rs
 msgid "Pick it there for the inputs and power"
 msgstr "Valitse se siellä tuloille ja virralle"
 
 #: src/app/integrations.rs
 msgid "Remove {}"
 msgstr "Poista {}"
+
+#: src/app/integrations.rs
+msgid "{} of {}"
+msgstr "{}/{}"
+
+#: src/app/integrations.rs
+msgid "Move up"
+msgstr "Siirrä ylös"
+
+#: src/app/integrations.rs
+msgid "Move down"
+msgstr "Siirrä alas"
+
+#: src/app/integrations.rs
+msgid "Remove"
+msgstr "Poista"
+
+#: src/app/integrations.rs
+msgid "Nothing found"
+msgstr "Ei löytynyt mitään"
 
 #: src/app/integrations.rs
 msgid "Contacting {}…"
@@ -1086,14 +1162,6 @@ msgstr "Piilotettu"
 #: src/app/integrations.rs
 msgid "Show in the list"
 msgstr "Näytä luettelossa"
-
-#: src/app/integrations.rs
-msgid "Move up"
-msgstr "Siirrä ylös"
-
-#: src/app/integrations.rs
-msgid "Move down"
-msgstr "Siirrä alas"
 
 #: src/app/integrations.rs
 msgid "Where the buttons go"
@@ -1148,10 +1216,6 @@ msgid "No action"
 msgstr ""
 
 #: src/app/integrations.rs
-msgid "Remove"
-msgstr ""
-
-#: src/app/integrations.rs
 msgid "When held"
 msgstr ""
 
@@ -1162,10 +1226,6 @@ msgstr "Lataa logo"
 #: src/app/integrations.rs
 msgid "{} · offline"
 msgstr "{} · offline"
-
-#: src/app/integrations.rs
-msgid "Nothing found"
-msgstr "Ei löytynyt mitään"
 
 #: src/app/integrations.rs
 msgid "Wrong code"

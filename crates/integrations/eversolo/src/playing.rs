@@ -4,7 +4,7 @@
 
 use crate::http::Player;
 use crate::wire::{number, text};
-use r3cui_sdk::api::{App, Media, Stage};
+use r3cui_sdk::api::{App, Media, Song, Stage};
 use serde_json::Value;
 use std::time::{Duration, Instant};
 
@@ -34,6 +34,7 @@ pub fn stage(state: &Value, player: &Player, at: Instant) -> Stage {
     let track = if own { own_track(state, player) } else { others_track(state, kind, player) };
     let millis = |v: &Value| Duration::from_millis(number(v).unwrap_or(0.0).max(0.0) as u64);
     let media = track.map(|t| Media {
+        song: t.artist.clone().map(|artist| Song { artist, album: t.album.clone().unwrap_or_default() }),
         subtitle: [t.artist, t.album].into_iter().flatten().collect::<Vec<_>>().join(" · "),
         paused: now != PLAYING,
         position: millis(&state["position"]),
@@ -45,7 +46,13 @@ pub fn stage(state: &Value, player: &Player, at: Instant) -> Stage {
         ..Media::titled(t.title)
     });
     let by = text(&info["playTypeSubtitle"]).filter(|name| !own && !name.eq_ignore_ascii_case(LOCAL));
-    Stage { media, app: by.map(|name| App { name: name.to_string(), ..App::default() }), ..Stage::default() }
+    Stage { media, app: by.map(|name| App { name: service(name).to_string(), ..App::default() }), ..Stage::default() }
+}
+
+/// "Spotify connect" is Spotify.
+fn service(name: &str) -> &str {
+    let (plain, last) = name.rsplit_once(' ').unwrap_or((name, ""));
+    if last.eq_ignore_ascii_case("connect") { plain } else { name }
 }
 
 struct Track {
@@ -177,7 +184,7 @@ mod tests {
         assert_eq!((m.title.as_str(), m.subtitle.as_str(), m.paused, m.format.as_str()), ("Why", "Annie Lennox · Diva", true, "FLAC 96 kHz / 24 bit"));
         assert_eq!((m.position, m.total), (Duration::from_millis(43029), Duration::from_millis(293738)));
         assert_eq!(m.poster, "http://192.168.1.50:9529/ZidooMusicControl/v2/getImage?id=29571&musicType=0&type=0&target=16");
-        assert_eq!(s.app, None, "\"LOCAL\" says nothing");
+        assert_eq!((s.app, m.song), (None, Some(Song { artist: "Annie Lennox".into(), album: "Diva".into() })), "\"LOCAL\" says nothing");
     }
 
     #[test]
@@ -203,6 +210,19 @@ mod tests {
         let mut coverless = app;
         coverless["everSoloPlayInfo"]["onlineIcon"] = Value::Null;
         assert_eq!(shown(coverless).media.unwrap().poster, "", "the app's own sign is no cover");
+    }
+
+    #[test]
+    fn spotify_and_tidal_told_to_play_here_bring_their_covers() {
+        for (name, service, cover) in [("Spotify connect", "Spotify", "https://i.scdn.test/image/ab67"), ("Tidal connect", "Tidal", "https://resources.tidal.test/images/9c/1280x1280.jpg")] {
+            let track = json!({ "songName": "Bloody Well Right", "artistName": "Supertramp", "albumName": "Crime Of The Century", "albumUrl": cover, "audioDecodec": "PCM", "audioSampleRate": 44100, "audioBitsPerSample": 16 });
+            let s = shown(other(6, name, track, json!(cover), Value::Null));
+            let m = s.media.unwrap();
+            assert_eq!((m.poster.as_str(), m.subtitle.as_str(), s.app.unwrap().name.as_str()), (cover, "Supertramp · Crime Of The Century", service));
+        }
+        // From some senders none comes: then it is found by these.
+        let bare = shown(other(6, "AirPlay", json!({ "songName": "Ashokan Farewell", "artistName": "Jay Ungar" }), Value::Null, Value::Null)).media.unwrap();
+        assert_eq!((bare.poster.as_str(), bare.song), ("", Some(Song { artist: "Jay Ungar".into(), album: String::new() })));
     }
 
     #[test]

@@ -2,23 +2,57 @@
 //! place the remote lets r3cui write. `settings.json` comes with the archive and is never written; it only says
 //! what a switch is before the user has touched it.
 
+use crate::NowLook;
 use crate::app::settings::Settings;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 pub(crate) const FILE: &str = "prefs.json";
 
+/// How Now Playing looks: `NowLook` in the window.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum Look {
+    #[default]
+    Edge,
+    Whole,
+    Picture,
+}
+
+impl From<Look> for NowLook {
+    fn from(look: Look) -> Self {
+        match look {
+            Look::Edge => Self::Edge,
+            Look::Whole => Self::Whole,
+            Look::Picture => Self::Picture,
+        }
+    }
+}
+
+impl From<NowLook> for Look {
+    fn from(look: NowLook) -> Self {
+        match look {
+            NowLook::Edge => Self::Edge,
+            NowLook::Whole => Self::Whole,
+            NowLook::Picture => Self::Picture,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Prefs {
     /// Cue sounds.
     pub sound: bool,
     pub haptics: bool,
+    /// Not in a file from before there was a choice.
+    #[serde(default)]
+    pub look: Look,
 }
 
 impl Prefs {
     /// As r3cui comes: silent, with haptics, unless `settings.json` says otherwise.
     pub(crate) fn first(settings: &Settings) -> Self {
-        Self { sound: settings.sound_enabled.unwrap_or(false), haptics: settings.haptics_enabled.unwrap_or(true) }
+        Self { sound: settings.sound_enabled.unwrap_or(false), haptics: settings.haptics_enabled.unwrap_or(true), look: Look::default() }
     }
 
     /// What was saved in `dir`, or else `first`. A file that does not parse is said so and passed over.
@@ -51,10 +85,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("r3cui-prefs-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let first = Prefs::first(&Settings::default());
-        assert_eq!(first, Prefs { sound: false, haptics: true });
+        assert_eq!(first, Prefs { sound: false, haptics: true, look: Look::Edge });
         assert_eq!(Prefs::load(&dir, first), first, "nothing saved yet");
-        Prefs { sound: true, haptics: false }.save(&dir).unwrap();
-        assert_eq!(Prefs::load(&dir, first), Prefs { sound: true, haptics: false });
+        let left = Prefs { sound: true, haptics: false, look: Look::Whole };
+        left.save(&dir).unwrap();
+        assert_eq!(Prefs::load(&dir, first), left);
+        std::fs::write(dir.join(FILE), r#"{"sound":true,"haptics":false}"#).unwrap();
+        assert_eq!(Prefs::load(&dir, first), Prefs { look: Look::Edge, ..left }, "from before there was a look to choose");
         std::fs::write(dir.join(FILE), "not json").unwrap();
         assert_eq!(Prefs::load(&dir, first), first, "a broken file is passed over");
         let _ = std::fs::remove_dir_all(&dir);

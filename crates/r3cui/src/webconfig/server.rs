@@ -245,6 +245,10 @@ async fn route(r: Request, sitting: &Shared, actions: &mpsc::UnboundedSender<UiA
             None => Response::error(400, "Send the fields to change"),
         },
         ("DELETE", ["integrations", id]) => ask(actions, Call::Remove(id.to_string())).await,
+        ("PUT", ["integrations", id, "apps"]) => match serde_json::from_value(body()["apps"].clone()) {
+            Ok(pins) => ask(actions, Call::Apps(id.to_string(), pins)).await,
+            Err(_) => Response::error(400, "Send the apps to pin"),
+        },
         ("POST", ["integrations", id, "pair"]) => pair(id, sitting, actions).await,
         ("POST", ["integrations", id, "pair", "code"]) => code(id, body()["code"].as_str().unwrap_or_default(), sitting, actions).await,
         ("PUT", ["global", role]) => {

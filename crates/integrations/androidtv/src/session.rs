@@ -10,6 +10,7 @@ use crate::protocol::{Direction, KeyCode};
 use crate::state::{Link, TvState, Volume};
 use crate::tls::{client_config, dial};
 use rustls::ClientConfig;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, watch, Notify};
@@ -17,6 +18,9 @@ use r3cui_sdk::ws::Backoff;
 
 /// The TV pings every 5 s when nothing else is said; three missed pings and it hangs up, so we do the same.
 const IDLE: Duration = Duration::from_secs(16);
+/// What the box names in place of the app while its own keyboard is up, as for a search: the service that this speaks to.
+/// The app is still in front.
+const KEYBOARD: &str = "com.google.android.tv.remote.service";
 
 type Outbox = Arc<Mutex<Option<mpsc::UnboundedSender<RemoteMessage>>>>;
 
@@ -27,16 +31,17 @@ pub struct AndroidTvHandle {
     outbox: Outbox,
     heard: watch::Receiver<u64>,
     hurry: Arc<Notify>,
+    connection: Arc<AtomicU32>,
 }
 
 /// Starts following the TV on the current tokio runtime. It connects in the background and keeps doing so.
 pub fn connect(endpoint: impl Into<Endpoint>, credentials: &Credentials) -> Result<AndroidTvHandle> {
     let config = client_config(credentials)?;
     let (state_tx, state) = watch::channel(TvState::default());
-    let (outbox, hurry) = (Outbox::default(), Arc::<Notify>::default());
+    let (outbox, hurry, connection) = (Outbox::default(), Arc::<Notify>::default(), Arc::<AtomicU32>::default());
     let (heard_tx, heard) = watch::channel(0);
-    tokio::spawn(run(endpoint.into(), config, state_tx, heard_tx, outbox.clone(), hurry.clone()));
-    Ok(AndroidTvHandle { state, outbox, heard, hurry })
+    tokio::spawn(run(endpoint.into(), config, state_tx, heard_tx, outbox.clone(), hurry.clone(), connection.clone()));
+    Ok(AndroidTvHandle { state, outbox, heard, hurry, connection })
 }
 
 impl AndroidTvHandle {
@@ -52,6 +57,11 @@ impl AndroidTvHandle {
     /// that is heard from after a command was there to take it.
     pub fn heard(&self) -> watch::Receiver<u64> {
         self.heard.clone()
+    }
+
+    /// Which connection this is, or the attempt at one. What was sent over another may never have arrived.
+    pub fn connection(&self) -> u32 {
+        self.connection.load(Ordering::SeqCst)
     }
 
     /// Tries to connect now, rather than after the pause under way.
@@ -79,10 +89,11 @@ impl AndroidTvHandle {
     }
 }
 
-async fn run(endpoint: Endpoint, config: Arc<ClientConfig>, state: watch::Sender<TvState>, heard: watch::Sender<u64>, outbox: Outbox, hurry: Arc<Notify>) {
+async fn run(endpoint: Endpoint, config: Arc<ClientConfig>, state: watch::Sender<TvState>, heard: watch::Sender<u64>, outbox: Outbox, hurry: Arc<Notify>, connection: Arc<AtomicU32>) {
     let mut backoff = Backoff::new();
     loop {
         backoff.begin_attempt();
+        connection.fetch_add(1, Ordering::SeqCst);
         let started = Instant::now();
         let ended = tokio::select! {
             ended = follow(&endpoint, config.clone(), &state, &heard, &outbox) => ended,
@@ -151,7 +162,7 @@ fn react(message: &RemoteMessage, active: &mut i32, state: &watch::Sender<TvStat
             s.link = Link::Up;
         });
     }
-    if let Some(app) = message.ime_key_inject.as_ref().and_then(|i| i.app_info.as_ref()).filter(|a| !a.app_package.is_empty()) {
+    if let Some(app) = message.ime_key_inject.as_ref().and_then(|i| i.app_info.as_ref()).filter(|a| !a.app_package.is_empty() && a.app_package != KEYBOARD) {
         state.send_if_modified(|s| set(&mut s.current_app, Some(app.app_package.clone())));
     }
     if let Some(v) = &message.set_volume_level {

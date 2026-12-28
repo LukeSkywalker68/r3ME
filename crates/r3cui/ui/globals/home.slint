@@ -5,5 +5,5 @@ import { Playback } from "playback.slint";
 
 export global Home {
     // A library that is up is looked at, whatever plays meanwhile.
-    out property <HomeView> view: !Control.power-on ? HomeView.off : Lib.mode != LibMode.off ? HomeView.wall : Playback.staged && Playback.title != "" ? HomeView.playing : HomeView.mark;
+    out property <HomeView> view: !Control.power-on ? HomeView.off : Lib.mode != LibMode.off && !Lib.beside ? HomeView.wall : Playback.staged && Playback.title != "" ? HomeView.playing : HomeView.mark;
 }

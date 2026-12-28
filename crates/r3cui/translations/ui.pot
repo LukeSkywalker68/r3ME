@@ -29,6 +29,10 @@ msgstr ""
 msgid "Hardware"
 msgstr ""
 
+#: ui/globals/menu.slint ui/pages/look.slint
+msgid "Now Playing"
+msgstr ""
+
 #: ui/globals/menu.slint ui/pages/language.slint
 msgid "Language"
 msgstr ""
@@ -71,6 +75,30 @@ msgstr ""
 
 #: ui/globals/power-saving.slint
 msgid "Wake on pick-up"
+msgstr ""
+
+#: ui/globals/prefs.slint
+msgid "Edge to edge"
+msgstr ""
+
+#: ui/globals/prefs.slint
+msgid "Whole picture"
+msgstr ""
+
+#: ui/globals/prefs.slint
+msgid "Only the picture"
+msgstr ""
+
+#: ui/globals/prefs.slint
+msgid "As large as the screen, with the buttons over its lower part."
+msgstr ""
+
+#: ui/globals/prefs.slint
+msgid "Nothing covers it. The buttons are under it, in one row."
+msgstr ""
+
+#: ui/globals/prefs.slint
+msgid "The buttons come when you touch it, and go after some seconds."
 msgstr ""
 
 #: ui/globals/statistics.slint
@@ -649,6 +677,18 @@ msgstr ""
 msgid "Band"
 msgstr ""
 
+#: ui/stage/apps-page.slint
+msgid "Add"
+msgstr ""
+
+#: ui/stage/apps-page.slint src/app/integrations.rs
+msgid "Apps"
+msgstr ""
+
+#: ui/stage/apps-page.slint
+msgid "Pin the apps you open most, for one touch from here."
+msgstr ""
+
 #: ui/stage/library.slint
 msgid "Now playing"
 msgstr ""
@@ -663,6 +703,10 @@ msgstr ""
 
 #: ui/stage/playing-screen.slint
 msgid "{}  ·  {}"
+msgstr ""
+
+#: ui/stage/playing-screen.slint
+msgid "Library"
 msgstr ""
 
 #: ui/widgets/hold-page.slint
@@ -874,6 +918,10 @@ msgid "None"
 msgstr ""
 
 #: src/app/integrations.rs
+msgid "Add apps"
+msgstr ""
+
+#: src/app/integrations.rs
 msgid "Icon"
 msgstr ""
 
@@ -978,6 +1026,10 @@ msgid "Add a device for it first"
 msgstr ""
 
 #: src/app/integrations.rs
+msgid "These are the usual ones. For those it has, turn on {} under Integrations, {}."
+msgstr ""
+
+#: src/app/integrations.rs
 msgid "Unknown type"
 msgstr ""
 
@@ -1034,11 +1086,35 @@ msgid "Learned from another remote"
 msgstr ""
 
 #: src/app/integrations.rs
+msgid "A swipe away from its input"
+msgstr ""
+
+#: src/app/integrations.rs
 msgid "Pick it there for the inputs and power"
 msgstr ""
 
 #: src/app/integrations.rs
 msgid "Remove {}"
+msgstr ""
+
+#: src/app/integrations.rs
+msgid "{} of {}"
+msgstr ""
+
+#: src/app/integrations.rs
+msgid "Move up"
+msgstr ""
+
+#: src/app/integrations.rs
+msgid "Move down"
+msgstr ""
+
+#: src/app/integrations.rs
+msgid "Remove"
+msgstr ""
+
+#: src/app/integrations.rs
+msgid "Nothing found"
 msgstr ""
 
 #: src/app/integrations.rs
@@ -1083,14 +1159,6 @@ msgstr ""
 
 #: src/app/integrations.rs
 msgid "Show in the list"
-msgstr ""
-
-#: src/app/integrations.rs
-msgid "Move up"
-msgstr ""
-
-#: src/app/integrations.rs
-msgid "Move down"
 msgstr ""
 
 #: src/app/integrations.rs
@@ -1146,10 +1214,6 @@ msgid "No action"
 msgstr ""
 
 #: src/app/integrations.rs
-msgid "Remove"
-msgstr ""
-
-#: src/app/integrations.rs
 msgid "When held"
 msgstr ""
 
@@ -1159,10 +1223,6 @@ msgstr ""
 
 #: src/app/integrations.rs
 msgid "{} · offline"
-msgstr ""
-
-#: src/app/integrations.rs
-msgid "Nothing found"
 msgstr ""
 
 #: src/app/integrations.rs

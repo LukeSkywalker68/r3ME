@@ -92,7 +92,7 @@ impl Denon {
                         UiIntent::Shown(shown) => receiver.look(shown),
                         UiIntent::PlayPause => receiver.order(Order::Key(RemoteKey::PlayPause)),
                         // The receiver tells no position, and its player has nothing to choose from or to browse here.
-                        UiIntent::Seek(_) | UiIntent::Audio(_) | UiIntent::Subtitle(_) | UiIntent::Focus(_) | UiIntent::Select | UiIntent::Back | UiIntent::NowPlaying | UiIntent::Picked => {}
+                        UiIntent::Seek(_) | UiIntent::Audio(_) | UiIntent::Subtitle(_) | UiIntent::Focus(_) | UiIntent::Select | UiIntent::Back | UiIntent::NowPlaying | UiIntent::Picked | UiIntent::Browse(_) | UiIntent::Look(_) => {}
                     }
                 }
             }
@@ -187,6 +187,7 @@ fn stage_of(s: &State) -> Stage {
         // The receiver does not tell how far it is, or how long it runs.
         measured_at: t.since,
         poster: t.cover.clone(),
+        song: (!t.artist.is_empty()).then(|| Song { artist: t.artist.clone(), album: t.album.clone() }),
         ..Media::titled(&t.title)
     });
     Stage { media, ..Stage::default() }

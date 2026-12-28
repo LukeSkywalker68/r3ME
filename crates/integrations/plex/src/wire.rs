@@ -306,7 +306,7 @@ impl Item {
         };
         let (high, wide) = match size {
             Size::Wall => ((204, 306), (680, 383)),
-            Size::Stage => ((400, 600), (480, 270)),
+            Size::Stage => ((480, 720), (480, 270)),
         };
         let of_seconds = |ms: i64| ms as f64 / 1000.0;
         Title {

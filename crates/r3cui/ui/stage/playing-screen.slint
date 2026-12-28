@@ -1,6 +1,6 @@
-import { Icons, Marks } from "../marks/icons.slint";
-import { Theme, Layout, Type } from "../theme.slint";
-import { FormatMark } from "../types.slint";
+import { Glyph, Icons, Marks } from "../marks/icons.slint";
+import { Theme, Layout, Motion, Type } from "../theme.slint";
+import { FormatMark, NowLook } from "../types.slint";
 import { Bar } from "../widgets/bar.slint";
 import { AppTile } from "app-tile.slint";
 import { FormatBadge } from "format-badge.slint";
@@ -11,9 +11,57 @@ import { TrackButton } from "track-button.slint";
 import { VolumeChip } from "volume-chip.slint";
 import { WarningRow } from "warning-row.slint";
 
+// Pause, and play again.
+component PlayButton inherits Rectangle {
+    in property <length> size: 84px;
+    in property <bool> paused;
+    callback tapped();
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+    background: #FFFFFF;
+    opacity: touch.pressed ? 0.7 : 1;
+    // The play mark's geometry already sits it right of centre by its
+    // visual weight, so both marks fill the same centred box.
+    Path {
+        width: root.size / 2;
+        height: root.size / 2;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.paused ? Marks.play : Marks.pause;
+        fill: #000000;
+    }
+    touch := TouchArea {
+        mouse-cursor: Theme.cursor;
+        clicked => { root.tapped(); }
+    }
+}
+
+// The way to the subtitles or the audio tracks where there is no room for the word.
+component RoundTrack inherits Rectangle {
+    in property <string> icon;
+    in property <length> size: 56px;
+    callback tapped();
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+    background: touch.pressed ? #FFFFFF40 : #FFFFFF26;
+    Glyph {
+        size: 28px;
+        commands: root.icon;
+        tint: Theme.text;
+    }
+    touch := TouchArea {
+        mouse-cursor: Theme.cursor;
+        clicked => { root.tapped(); }
+    }
+}
+
 // The now-playing screen, from properties alone: the stage binds them to the playback, the tour's small screen to a
-// sample, so both draw through this.
+// sample, so both draw through this. It has three looks (`NowLook`), which differ in how the picture and the rest share
+// the screen. What is under the picture stands on the foot of the screen, so on a taller one the picture gets the room.
 export component PlayingScreen inherits Rectangle {
+    in property <NowLook> look;
     in property <string> title;
     in property <string> sub;
     // Who watches it, when that is somebody else than whom the remote is for.
@@ -39,6 +87,8 @@ export component PlayingScreen inherits Rectangle {
     // There are tracks to pick from; music has none.
     in property <bool> has-audio: true;
     in property <bool> has-subtitles: true;
+    // There is a library to go to.
+    in property <bool> has-library;
     in property <bool> paused;
     in property <FormatMark> format;
     in property <string> format-label;
@@ -53,65 +103,95 @@ export component PlayingScreen inherits Rectangle {
     callback warning-tapped();
     callback subtitles();
     callback audio();
+    // To the library.
     callback poster-tapped();
+    // To the choice of how it looks.
+    callback poster-held();
+
+    property <bool> edge: root.look == NowLook.edge;
+    property <bool> whole: root.look == NowLook.whole;
+    property <bool> bare: root.look == NowLook.picture;
+
+    property <bool> tile: root.poster.width == 0 && root.app != "";
+    property <float> shape: root.tile ? 1 : root.poster.width > 0 && root.poster.height > 0 ? root.poster.width / root.poster.height : 2 / 3;
+    property <bool> tall: !root.tile && root.shape < 0.85;
+    property <bool> square: !root.tile && root.shape >= 0.85 && root.shape <= 1.2;
+    // An upright picture has the screen from its top on, with the lines over it.
+    property <bool> fills: root.tall && !root.whole;
+
+    // Where the lines begin.
+    property <length> title-y: Layout.screen-h - (root.whole ? 258px : root.bare ? 212px : root.square ? 304px : 350px);
+    // The picture goes on behind the clock.
+    property <bool> over: root.fills || (root.square && root.edge);
+    // The room for any other between that, or the line on who watches, and the lines under it.
+    property <length> room-y: Layout.navbar-h + (root.viewer != "" ? 22px : 0px);
+    property <length> room: root.title-y - root.room-y - 10px;
+    property <length> picture-w: root.tile ? (root.whole ? 288px : 304px)
+        : root.fills || (root.square && !root.whole) ? Layout.screen-w
+        : root.whole ? min(root.shape > 1.2 ? Layout.screen-w : 456px, root.room * root.shape)
+        : Layout.screen-w;
+    property <length> picture-h: root.fills ? Layout.screen-h - 80px : root.picture-w / root.shape;
+    property <length> picture-y: root.over ? 0px : root.room-y + (root.room - root.picture-h) / 2;
+
+    // Only the picture: the buttons come with a touch, and go by themselves.
+    property <bool> awake;
+    function touched() {
+        root.awake = true;
+        rest.running = true;
+        rest.restart();
+    }
+    rest := Timer {
+        interval: Motion.buttons-stay;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.awake = false;
+        }
+    }
+    changed look => { root.awake = false; }
 
     // The backdrop arrives already blurred and darkened; the scrim fades it into black
     // where the controls sit.
-    Image {
+    if !root.fills: Rectangle {
         width: Layout.screen-w;
         height: Layout.screen-h;
-        source: root.backdrop;
-        image-fit: cover;
-        opacity: 0.55;
-    }
-    Image {
-        width: Layout.screen-w;
-        height: Layout.screen-h;
-        source: root.grain;
-        image-fit: fill;
-        image-rendering: pixelated;
-        opacity: root.backdrop.width > 0 ? 1 : 0;
-    }
-    Rectangle {
-        background: @linear-gradient(180deg, #00000066 0%, #00000022 26%, #000000B0 52%, #000000 74%);
-    }
-
-    if root.viewer != "": Text {
-        x: Layout.margin;
-        y: Layout.centring + 54px;
-        width: Layout.content-w;
-        horizontal-alignment: center;
-        overflow: elide;
-        text: @tr("{} is watching", root.viewer);
-        font-size: Type.small;
-        color: Theme.t2;
-    }
-
-    // As large as its place allows: 288 high, or across the screen.
-    property <float> shape: root.poster.width > 0 && root.poster.height > 0 ? root.poster.width / root.poster.height : 2 / 3;
-    property <bool> tile: root.poster.width == 0 && root.app != "";
-    if root.tile: AppTile {
-        x: (Layout.screen-w - self.width) / 2;
-        y: Layout.centring + 84px + (288px - self.height) / 2;
-        width: 224px;
-        height: 224px;
-        name: root.app;
-        mark: root.app-mark;
-        tint: root.app-tint;
-        TouchArea { mouse-cursor: Theme.cursor; clicked => { root.poster-tapped(); } }
-    }
-    if !root.tile: Rectangle {
-        width: min(408px, 288px * root.shape);
-        height: self.width / root.shape;
-        x: (Layout.screen-w - self.width) / 2;
-        y: Layout.centring + 84px + (288px - self.height) / 2;
-        border-radius: 0;
-        drop-shadow-blur: 28px;
-        drop-shadow-color: #000000CC;
-        drop-shadow-offset-y: 10px;
-        background: #111;
+        Image {
+            width: Layout.screen-w;
+            height: Layout.screen-h;
+            source: root.backdrop;
+            image-fit: cover;
+            opacity: 0.55;
+        }
+        Image {
+            width: Layout.screen-w;
+            height: Layout.screen-h;
+            source: root.grain;
+            image-fit: fill;
+            image-rendering: pixelated;
+            opacity: root.backdrop.width > 0 ? 1 : 0;
+        }
         Rectangle {
-            border-radius: 0;
+            background: @linear-gradient(180deg, #00000066 0%, #00000022 26%, #00000090 58%, #000000F0 100%);
+        }
+    }
+
+    picture := Rectangle {
+        x: (Layout.screen-w - self.width) / 2;
+        y: root.picture-y;
+        width: root.picture-w;
+        height: root.picture-h;
+        drop-shadow-blur: root.whole && !root.tile ? 28px : 0px;
+        drop-shadow-color: root.whole && !root.tile ? #000000CC : #00000000;
+        drop-shadow-offset-y: root.whole && !root.tile ? 10px : 0px;
+        background: root.tile ? #00000000 : #111;
+        if root.tile: AppTile {
+            width: 100%;
+            height: 100%;
+            name: root.app;
+            mark: root.app-mark;
+            tint: root.app-tint;
+        }
+        if !root.tile: Rectangle {
             clip: true;
             if root.poster.width == 0 && root.demo-poster: DemoPoster {
                 title: root.title;
@@ -124,37 +204,150 @@ export component PlayingScreen inherits Rectangle {
                 image-fit: cover;
             }
         }
-        TouchArea { mouse-cursor: Theme.cursor; clicked => { root.poster-tapped(); } }
+        hold := Timer {
+            interval: Motion.touch-hold;
+            running: poster-touch.pressed && poster-touch.still && !poster-touch.was-held;
+            triggered => {
+                poster-touch.was-held = true;
+                root.poster-held();
+            }
+        }
+        poster-touch := TouchArea {
+            // A long touch is no tap as well.
+            property <bool> was-held;
+            property <bool> still: Motion.is-still(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y);
+            y: 0;
+            // Where the lines lie over it there is nothing of it to be seen.
+            height: root.fills && root.edge ? root.title-y : parent.height;
+            mouse-cursor: Theme.cursor;
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down) { self.was-held = false; }
+            }
+            clicked => {
+                if (self.was-held || !self.still) { return; }
+                if (root.bare) {
+                    root.touched();
+                } else {
+                    root.poster-tapped();
+                }
+            }
+        }
     }
-    Text {
-        y: Layout.centring + 392px;
-        x: 24px;
-        width: 432px;
-        height: 36px;
+
+    // Under the clock, where the picture goes on behind it, and under the lines.
+    if root.over: Rectangle {
+        y: 0;
+        height: 120px;
+        background: @linear-gradient(180deg, #000000A6 0%, #00000000 100%);
+    }
+    if root.fills && root.edge: Rectangle {
+        y: Layout.screen-h - self.height;
+        height: 500px;
+        // Black from the bar on, or a title in the picture shows between the buttons.
+        background: @linear-gradient(180deg, #00000000 0%, #00000059 16%, #000000CC 30%, #000000F5 42%, #000000 52%);
+    }
+    if root.fills && root.bare: Rectangle {
+        y: root.picture-h;
+        height: max(0px, Layout.screen-h - self.y);
+        background: #000000;
+    }
+
+    if root.viewer != "": Text {
+        x: Layout.margin;
+        y: 56px;
+        width: Layout.content-w;
         horizontal-alignment: center;
         overflow: elide;
+        text: @tr("{} is watching", root.viewer);
+        font-size: Type.small;
+        color: root.over ? Theme.text : Theme.t2;
+    }
+
+    // A long title is set smaller before it is cut.
+    property <length> title-w: Layout.screen-w - 2 * Layout.gap-l;
+    property <length> title-size: root.whole ? 28px : 32px;
+    as-large := Text {
+        visible: false;
         text: root.title;
-        font-size: 28px;
+        font-size: root.title-size;
+        font-weight: root.whole ? 500 : 600;
+    }
+
+    // Over an upright picture that is to be seen whole, the lines are one strip at its foot.
+    property <bool> strip: root.bare && root.tall;
+    if !root.strip: Text {
+        x: Layout.gap-l;
+        y: root.title-y;
+        width: root.title-w;
+        height: as-large.preferred-height;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+        text: root.title;
+        font-size: as-large.preferred-width > root.title-w ? root.title-size - 6px : root.title-size;
+        font-weight: root.whole ? 500 : 600;
+        color: Theme.text;
+    }
+    if !root.strip: Text {
+        x: Layout.gap-l;
+        y: root.title-y + (root.whole ? 36px : 43px);
+        width: Layout.screen-w - 2 * Layout.gap-l;
+        horizontal-alignment: center;
+        overflow: elide;
+        text: root.sub;
+        font-size: Type.body;
+        color: Theme.text-dim;
+    }
+    if root.strip: Text {
+        x: Layout.gap-l;
+        y: Layout.screen-h - (root.sub == "" ? 58px : 68px);
+        width: Layout.screen-w - 2 * Layout.gap-l - left-over.preferred-width - Layout.gap-m;
+        overflow: elide;
+        text: root.title;
+        font-size: 24px;
         font-weight: 500;
         color: Theme.text;
     }
-    Text {
-        y: Layout.centring + 430px;
-        width: Layout.screen-w;
-        horizontal-alignment: center;
+    if root.strip: Text {
+        x: Layout.gap-l;
+        y: Layout.screen-h - 39px;
+        width: Layout.screen-w - 2 * Layout.gap-l;
+        overflow: elide;
         text: root.sub;
-        font-size: Type.body;
+        font-size: Type.small;
         color: Theme.t2;
     }
-    if root.has-length: Bar {
+    left-over := Text {
+        visible: root.strip;
+        x: Layout.screen-w - Layout.gap-l - self.preferred-width;
+        y: Layout.screen-h - (root.sub == "" ? 53px : 63px);
+        text: !root.has-length ? root.elapsed : root.paused ? @tr("{}  ·  paused", root.time-left) : root.time-left;
+        font-size: Type.body;
+        color: Theme.text-dim;
+    }
+
+    // How far it is.
+    property <length> bar-y: Layout.screen-h - (root.whole ? 187px : root.square ? 226px : 266px);
+    if root.has-length && !root.bare: Bar {
         x: Layout.margin;
-        y: Layout.centring + 470px;
+        y: root.bar-y;
         value: root.progress;
         tint: root.accent;
     }
-    Text {
+    if root.has-length && root.bare: Rectangle {
+        y: Layout.screen-h - 80px;
+        height: 6px;
+        background: Theme.track;
+        Rectangle {
+            x: 0;
+            width: parent.width * clamp(root.progress, 0, 1);
+            background: root.accent;
+        }
+    }
+    property <length> times-y: root.bare ? Layout.screen-h - 62px : root.bar-y + (root.whole ? 20px : 23px);
+    if !root.strip: Text {
         x: Layout.margin;
-        y: Layout.centring + 494px;
+        y: root.times-y;
         width: Layout.content-w;
         horizontal-alignment: root.has-length ? left : center;
         // Beside an end to count to, that says whether it is paused.
@@ -163,9 +356,9 @@ export component PlayingScreen inherits Rectangle {
         font-weight: 400;
         color: Theme.t2;
     }
-    if root.has-length: Text {
+    if !root.strip && root.has-length: Text {
         x: Layout.margin;
-        y: Layout.centring + 494px;
+        y: root.times-y;
         width: Layout.content-w;
         horizontal-alignment: right;
         text: root.paused ? @tr("{}  ·  paused", root.time-left) : @tr("{}  ·  {}", root.time-left, root.ends-at);
@@ -173,81 +366,136 @@ export component PlayingScreen inherits Rectangle {
         color: Theme.t2;
     }
 
-    if root.has-length && root.can-seek: SkipButton {
-        x: 84px;
-        y: Layout.centring + 548px;
-        back: true;
-        tapped => { root.seek(-10); }
-    }
-    Rectangle {
-        x: 198px;
-        y: Layout.centring + 542px;
-        width: 84px;
-        height: 84px;
-        border-radius: 42px;
-        background: #FFFFFF;
-        opacity: play-touch.pressed ? 0.7 : 1;
-        // The play mark's geometry already sits it right of centre by its
-        // visual weight, so both marks fill the same centred box.
-        Path {
-            width: 42px;
-            height: 42px;
-            viewbox-width: 24;
-            viewbox-height: 24;
-            commands: root.paused ? Marks.play : Marks.pause;
-            fill: #000000;
-        }
-        play-touch := TouchArea {
+    // With only the picture, its buttons lie over it for a while.
+    if root.bare: Rectangle {
+        height: Layout.screen-h - 80px;
+        y: 0;
+        background: @linear-gradient(180deg, #00000099 0%, #00000099 40%, #000000D9 80%, #000000D9 100%);
+        opacity: root.awake ? 1 : 0;
+        visible: self.opacity > 0;
+        animate opacity { duration: Motion.fade; easing: ease-out; }
+        TouchArea {
             mouse-cursor: Theme.cursor;
-            clicked => { root.play-pause(); }
+            clicked => { root.awake = false; }
         }
     }
-    if root.has-length && root.can-seek: SkipButton {
-        x: 332px;
-        y: Layout.centring + 548px;
+    property <bool> buttons: !root.bare || root.awake;
+    property <length> play-size: root.bare ? 112px : root.whole ? 72px : root.square ? 80px : 88px;
+    property <length> skip-size: root.bare ? 84px : root.whole ? 56px : 64px;
+    property <length> gap: root.bare ? 32px : root.whole ? 20px : 40px;
+    property <length> play-y: root.bare ? Layout.screen-h * 0.4 - self.play-size / 2 : Layout.screen-h - (root.whole ? 140px : root.square ? 176px : 204px);
+    if root.buttons && root.has-length && root.can-seek: SkipButton {
+        x: (Layout.screen-w - root.play-size) / 2 - root.gap - root.skip-size;
+        y: root.play-y + (root.play-size - root.skip-size) / 2;
+        size: root.skip-size;
+        back: true;
+        tapped => {
+            root.seek(-10);
+            if (root.bare) { root.touched(); }
+        }
+    }
+    if root.buttons: PlayButton {
+        x: (Layout.screen-w - self.width) / 2;
+        y: root.play-y;
+        size: root.play-size;
+        paused: root.paused;
+        tapped => {
+            root.play-pause();
+            if (root.bare) { root.touched(); }
+        }
+    }
+    if root.buttons && root.has-length && root.can-seek: SkipButton {
+        x: (Layout.screen-w + root.play-size) / 2 + root.gap;
+        y: root.play-y + (root.play-size - root.skip-size) / 2;
+        size: root.skip-size;
         back: false;
-        tapped => { root.seek(10); }
+        tapped => {
+            root.seek(10);
+            if (root.bare) { root.touched(); }
+        }
     }
 
-    if root.warning == "": HorizontalLayout {
-        y: Layout.centring + 656px;
+    // What it sounds like. Beside the round buttons there is less room for it.
+    property <length> foot-y: root.bare ? root.play-y + root.play-size + 28px : Layout.screen-h - (root.whole ? 66px : root.square ? 88px : 90px);
+    if root.buttons && root.warning == "": Rectangle {
+        y: root.foot-y + (root.edge ? 8px : 0px);
         height: 40px;
-        alignment: center;
-        spacing: 18px;
-        FormatBadge {
-            mark: root.format;
-            label: root.format-label;
-        }
-        if root.has-volume && (root.format-label != "" || root.format.path != ""): Text {
-            text: "·";
-            font-size: 22px;
-            color: Theme.t3;
-            vertical-alignment: center;
-        }
-        if root.has-volume: VolumeChip {
-            volume: root.volume;
-            muted: root.muted;
-            size: 22px;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        transform-scale: root.bare ? 0.9 : 0.76;
+        HorizontalLayout {
+            alignment: center;
+            spacing: 18px;
+            FormatBadge {
+                mark: root.format;
+                label: root.format-label;
+            }
+            if root.has-volume && (root.format-label != "" || root.format.path != ""): Text {
+                text: "·";
+                font-size: 22px;
+                color: Theme.t3;
+                vertical-alignment: center;
+            }
+            if root.has-volume: VolumeChip {
+                volume: root.volume;
+                muted: root.muted;
+                size: 22px;
+            }
         }
     }
     if root.warning != "": WarningRow {
-        y: Layout.centring + 648px;
+        // Between the round buttons, or over the picture until its buttons are there.
+        side: root.edge && (root.has-subtitles || root.has-audio) ? root.track-x + root.track-size + 8px : 0px;
+        ground: root.strip && !root.awake;
+        y: root.bare && !root.awake ? Layout.screen-h - 150px : root.foot-y;
         message: root.warning;
         tapped => { root.warning-tapped(); }
     }
+
+    property <length> track-size: root.whole ? 54px : root.square ? 52px : 56px;
+    property <length> track-y: root.whole ? root.play-y + (root.play-size - root.track-size) / 2 : root.foot-y;
+    property <length> track-x: root.whole ? 54px : 32px;
+    if !root.bare && root.has-subtitles: RoundTrack {
+        x: root.track-x;
+        y: root.track-y;
+        size: root.track-size;
+        icon: Icons.subtitles;
+        tapped => { root.subtitles(); }
+    }
+    if !root.bare && root.has-audio: RoundTrack {
+        x: Layout.screen-w - root.track-x - root.track-size;
+        y: root.track-y;
+        size: root.track-size;
+        icon: Icons.audio;
+        tapped => { root.audio(); }
+    }
     // One alone stands in the middle.
-    if root.has-subtitles: TrackButton {
+    property <length> ways-y: Layout.screen-h * 0.68;
+    if root.bare && root.awake && root.has-subtitles: TrackButton {
         x: root.has-audio ? 32px : 140px;
-        y: Layout.centring + 716px;
+        y: root.ways-y;
+        solid: true;
         icon: Icons.subtitles;
         label: @tr("Subtitles");
         tapped => { root.subtitles(); }
     }
-    if root.has-audio: TrackButton {
+    if root.bare && root.awake && root.has-audio: TrackButton {
         x: root.has-subtitles ? 248px : 140px;
-        y: Layout.centring + 716px;
+        y: root.ways-y;
+        solid: true;
         icon: Icons.audio;
         label: @tr("Audio");
         tapped => { root.audio(); }
+    }
+    // A tap on the picture brings the buttons there, so the library has one of its own.
+    if root.bare && root.awake && root.has-library: TrackButton {
+        x: 140px;
+        y: root.ways-y + (root.has-subtitles || root.has-audio ? 76px : 0px);
+        solid: true;
+        icon: Icons.library;
+        label: @tr("Library");
+        tapped => {
+            root.awake = false;
+            root.poster-tapped();
+        }
     }
 }

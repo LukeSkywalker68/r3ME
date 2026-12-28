@@ -30,7 +30,7 @@ const fn hidden(key: &'static str, label: &'static str) -> Field {
 const SERVER: Field = Field { key: field::SERVER, label: "Address", kind: FieldKind::Url, required: true, default: None };
 const PASSWORD: Field = Field { key: field::PASSWORD, label: "Password", kind: FieldKind::Secret, required: false, default: None };
 const PROFILE: Field = Field { key: field::PROFILE, label: "Profile", kind: FieldKind::Target(TargetKind::Profile), required: false, default: None };
-const PROVIDES: Provides = Provides { remote: true, ui: true, ..Provides::NOTHING };
+const PROVIDES: Provides = Provides { remote: true, ui: true, library: true, ..Provides::NOTHING };
 
 pub static JELLYFIN: Spec = Spec {
     id: "jellyfin",
@@ -85,7 +85,7 @@ pub static EMBY: Spec = Spec {
     many: false,
     taught: None,
     // The app for TVs, and the one for every Android device.
-    apps: &["tv.emby.embyatv", "com.mb.android"],
+    apps: &["tv.emby.embyatv", "com.mb.android", "emby.media.emby-tvos"],
 };
 
 /// What the app lists to carry these integrations.

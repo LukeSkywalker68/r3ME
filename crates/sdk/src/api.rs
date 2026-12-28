@@ -156,7 +156,17 @@ pub enum RemoteKey {
 pub struct Stage {
     pub media: Option<Media>,
     pub library: Option<Library>,
+    /// The app that plays, or the one in front while none does, of a box that always says which that is.
     pub app: Option<App>,
+    /// The app in front, by its id, as far as it is known and where it is not `app`: music plays on behind it, a
+    /// screensaver lies over it, or the box does not always say, and this was opened there last.
+    pub front: Option<String>,
+    /// Of a driver with a library: its app is open on the box the user watches, so far as its server knows. As it was when
+    /// that was last to be found out (`UiIntent::Look`).
+    pub open: bool,
+    /// How many titles were started from the library while that was beside the screen of a box (`UiIntent::Browse`): with
+    /// each of them the user goes on to what plays.
+    pub left: u32,
 }
 
 /// The program in front on a box that runs apps, or what a device with inputs plays from.
@@ -192,6 +202,16 @@ pub struct Media {
     pub on: Option<Spot>,
     /// Who watches it, when that is somebody else than whom the remote is for; else empty.
     pub viewer: String,
+    /// Whose music it is, for its cover to be found by while there is no `poster`. `None` for what is no music.
+    pub song: Option<Song>,
+}
+
+/// A piece of music, beside its title.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct Song {
+    pub artist: String,
+    /// Empty when it is not known.
+    pub album: String,
 }
 
 impl Media {
@@ -214,6 +234,7 @@ impl Media {
             subtitle_current: None,
             on: None,
             viewer: String::new(),
+            song: None,
         }
     }
 
@@ -336,6 +357,12 @@ pub enum UiIntent {
     NowPlaying,
     /// The user has just gone to this input, and what it takes is on: the driver's program can be opened there.
     Picked,
+    /// The library is to be there beside the screen of a box that has another input (`LinkBox::here`), or no more. While
+    /// it is, it stays whatever plays.
+    Browse(bool),
+    /// Whether to find out if the driver's app is open on the box the user watches, which cannot say so itself:
+    /// `Stage::open`.
+    Look(bool),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -487,13 +514,18 @@ pub struct Provides {
     pub own_keys: bool,
     /// It is a box that opens links in its apps (`Driver::open_link`).
     pub links: bool,
+    /// Such a box always says which app is in front (`Stage::app`), and not only which one plays.
+    pub names_front: bool,
+    /// It has a library to be looked at beside the screen of a box that has one of its `Spec::apps` in front, whose titles
+    /// start there (`UiIntent::Browse`).
+    pub library: bool,
     /// What it lists that a key can be set to run when held. A target's id begins with its kind's `domain`.
     pub actions: &'static [TargetKind],
 }
 
 impl Provides {
     /// To name only what a driver does provide.
-    pub const NOTHING: Self = Self { global: false, remote: false, ui: false, volume: false, source: false, power: false, voice: false, own_keys: false, links: false, actions: &[] };
+    pub const NOTHING: Self = Self { global: false, remote: false, ui: false, volume: false, source: false, power: false, voice: false, own_keys: false, links: false, names_front: false, library: false, actions: &[] };
 }
 
 impl TargetKind {
@@ -507,6 +539,11 @@ impl TargetKind {
             Self::Command => "command",
             _ => "",
         }
+    }
+
+    /// What a target of this kind is called after that dot: `app.com.netflix.ninja` opens the app `com.netflix.ninja`.
+    pub fn name_in(self, target: &str) -> Option<&str> {
+        target.strip_prefix(self.domain())?.strip_prefix('.').filter(|name| !name.is_empty())
     }
 }
 
@@ -603,6 +640,10 @@ pub const NAME: &str = "name";
 pub const VIEWER: &str = "viewer";
 pub const VIEWER_FIELD: Field = Field { key: VIEWER, label: "Now Playing shows", kind: FieldKind::Target(TargetKind::Viewer), required: false, default: None };
 
+/// The switch of a box that has to be on for it to tell which apps it has, where that takes one. While it is off,
+/// `Driver::targets` offers the ones most have.
+pub const TELLS_APPS: &str = "adb";
+
 /// What the ids of the keys the user names begin with, before the name: an input of the device, and any other key.
 pub const TAUGHT_INPUT: &str = "input.";
 pub const TAUGHT_KEY: &str = "key.";
@@ -654,6 +695,13 @@ pub type PairStart = Pin<Box<dyn Future<Output = Result<Box<dyn Pairer>, PairErr
 
 pub type Targets<'a> = Pin<Box<dyn Future<Output = Vec<Target>> + Send + 'a>>;
 
+/// Finds a picture: where it is to be fetched, or itself as a `data:` address. `None` when there is none.
+pub type Picture = Pin<Box<dyn Future<Output = Result<Option<String>, NoAnswer>> + Send>>;
+
+/// Whoever was asked did not answer, so it may be worth asking again. That there is none is an answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoAnswer;
+
 /// A box that opens links in its apps.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LinkBox {
@@ -661,10 +709,13 @@ pub struct LinkBox {
     pub name: String,
     /// Where it is reached, as set up.
     pub address: String,
-    /// It is what the input on now is about: that has its buttons, or else is called after it. Of one box at most.
+    /// It is the one the user watches: what the input on now is about, which has its buttons or is called after it, or the
+    /// last input that was about a box. Of one box at most.
     pub watched: bool,
     /// Whose playback is to be shown of what plays there, by name, as set up.
     pub viewer: Option<String>,
+    /// The library of the app in front is there beside this box's own screen: its titles go here, whatever its setup says.
+    pub here: bool,
 }
 
 impl LinkBox {
@@ -755,6 +806,11 @@ pub trait Driver: Send + Sync {
     fn open_link(&self, _link: &str) -> Option<Answer<()>> {
         None
     }
+    /// Opens an app out of `targets`, by its id there, waking the box up first, or gives the reason why not, in words for
+    /// the user. `None` while the box is not set up, or when it opens none.
+    fn open_app(&self, _target: &str) -> Option<Answer<()>> {
+        None
+    }
     /// The boxes that open links, for a driver whose own app runs on one.
     fn links(&self, _boxes: Arc<dyn Links>) {}
     /// The inputs that are on, by name, for a driver that can have several on at once, as activities can.
@@ -773,6 +829,10 @@ pub trait Driver: Send + Sync {
     /// The mark shown for `input` while this driver fills its slot; by default the driver's own, empty for none.
     fn mark(&self, _input: &str) -> &'static str {
         self.spec().icon
+    }
+    /// The icon of an app out of `targets`, by its id there. `None` when this driver knows of none.
+    fn app_icon(&self, _target: &str) -> Option<Picture> {
+        None
     }
     /// What a target field of this driver can point at, for the pickers.
     fn targets(&self, _kind: TargetKind) -> Targets<'_> {

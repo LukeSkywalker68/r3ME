@@ -7,6 +7,7 @@ description = "r3cui's own Apple TV client: the Companion Link protocol (pairing
 
 [dependencies]
 r3cui-sdk = { path = "../../sdk" }
+lookup = { path = "../../lookup" }
 tokio = { workspace = true, features = ["io-util"] }
 ring = "0.17"
 num-bigint = "0.4"

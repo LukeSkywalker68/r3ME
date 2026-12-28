@@ -31,6 +31,10 @@ msgstr "Wifi"
 msgid "Hardware"
 msgstr "Hardware"
 
+#: ui/globals/menu.slint ui/pages/look.slint
+msgid "Now Playing"
+msgstr "Speelt nu"
+
 #: ui/globals/menu.slint ui/pages/language.slint
 msgid "Language"
 msgstr "Taal"
@@ -74,6 +78,30 @@ msgstr "Slaapstand na"
 #: ui/globals/power-saving.slint
 msgid "Wake on pick-up"
 msgstr "Wekken bij oppakken"
+
+#: ui/globals/prefs.slint
+msgid "Edge to edge"
+msgstr "Van rand tot rand"
+
+#: ui/globals/prefs.slint
+msgid "Whole picture"
+msgstr "Hele afbeelding"
+
+#: ui/globals/prefs.slint
+msgid "Only the picture"
+msgstr "Alleen de afbeelding"
+
+#: ui/globals/prefs.slint
+msgid "As large as the screen, with the buttons over its lower part."
+msgstr "Zo groot als het scherm, met de knoppen over het onderste deel."
+
+#: ui/globals/prefs.slint
+msgid "Nothing covers it. The buttons are under it, in one row."
+msgstr "Niets bedekt hem. De knoppen staan eronder, op één rij."
+
+#: ui/globals/prefs.slint
+msgid "The buttons come when you touch it, and go after some seconds."
+msgstr "De knoppen verschijnen als je hem aanraakt en verdwijnen na enkele seconden."
 
 #: ui/globals/statistics.slint
 msgid "If enabled, your remote sends a heartbeat once a day while it's on, with {0}'s version and a random ID. This helps me gauge how many people are using {0}."
@@ -651,6 +679,18 @@ msgstr "Instellingen"
 msgid "Band"
 msgstr "Band"
 
+#: ui/stage/apps-page.slint
+msgid "Add"
+msgstr "Toevoegen"
+
+#: ui/stage/apps-page.slint src/app/integrations.rs
+msgid "Apps"
+msgstr "Apps"
+
+#: ui/stage/apps-page.slint
+msgid "Pin the apps you open most, for one touch from here."
+msgstr "Zet de apps vast die je het meest opent: één tik hier is dan genoeg."
+
 #: ui/stage/library.slint
 msgid "Now playing"
 msgstr "Speelt nu"
@@ -666,6 +706,10 @@ msgstr "{}  ·  gepauzeerd"
 #: ui/stage/playing-screen.slint
 msgid "{}  ·  {}"
 msgstr "{}  ·  {}"
+
+#: ui/stage/playing-screen.slint
+msgid "Library"
+msgstr "Bibliotheek"
 
 #: ui/widgets/hold-page.slint
 msgid "Back cancels"
@@ -876,6 +920,10 @@ msgid "None"
 msgstr "Geen"
 
 #: src/app/integrations.rs
+msgid "Add apps"
+msgstr "Apps toevoegen"
+
+#: src/app/integrations.rs
 msgid "Icon"
 msgstr "Pictogram"
 
@@ -980,6 +1028,10 @@ msgid "Add a device for it first"
 msgstr "Voeg er eerst een apparaat voor toe"
 
 #: src/app/integrations.rs
+msgid "These are the usual ones. For those it has, turn on {} under Integrations, {}."
+msgstr "Dit zijn de gebruikelijke. Zet {} aan onder Integraties, {} om te zien welke het heeft."
+
+#: src/app/integrations.rs
 msgid "Unknown type"
 msgstr "Onbekend type"
 
@@ -1036,12 +1088,36 @@ msgid "Learned from another remote"
 msgstr "Geleerd van een andere afstandsbediening"
 
 #: src/app/integrations.rs
+msgid "A swipe away from its input"
+msgstr "Eén veeg naast zijn ingang"
+
+#: src/app/integrations.rs
 msgid "Pick it there for the inputs and power"
 msgstr "Kies hem daar voor de ingangen en aan/uit"
 
 #: src/app/integrations.rs
 msgid "Remove {}"
 msgstr "{} verwijderen"
+
+#: src/app/integrations.rs
+msgid "{} of {}"
+msgstr "{} van {}"
+
+#: src/app/integrations.rs
+msgid "Move up"
+msgstr "Omhoog"
+
+#: src/app/integrations.rs
+msgid "Move down"
+msgstr "Omlaag"
+
+#: src/app/integrations.rs
+msgid "Remove"
+msgstr "Verwijderen"
+
+#: src/app/integrations.rs
+msgid "Nothing found"
+msgstr "Niets gevonden"
 
 #: src/app/integrations.rs
 msgid "Contacting {}…"
@@ -1086,14 +1162,6 @@ msgstr "Verborgen"
 #: src/app/integrations.rs
 msgid "Show in the list"
 msgstr "In de lijst tonen"
-
-#: src/app/integrations.rs
-msgid "Move up"
-msgstr "Omhoog"
-
-#: src/app/integrations.rs
-msgid "Move down"
-msgstr "Omlaag"
 
 #: src/app/integrations.rs
 msgid "Where the buttons go"
@@ -1148,10 +1216,6 @@ msgid "No action"
 msgstr ""
 
 #: src/app/integrations.rs
-msgid "Remove"
-msgstr ""
-
-#: src/app/integrations.rs
 msgid "When held"
 msgstr ""
 
@@ -1162,10 +1226,6 @@ msgstr "Logo uploaden"
 #: src/app/integrations.rs
 msgid "{} · offline"
 msgstr "{} · offline"
-
-#: src/app/integrations.rs
-msgid "Nothing found"
-msgstr "Niets gevonden"
 
 #: src/app/integrations.rs
 msgid "Wrong code"

@@ -4,12 +4,15 @@ import { Fx } from "../globals/fx.slint";
 import { Health } from "../globals/health.slint";
 import { Lib } from "../globals/lib.slint";
 import { Nav } from "../globals/nav.slint";
+import { Pages } from "../globals/pages.slint";
 import { Playback } from "../globals/playback.slint";
+import { Prefs } from "../globals/prefs.slint";
 import { Tracks } from "../globals/tracks.slint";
 import { PageId, Picker } from "../types.slint";
 import { PlayingScreen } from "playing-screen.slint";
 
 export component PlayingView inherits PlayingScreen {
+    look: Prefs.look;
     title: Playback.title;
     sub: Playback.sub;
     viewer: Playback.viewer;
@@ -28,6 +31,7 @@ export component PlayingView inherits PlayingScreen {
     app-tint: Control.app-tint;
     has-audio: Playback.has-audio;
     has-subtitles: Playback.has-subtitles;
+    has-library: Pages.has-library || Lib.own;
     paused: Playback.paused;
     format: Playback.format;
     format-label: Playback.format-label;
@@ -37,7 +41,15 @@ export component PlayingView inherits PlayingScreen {
     warning: Health.warning;
     seek(seconds) => { Control.seek(seconds); }
     play-pause => { Control.play-pause(); }
-    poster-tapped => { Lib.touch-back(); }
+    // To the library: on the page beside this screen, or in its place.
+    poster-tapped => {
+        if (Pages.has-library) {
+            Pages.turn(Pages.of-library);
+        } else {
+            Lib.touch-back();
+        }
+    }
+    poster-held => { Nav.open-looks(); }
     warning-tapped => {
         Cfg.open();
         Nav.go(PageId.integrations, 0);

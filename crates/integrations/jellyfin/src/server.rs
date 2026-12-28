@@ -147,6 +147,7 @@ impl Library {
             obeys: s.supports_remote_control,
             address: without_port(&s.remote_end_point).into(),
             name: if s.device_name.is_empty() { s.client } else { s.device_name },
+            heard: s.last_activity_date,
             id: s.id,
             playing,
         }
@@ -361,7 +362,7 @@ impl Server for Library {
             Flavour::Jellyfin => on.launch("org.jellyfin.androidtv", "org.jellyfin.swiftfin"),
             // Emby's app for TVs has a link of its own that only opens it.
             Flavour::Emby if !on.is_apple && on.app.is_none_or(|app| app == "tv.emby.embyatv") => Link::new("embyatv://tv.emby.embyatv/startapp", Opens::App),
-            Flavour::Emby => on.launch("com.mb.android", ""),
+            Flavour::Emby => on.launch("com.mb.android", "emby.media.emby-tvos"),
         }
     }
 

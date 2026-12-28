@@ -202,6 +202,26 @@ fn main() -> anyhow::Result<()> {
         let tx = act_tx.clone();
         wall.on_touch_playing(move || drop(tx.send(UiAction::Library(UiIntent::NowPlaying))));
     }
+    {
+        use crate::app::Settings;
+        let pages = app.global::<Pages>();
+        let place = |i: i32| i.max(0) as usize;
+        let tx = act_tx.clone();
+        pages.on_came_to(move |side| {
+            let page = match side {
+                Side::Screen => host::Page::Screen,
+                Side::Library => host::Page::Library,
+                Side::Apps => host::Page::Apps,
+            };
+            let _ = tx.send(UiAction::AtPage(page));
+        });
+        let tx = act_tx.clone();
+        pages.on_open_app(move |i| drop(tx.send(UiAction::OpenApp(place(i)))));
+        let tx = act_tx.clone();
+        pages.on_pick_apps(move || drop(tx.send(UiAction::Integrations(Settings::OpenForApps(None)))));
+        let tx = act_tx.clone();
+        pages.on_edit_app(move |i| drop(tx.send(UiAction::Integrations(Settings::OpenForApps(Some(place(i)))))));
+    }
     app.global::<Control>().on_key({
         let tx = act_tx.clone();
         move |text| {
@@ -422,13 +442,15 @@ fn main() -> anyhow::Result<()> {
         hardware::feedback::set_user(saved.sound, saved.haptics);
         app.global::<Prefs>().set_sound_on(saved.sound);
         app.global::<Prefs>().set_haptics_on(saved.haptics);
+        app.global::<Prefs>().set_look(saved.look.into());
         let weak = app.as_weak();
         app.global::<Prefs>().on_toggled(move || {
             let Some(app) = weak.upgrade() else { return };
-            let now = Saved { sound: app.global::<Prefs>().get_sound_on(), haptics: app.global::<Prefs>().get_haptics_on() };
+            let prefs = app.global::<Prefs>();
+            let now = Saved { sound: prefs.get_sound_on(), haptics: prefs.get_haptics_on(), look: prefs.get_look().into() };
             hardware::feedback::set_user(now.sound, now.haptics);
             if let Err(e) = now.save(&app::session::data_dir()) {
-                tracing::warn!("the sound and haptics switches were not saved: {e}");
+                tracing::warn!("the switches and the look of Now Playing were not saved: {e}");
             }
         });
     }
@@ -545,6 +567,7 @@ fn main() -> anyhow::Result<()> {
             hardware::feedback::set_user(first.sound, first.haptics);
             app.global::<Prefs>().set_sound_on(first.sound);
             app.global::<Prefs>().set_haptics_on(first.haptics);
+            app.global::<Prefs>().set_look(first.look.into());
             configurator.reset();
             clock::forget();
             statistics::forget();

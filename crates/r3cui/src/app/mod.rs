@@ -6,6 +6,7 @@ pub(crate) mod boot;
 pub(crate) mod demo;
 pub(crate) mod flags;
 pub(crate) mod global;
+pub(crate) mod icons;
 pub(crate) mod integrations;
 pub(crate) mod keypad;
 pub(crate) mod legacy;
@@ -61,6 +62,10 @@ pub(crate) enum UiAction {
     Seek(i32),
     /// A touch on the library wall, for the input's UI slot.
     Library(r3cui_sdk::api::UiIntent),
+    /// The user has come to this one of the input's pages.
+    AtPage(host::Page),
+    /// A touch on a pinned app, by its place.
+    OpenApp(usize),
     OpenPicker(Picker),
     /// A row of the picker, by position.
     PickTrack(Picker, usize),
@@ -92,6 +97,9 @@ pub(crate) enum Settings {
     Open,
     /// From the empty Inputs page: where its inputs get set up or its source mended.
     OpenForInputs,
+    /// From the page of the apps pinned for the input's box: the box's apps to pick from, or one of those pinned, by its
+    /// place.
+    OpenForApps(Option<usize>),
     Pick(usize),
     Back,
     /// The keyboard's Done.

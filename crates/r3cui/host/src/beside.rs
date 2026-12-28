@@ -1,0 +1,645 @@
+//! The library beside an input's own screen: that of the app in front on the TV box whose screen it is, as the app's own
+//! integration has it. It comes and goes with the app, and has the keys while the user is on its page.
+
+use r3cui_sdk::api::{Progress, Stage};
+use r3cui_sdk::infrared::Answer;
+use std::time::{Duration, Instant};
+use tokio::sync::watch;
+
+/// As long as an app may take to be in front once it was opened from here.
+const OPENS_WITHIN: Duration = Duration::from_secs(15);
+
+/// Where the user is, or is led to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    /// The input's own screen, with what plays.
+    Screen,
+    /// The library beside it.
+    Library,
+    /// The apps pinned for its box.
+    Apps,
+}
+
+/// An app that was opened from here and has a library: it is taken to be in front before its box says so.
+pub(crate) struct Opening {
+    /// The box it opens on.
+    pub(crate) on: String,
+    /// The driver with its library.
+    pub(crate) driver: String,
+    until: Instant,
+}
+
+impl Opening {
+    pub(crate) fn new(on: &str, driver: &str) -> Self {
+        Self { on: on.into(), driver: driver.into(), until: Instant::now() + OPENS_WITHIN }
+    }
+
+    /// Whether it is still on its way on the box `on`: `there` is whose app that says is in front, once the box has
+    /// answered to what it was told.
+    pub(crate) fn goes_on(&self, on: Option<&str>, there: Option<&str>, now: Instant) -> bool {
+        on == Some(&self.on) && there != Some(&self.driver) && now < self.until
+    }
+}
+
+/// Whose library it is.
+pub(crate) struct Beside {
+    pub(crate) driver: String,
+    /// Which start of that driver.
+    pub(crate) start: u64,
+    /// The input it is beside.
+    pub(crate) input: String,
+    /// Whether the user is inside one of its lists, so that Back leads out of that first. `None` until it has come. In the
+    /// dark its driver shows none, and this stays as it was.
+    pub(crate) inside: Option<bool>,
+    /// How many titles had been started from it (`Stage::left`).
+    left: u32,
+}
+
+impl Beside {
+    pub(crate) fn new(driver: &str, start: u64, input: &str, left: u32) -> Self {
+        Self { driver: driver.into(), start, input: input.into(), inside: None, left }
+    }
+
+    /// Takes in what its driver shows now. Whether a title was started from it since, also in the dark.
+    pub(crate) fn sees(&mut self, stage: &Stage) -> bool {
+        self.inside = stage.library.as_ref().map(|l| l.back).or(self.inside);
+        std::mem::replace(&mut self.left, stage.left) != stage.left
+    }
+}
+
+/// An app that is opened from here, until another one is.
+pub(crate) struct Launch {
+    /// The box it opens on, and the driver whose library was to come with it.
+    pub(crate) on: String,
+    pub(crate) library: Option<String>,
+    /// What it is called, and which launch this is.
+    name: String,
+    run: u32,
+    /// How it went, once the box has answered.
+    went: watch::Receiver<Option<Result<(), String>>>,
+    /// That it did not open is known here.
+    is_over: bool,
+}
+
+impl Launch {
+    /// `changed` is told once the box has answered.
+    pub(crate) fn new(on: &str, library: Option<String>, name: &str, run: u32, opening: Answer<()>, changed: watch::Sender<u64>) -> Self {
+        let (tell, went) = watch::channel(None);
+        tokio::spawn(async move {
+            tell.send_replace(Some(opening.await));
+            changed.send_modify(|n| *n += 1);
+        });
+        Self { on: on.into(), library, name: name.into(), run, went, is_over: false }
+    }
+
+    pub(crate) fn has_answered(&self) -> bool {
+        self.went.borrow().is_some()
+    }
+
+    /// Told once, when it is known that it did not open.
+    pub(crate) fn just_failed(&mut self) -> bool {
+        let is_news = !self.is_over && matches!(*self.went.borrow(), Some(Err(_)));
+        self.is_over |= is_news;
+        is_news
+    }
+
+    /// What there is to show of it: only that it did not open.
+    pub(crate) fn failure(&self) -> Option<Progress> {
+        let why = self.went.borrow().clone()?.err()?;
+        Some(Progress { run: self.run, name: self.name.clone(), failed: Some(why), ..Default::default() })
+    }
+}
+
+/// The library of the app in front on a box that does not always say which one that is: by its own word, or by that of the
+/// apps' servers, whichever came last.
+#[derive(Default)]
+pub(crate) struct Fronts {
+    /// The box it is about.
+    on: String,
+    /// The app that box last said is in front, and the drivers whose app was open there then, by their servers.
+    word: Option<String>,
+    open: Vec<String>,
+    /// The driver whose app is in front, and whether that is by the box's word.
+    now: Option<String>,
+    by_word: bool,
+    /// Those two before the box was told from here what to have in front, in case that comes to nothing.
+    before: Option<(Option<String>, bool)>,
+}
+
+/// What a box says of the app in front.
+#[derive(Default)]
+pub(crate) struct Word {
+    /// That app, and the driver with its library.
+    pub(crate) app: Option<String>,
+    pub(crate) its: Option<String>,
+    /// It is playing a title there, so it is not a guess.
+    pub(crate) plays: bool,
+}
+
+impl Fronts {
+    /// Takes in what is known now: the `word` of the box `on`, and the drivers whose app is `open` there. Tells the one
+    /// whose app is in front.
+    pub(crate) fn hear(&mut self, on: &str, word: Word, open: Vec<String>) -> Option<&str> {
+        if self.on != on {
+            *self = Self { on: on.into(), ..Self::default() };
+        }
+        // Music may play on behind another app, which has no library then.
+        let is_there = word.plays && word.its.is_some();
+        if word.app.is_none() && self.word.is_some() {
+            (self.word, self.before) = (None, None);
+            self.goes_home(on);
+        } else if self.word != word.app || is_there {
+            // One without a library is in front of whatever else is open.
+            (self.word, self.now, self.by_word, self.before) = (word.app, word.its, true, None);
+        }
+        // A server may list an app for a while after it was left: over one that plays that is no news.
+        if let Some(new) = open.iter().find(|id| !is_there && !self.open.contains(id)) {
+            (self.now, self.by_word, self.before) = (Some(new.clone()), false, None);
+        } else if !self.by_word {
+            self.now.take_if(|now| !open.contains(now));
+        }
+        self.open = open;
+        self.now.as_deref()
+    }
+
+    /// The box `on` shows its home screen, or was sent there from here. An app that its server lists may be gone back to
+    /// without any news of that, so its library stays until it is listed no more.
+    pub(crate) fn goes_home(&mut self, on: &str) {
+        if self.on == on {
+            self.by_word = !self.now.as_ref().is_some_and(|now| self.open.contains(now));
+            self.now.take_if(|_| self.by_word);
+        }
+    }
+
+    /// The box `on` was told from here to have an app in front, with `its` library. It may have said the same before, and
+    /// so say nothing new.
+    pub(crate) fn told(&mut self, on: &str, its: Option<String>) {
+        if self.on == on {
+            self.before = Some((std::mem::replace(&mut self.now, its), std::mem::replace(&mut self.by_word, true)));
+        }
+    }
+
+    /// It did not do that.
+    pub(crate) fn told_in_vain(&mut self, on: &str) {
+        if let Some(before) = self.before.take().filter(|_| self.on == on) {
+            (self.now, self.by_word) = before;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Modules;
+    use crate::testing::{FakeDriver, Fakes, FAKE_APP, FAKE_APP_TOO, FAKE_BOX, FAKE_PAIRABLE, FAKE_WAKER};
+    use crate::{Host, Input};
+    use r3cui_sdk::api::{App, Library, LibraryList, Look, Media, RemoteKey, Stage, UiIntent};
+    use std::sync::Arc;
+
+    const FILMS: &str = "org.example.films";
+    const OUT: Option<Page> = Some(Page::Screen);
+
+    /// A box called "Pairable" and a server called "Films", whose app runs there, on an input that is called after the box.
+    struct Set {
+        host: Host,
+        films: FakeDriver,
+        pairable: FakeDriver,
+        watch: Option<Input>,
+        den: Option<Input>,
+    }
+
+    fn set() -> Set {
+        let fakes = Fakes::default();
+        let mut m = Modules::default();
+        for spec in [&FAKE_APP, &FAKE_PAIRABLE] {
+            m.add_driver(spec.id, Default::default());
+        }
+        let (watch, den) = (m.add_input("Watch Pairable", None, None).unwrap(), m.add_input("Den", None, None).unwrap());
+        let host = Host::new(fakes.registry(), m);
+        let (watch, den) = (host.current(&watch), host.current(&den));
+        Set { host, films: fakes.get(FAKE_APP.id), pairable: fakes.get(FAKE_PAIRABLE.id), watch, den }
+    }
+
+    fn app(id: &str) -> Option<App> {
+        Some(App { id: id.into(), name: "An app".into() })
+    }
+
+    /// What the server shows while its library is wanted: `inside` a list of it, or its first one.
+    fn library(inside: bool) -> Stage {
+        let list = LibraryList { id: 1, revision: 0, heading: "FILMS".into(), count: String::new(), look: Look::Posters, items: Vec::new() };
+        Stage { library: Some(Library { list: Arc::new(list), focus: 0, notice: String::new(), back: inside }), ..Stage::default() }
+    }
+
+    impl Set {
+        fn front(&self, id: &str) {
+            self.pairable.set_stage(Stage { app: app(id), ..Stage::default() });
+        }
+
+        /// As the frontend does with every change: whose library there is, and whether it has come.
+        fn show(&mut self) -> Option<(String, bool)> {
+            self.show_when(true)
+        }
+
+        fn show_when(&mut self, awake: bool) -> Option<(String, bool)> {
+            self.host.follow_library(self.watch.as_ref(), awake);
+            self.host.show(self.watch.as_ref(), awake);
+            self.host.library(self.watch.as_ref()).map(|(id, library)| (id.to_string(), library.is_some()))
+        }
+
+        fn key(&mut self, key: RemoteKey) -> (Vec<RemoteKey>, Vec<RemoteKey>) {
+            self.host.key(self.watch.as_ref(), key);
+            (self.films.keys(), self.pairable.keys())
+        }
+
+        fn is_here(&self) -> bool {
+            self.films.handed_links().unwrap().boxes()[0].here
+        }
+    }
+
+    fn films(there: bool) -> Option<(String, bool)> {
+        Some((FAKE_APP.id.to_string(), there))
+    }
+
+    #[tokio::test]
+    async fn the_library_is_that_of_the_app_in_front() {
+        let mut on = set();
+        on.front("com.example.launcher");
+        assert_eq!((on.show(), on.is_here()), (None, false), "that one has none");
+        on.front(FILMS);
+        assert_eq!((on.show(), on.is_here()), (films(false), true));
+        assert_eq!(on.films.ui_intents(), [UiIntent::Browse(true), UiIntent::Shown(true)]);
+        on.films.set_stage(library(false));
+        assert_eq!(on.show(), films(true));
+        assert!(on.host.stage(on.watch.as_ref()).library.is_none(), "the input keeps its own screen");
+        on.front("com.example.launcher");
+        assert_eq!((on.show(), on.is_here()), (None, false));
+        assert_eq!(on.films.ui_intents(), [UiIntent::Browse(false), UiIntent::Shown(false)]);
+        // Music may play on behind the app.
+        on.pairable.set_stage(Stage { media: Some(Media::titled("A song")), app: app("com.example.music"), front: Some(FILMS.into()), ..Stage::default() });
+        assert_eq!(on.show(), films(true));
+        assert_eq!(on.host.stage(on.watch.as_ref()).media.unwrap().title, "A song");
+        on.host.follow_library(on.den.as_ref(), true);
+        assert!(on.host.library(on.den.as_ref()).is_none() && !on.is_here(), "there is no box");
+    }
+
+    #[tokio::test]
+    async fn it_has_the_keys_while_its_page_is_looked_at_and_its_first_list_leads_out() {
+        let mut on = set();
+        on.front(FILMS);
+        on.films.set_stage(library(true));
+        on.show();
+        assert_eq!(on.key(RemoteKey::Down), (vec![], vec![RemoteKey::Down]), "from another page they go to the TV");
+        on.host.at(Page::Library);
+        assert_eq!(on.key(RemoteKey::Down), (vec![RemoteKey::Down], vec![]));
+        assert_eq!((on.key(RemoteKey::Back), on.host.leads_to()), ((vec![RemoteKey::Back], vec![]), None), "out of a list");
+        on.films.set_stage(library(false));
+        for key in [RemoteKey::Back, RemoteKey::Home, RemoteKey::Menu] {
+            assert_eq!((on.key(key), on.host.leads_to(), on.host.leads_to()), ((vec![], vec![]), OUT, None), "{key:?}");
+        }
+        on.films.ui_intents();
+        for intent in [UiIntent::Focus(3), UiIntent::Select, UiIntent::Back] {
+            on.host.send_ui(on.watch.as_ref(), intent);
+        }
+        assert_eq!((on.films.ui_intents(), on.host.leads_to()), (vec![UiIntent::Focus(3), UiIntent::Select], OUT));
+        on.host.send_ui(on.watch.as_ref(), UiIntent::NowPlaying);
+        assert_eq!(on.host.leads_to(), OUT, "a touch on what plays");
+    }
+
+    #[tokio::test]
+    async fn until_it_has_come_back_leads_out_and_nothing_goes_to_the_tv() {
+        let mut on = set();
+        on.front(FILMS);
+        on.host.at(Page::Library);
+        assert_eq!(on.show(), films(false));
+        assert_eq!((on.key(RemoteKey::Down), on.host.leads_to()), ((vec![], vec![]), None));
+        assert_eq!((on.key(RemoteKey::Back), on.host.leads_to()), ((vec![], vec![]), OUT));
+    }
+
+    #[tokio::test]
+    async fn the_key_that_wakes_the_remote_does_nothing_on_the_tv() {
+        let mut on = set();
+        on.front(FILMS);
+        on.films.set_stage(library(true));
+        on.show();
+        on.host.at(Page::Library);
+        // In the dark its driver shows none.
+        on.films.set_stage(Stage::default());
+        assert_eq!(on.show_when(false), films(false));
+        assert_eq!(on.key(RemoteKey::Down), (vec![RemoteKey::Down], vec![]));
+        for key in [RemoteKey::Select, RemoteKey::Back, RemoteKey::Home, RemoteKey::Menu] {
+            assert_eq!((on.key(key), on.host.leads_to()), ((vec![], vec![]), None), "{key:?}: nobody sees what that would do");
+        }
+        assert_eq!(on.key(RemoteKey::Stop), (vec![], vec![RemoteKey::Stop]));
+        assert_eq!(on.show(), films(false));
+        assert_eq!(on.key(RemoteKey::Back), (vec![RemoteKey::Back], vec![]), "the user is still inside the list");
+    }
+
+    #[tokio::test]
+    async fn what_the_tv_plays_is_paused_whoever_plays_it() {
+        let mut on = set();
+        on.films.set_stage(library(false));
+        // A song that goes on behind the app whose library this is.
+        let song = Stage { media: Some(Media::titled("A song")), app: app("com.example.music"), front: Some(FILMS.into()), ..Stage::default() };
+        on.pairable.set_stage(song);
+        on.show();
+        on.host.at(Page::Library);
+        on.pairable.ui_intents();
+        assert_eq!(on.key(RemoteKey::PlayPause), (vec![], vec![]), "it does not start the title that is highlighted");
+        assert_eq!(on.pairable.ui_intents(), [UiIntent::PlayPause]);
+        assert_eq!(on.key(RemoteKey::Next), (vec![], vec![RemoteKey::Next]));
+        on.front(FILMS);
+        on.show();
+        assert_eq!(on.key(RemoteKey::PlayPause), (vec![RemoteKey::PlayPause], vec![]), "nothing plays");
+    }
+
+    #[tokio::test]
+    async fn a_title_started_from_it_leads_to_what_plays_and_it_stays() {
+        let mut on = set();
+        on.front(FILMS);
+        on.films.set_stage(Stage { left: 3, ..library(false) });
+        on.host.at(Page::Library);
+        assert_eq!((on.show(), on.host.leads_to()), (films(true), None), "those were started before");
+        on.films.ui_intents();
+        let playing = |left: u32| Stage { media: Some(Media::titled("Up")), left, ..library(false) };
+        on.films.set_stage(playing(4));
+        assert_eq!((on.show(), on.host.leads_to(), on.host.leads_to()), (films(true), OUT, None));
+        on.host.at(Page::Screen);
+        on.films.set_stage(playing(5));
+        on.show();
+        assert_eq!(on.host.leads_to(), None, "the user is on another page");
+
+        // The TV may take so long over it that the remote is dark by then, when its driver shows no library.
+        on.host.at(Page::Library);
+        on.films.set_stage(Stage { library: None, ..playing(5) });
+        on.show_when(false);
+        assert_eq!(on.host.leads_to(), None, "that alone says nothing");
+        on.films.set_stage(Stage { library: None, ..playing(6) });
+        on.show_when(false);
+        assert_eq!(on.host.leads_to(), OUT);
+        on.films.set_stage(playing(6));
+        assert_eq!((on.show(), on.host.leads_to()), (films(true), None));
+        assert!(!on.films.ui_intents().contains(&UiIntent::Browse(false)));
+    }
+
+    #[tokio::test]
+    async fn the_library_of_the_same_app_on_another_tv_is_asked_for_and_not_taken_back() {
+        let all = [&FAKE_APP, &FAKE_BOX, &FAKE_PAIRABLE];
+        let (fakes, mut m) = (Fakes::default(), Modules::default());
+        for spec in all {
+            m.add_driver(spec.id, Default::default());
+        }
+        let (telly, watch) = (m.add_input("Telly", None, None).unwrap(), m.add_input("Watch Pairable", None, None).unwrap());
+        let mut host = Host::new(fakes.registry_of(&all), m);
+        let films = fakes.get(FAKE_APP.id);
+        for id in [FAKE_BOX.id, FAKE_PAIRABLE.id] {
+            fakes.get(id).set_stage(Stage { app: app(FILMS), ..Stage::default() });
+        }
+        let browse = |films: &FakeDriver| films.ui_intents().into_iter().filter(|i| matches!(i, UiIntent::Browse(_))).collect::<Vec<_>>();
+        for input in [&telly, &watch, &telly] {
+            let input = host.current(input);
+            host.follow_library(input.as_ref(), false);
+            assert_eq!(browse(&films), [UiIntent::Browse(true)]);
+        }
+        host.follow_library(None, false);
+        assert_eq!(browse(&films), [UiIntent::Browse(false)]);
+    }
+
+    #[tokio::test]
+    async fn what_is_looked_at_stays_when_the_tv_goes_to_something_without_a_library() {
+        let mut on = set();
+        on.front(FILMS);
+        on.films.set_stage(library(true));
+        on.show();
+        on.host.at(Page::Library);
+        on.front("com.example.screensaver");
+        assert_eq!(on.show(), films(true));
+        on.host.at(Page::Screen);
+        assert_eq!(on.show(), None);
+        on.front(FILMS);
+        on.show();
+        on.host.at(Page::Library);
+        let mut m = on.host.modules().clone();
+        m.remove_driver(FAKE_APP.id);
+        on.host.apply(m);
+        assert_eq!(on.show(), None, "its server is gone");
+    }
+
+    #[tokio::test]
+    async fn an_app_is_opened_on_its_box() {
+        let mut on = set();
+        assert_eq!((on.host.box_of(on.watch.as_ref()).as_deref(), on.host.box_of(on.den.as_ref())), (Some(FAKE_PAIRABLE.id), None));
+        assert!(on.host.open_app(FAKE_PAIRABLE.id, "app.com.example", "Example"));
+        assert_eq!((on.show(), on.host.leads_to(), on.host.leads_to()), (None, OUT, None), "to where it is seen to open");
+        assert!(!on.host.open_app("gone", "app.org.example.films", "Films"));
+        assert_eq!((on.show(), on.host.leads_to()), (None, OUT));
+        assert_eq!((on.pairable.apps_opened(), on.host.not_opened()), (vec!["app.com.example".to_string()], None), "that it opened is seen on the TV");
+    }
+
+    #[tokio::test]
+    async fn an_app_that_does_not_open_is_told_of_and_its_library_goes() {
+        let mut on = set();
+        on.front("com.example.launcher");
+        on.pairable.refuse("It is not installed there");
+        let mut changes = on.host.changes();
+        let failed = |on: &mut Set, name: &str| {
+            assert!(on.host.open_app(FAKE_PAIRABLE.id, "app.org.example.films", name));
+            assert_eq!((on.show(), on.host.leads_to(), on.host.not_opened()), (films(false), Some(Page::Library), None));
+            on.host.at(Page::Library);
+        };
+        failed(&mut on, "Films");
+        changes.changed().await.unwrap();
+        assert_eq!((on.show(), on.host.leads_to()), (films(false), OUT));
+        on.host.at(Page::Screen);
+        assert_eq!((on.show(), on.host.leads_to()), (None, None));
+        let first = on.host.not_opened().unwrap();
+        assert_eq!((first.name.as_str(), first.failed.as_deref(), first.off), ("Films", Some("It is not installed there"), false));
+        failed(&mut on, "Films again");
+        changes.changed().await.unwrap();
+        let second = on.host.not_opened().unwrap();
+        assert!(second.run != first.run && second.name == "Films again", "one that was put away stays away, and the next is shown");
+        // While an activity stands with a step that failed, or is on its way.
+        on.films.set_progress(Some(Progress { run: 1, failed: Some("why".into()), ..Default::default() }));
+        assert_eq!((on.host.not_opened(), on.host.progress().unwrap().run), (Some(second), 1), "each is told of");
+    }
+
+    #[tokio::test]
+    async fn an_app_that_does_not_open_leaves_the_library_of_another_alone() {
+        let mut on = set();
+        on.front(FILMS);
+        on.films.set_stage(library(true));
+        on.show();
+        on.pairable.refuse("It is not installed there");
+        let mut changes = on.host.changes();
+        for target in ["app.com.example.none", "app.org.example.films"] {
+            assert!(on.host.open_app(FAKE_PAIRABLE.id, target, "An app"));
+            on.host.leads_to();
+            on.host.at(Page::Library);
+            changes.changed().await.unwrap();
+            assert_eq!((on.show(), on.host.leads_to()), (films(true), None), "{target}: the user is in that of the app in front");
+        }
+    }
+
+    #[tokio::test]
+    async fn back_leads_from_the_apps_and_the_other_keys_are_the_tvs() {
+        let mut on = set();
+        on.host.at(Page::Apps);
+        assert_eq!((on.key(RemoteKey::Back), on.host.leads_to()), ((vec![], vec![]), OUT));
+        assert_eq!((on.key(RemoteKey::Home), on.host.leads_to()), ((vec![], vec![RemoteKey::Home]), None));
+        on.host.at(Page::Screen);
+        assert_eq!((on.key(RemoteKey::Back), on.host.leads_to()), ((vec![], vec![RemoteKey::Back]), None));
+    }
+
+    #[tokio::test]
+    async fn an_app_with_a_library_leads_there_at_once() {
+        let mut on = set();
+        on.front("com.example.launcher");
+        let mut changes = on.host.changes();
+        assert!(on.host.open_app(FAKE_PAIRABLE.id, "app.org.example.films", "Films"));
+        assert_eq!((on.show(), on.host.leads_to()), (films(false), Some(Page::Library)));
+        changes.changed().await.unwrap();
+        assert_eq!((on.show(), on.host.leads_to()), (films(false), None), "its box has yet to say that it is there");
+        on.front(FILMS);
+        assert_eq!(on.show(), films(false));
+        on.front("com.example.launcher");
+        assert_eq!((on.show(), on.host.leads_to()), (None, None), "it was there, and was left on the TV");
+    }
+
+    #[test]
+    fn an_app_that_never_comes_is_waited_for_no_longer() {
+        let (opening, now) = (Opening::new("shield", "plex"), Instant::now());
+        assert!(opening.goes_on(Some("shield"), None, now) && opening.goes_on(Some("shield"), Some("silo"), now));
+        assert!(!opening.goes_on(Some("shield"), Some("plex"), now), "it is there");
+        assert!(!opening.goes_on(Some("appletv"), None, now) && !opening.goes_on(None, None, now), "the user is elsewhere");
+        assert!(!opening.goes_on(Some("shield"), None, now + OPENS_WITHIN));
+    }
+
+    /// What the box "tv" says, and the servers: `app` with `its` library, which plays or not, and the ones `open` there.
+    fn hear(f: &mut Fronts, on: &str, (app, its, plays): (&str, &str, bool), open: &[&str]) -> String {
+        let some = |s: &str| Some(s.to_string()).filter(|s| !s.is_empty());
+        f.hear(on, Word { app: some(app), its: some(its), plays }, open.iter().map(|s| s.to_string()).collect()).unwrap_or_default().to_string()
+    }
+
+    const PLEX: (&str, &str, bool) = ("com.plexapp.plex", "plex", false);
+    const NOTHING: (&str, &str, bool) = ("", "", false);
+
+    #[test]
+    fn whichever_word_came_last_tells_the_app_in_front() {
+        let f = &mut Fronts::default();
+        assert_eq!(hear(f, "tv", NOTHING, &[]), "", "nothing is known");
+        assert_eq!(hear(f, "tv", NOTHING, &["silo"]), "silo", "its server says so");
+        assert_eq!(hear(f, "tv", NOTHING, &["emby", "silo"]), "emby", "opened after it");
+        assert_eq!(hear(f, "tv", NOTHING, &["silo"]), "", "closed again: what is there now is not known");
+        assert_eq!(hear(f, "tv", PLEX, &["silo"]), "plex", "opened from here, or it plays");
+        assert_eq!(hear(f, "tv", PLEX, &[]), "plex", "a server need not list it");
+        assert_eq!(hear(f, "tv", PLEX, &["silo"]), "silo", "opened on the TV since");
+        assert_eq!(hear(f, "tv", ("com.netflix.Netflix", "", false), &["silo"]), "", "a server may be late to see it go");
+        assert_eq!(hear(f, "tv", NOTHING, &["silo"]), "", "the home screen");
+        assert_eq!(hear(f, "other", NOTHING, &["silo"]), "silo", "another box");
+    }
+
+    #[test]
+    fn an_app_that_plays_is_in_front_whatever_a_server_still_lists() {
+        let f = &mut Fronts::default();
+        let plays = ("com.plexapp.plex", "plex", true);
+        assert_eq!(hear(f, "tv", plays, &[]), "plex");
+        assert_eq!(hear(f, "tv", plays, &["jellyfin"]), "plex", "it was left some minutes ago");
+        assert_eq!(hear(f, "tv", PLEX, &["jellyfin"]), "plex", "paused");
+        assert_eq!(hear(f, "tv", PLEX, &["jellyfin", "silo"]), "silo", "opened meanwhile");
+        assert_eq!(hear(f, "tv", plays, &["jellyfin", "silo"]), "plex", "it plays again");
+        assert_eq!(hear(f, "tv", PLEX, &[]), "plex");
+        let music = ("com.spotify.client", "", true);
+        assert_eq!((hear(f, "tv", music, &[]), hear(f, "tv", music, &["silo"])), (String::new(), "silo".into()), "music plays on behind it");
+    }
+
+    #[test]
+    fn what_the_box_was_told_from_here_counts_though_it_says_the_same_as_before() {
+        let f = &mut Fronts::default();
+        assert_eq!(hear(f, "tv", PLEX, &["jellyfin"]), "jellyfin", "opened on the TV since");
+        f.told("tv", Some("plex".into()));
+        assert_eq!(hear(f, "tv", PLEX, &["jellyfin"]), "plex", "opened from here again");
+        f.goes_home("tv");
+        assert_eq!(hear(f, "tv", PLEX, &["jellyfin"]), "", "its server does not say that it is open");
+        f.told("elsewhere", Some("silo".into()));
+        assert_eq!(hear(f, "tv", PLEX, &["jellyfin", "emby"]), "emby");
+        f.told("tv", Some("silo".into()));
+        f.told_in_vain("tv");
+        assert_eq!(hear(f, "tv", PLEX, &["jellyfin", "emby"]), "emby", "Silo is not installed there");
+    }
+
+    #[test]
+    fn an_app_that_its_server_lists_may_be_gone_back_to_from_the_home_screen() {
+        let f = &mut Fronts::default();
+        for by_the_box in [false, true] {
+            assert_eq!(hear(f, "tv", NOTHING, &["jellyfin"]), "jellyfin");
+            if by_the_box {
+                assert_eq!(hear(f, "tv", ("org.jellyfin.swiftfin", "jellyfin", false), &["jellyfin"]), "jellyfin");
+                assert_eq!(hear(f, "tv", NOTHING, &["jellyfin"]), "jellyfin", "the box knows that it went home");
+            }
+            f.goes_home("tv");
+            assert_eq!(hear(f, "tv", NOTHING, &["jellyfin"]), "jellyfin");
+            assert_eq!(hear(f, "tv", NOTHING, &[]), "", "until its server lists it no more");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_app_on_its_way_stays_the_one_whatever_the_box_wakes_with() {
+        let (fakes, all) = (Fakes::default(), [&FAKE_APP, &FAKE_APP_TOO, &FAKE_WAKER]);
+        let mut m = Modules::default();
+        for spec in all {
+            m.add_driver(spec.id, Default::default());
+        }
+        let telly = m.add_input("Waker", None, None).unwrap();
+        let mut host = Host::new(fakes.registry_of(&all), m);
+        let (telly, tv) = (host.current(&telly), fakes.get(FAKE_WAKER.id));
+        let library = |host: &mut Host| {
+            host.follow_library(telly.as_ref(), true);
+            host.library(telly.as_ref()).map(|(id, _)| id.to_string())
+        };
+        tv.hold_answers();
+        assert!(host.open_app(FAKE_WAKER.id, "app.org.example.films", "Films"));
+        assert_eq!(library(&mut host).as_deref(), Some(FAKE_APP.id));
+        // It wakes with a title paused in the other one.
+        tv.set_stage(Stage { media: Some(Media { paused: true, ..Media::titled("Up") }), app: app("org.example.series"), ..Stage::default() });
+        assert_eq!(library(&mut host).as_deref(), Some(FAKE_APP.id));
+        let mut changes = host.changes();
+        tv.answer();
+        changes.changed().await.unwrap();
+        tv.set_stage(Stage { front: Some(FILMS.into()), ..Stage::default() });
+        assert_eq!(library(&mut host).as_deref(), Some(FAKE_APP.id));
+        tv.set_stage(Stage { front: Some("org.example.series".into()), ..Stage::default() });
+        assert_eq!(library(&mut host).as_deref(), Some(FAKE_APP_TOO.id), "it was there, and another one is now");
+    }
+
+    #[tokio::test]
+    async fn the_servers_are_asked_for_a_box_that_does_not_say_what_is_open() {
+        let (fakes, all) = (Fakes::default(), [&FAKE_APP, &FAKE_APP_TOO, &FAKE_BOX, &FAKE_PAIRABLE]);
+        let mut m = Modules::default();
+        for spec in all {
+            m.add_driver(spec.id, Default::default());
+        }
+        let (telly, watch) = (m.add_input("Telly", None, None).unwrap(), m.add_input("Watch Pairable", None, None).unwrap());
+        let mut host = Host::new(fakes.registry_of(&all), m);
+        let (telly, watch) = (host.current(&telly), host.current(&watch));
+        let (films, series, tv) = (fakes.get(FAKE_APP.id), fakes.get(FAKE_APP_TOO.id), fakes.get(FAKE_BOX.id));
+        let mut show = |input: &Option<Input>, awake: bool| {
+            host.follow_library(input.as_ref(), awake);
+            host.show(input.as_ref(), awake);
+            host.library(input.as_ref()).map(|(id, _)| id.to_string())
+        };
+        assert_eq!(show(&watch, true), None);
+        assert!(films.ui_intents().is_empty(), "that box says it by itself");
+        assert_eq!(show(&telly, true), None);
+        assert_eq!((films.ui_intents(), series.ui_intents()), (vec![UiIntent::Look(true)], vec![UiIntent::Look(true)]));
+        series.set_stage(Stage { open: true, ..Stage::default() });
+        assert_eq!(show(&telly, true).as_deref(), Some(FAKE_APP_TOO.id));
+        assert_eq!(series.ui_intents(), [UiIntent::Browse(true), UiIntent::Shown(true)]);
+        assert_eq!(show(&telly, false).as_deref(), Some(FAKE_APP_TOO.id), "it is still there when the remote wakes");
+        assert_eq!((films.ui_intents(), series.ui_intents()), (vec![UiIntent::Look(false)], vec![UiIntent::Look(false), UiIntent::Shown(false)]));
+        show(&telly, true);
+        tv.set_stage(Stage { app: app(FILMS), ..Stage::default() });
+        assert_eq!(show(&telly, true).as_deref(), Some(FAKE_APP.id), "the box has just said it itself");
+        films.ui_intents();
+        assert_eq!(show(&watch, true), None);
+        assert!(films.ui_intents().contains(&UiIntent::Look(false)));
+    }
+}

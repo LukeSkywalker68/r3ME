@@ -2,6 +2,7 @@ import { Control } from "../globals/control.slint";
 import { Fx } from "../globals/fx.slint";
 import { Home } from "../globals/home.slint";
 import { Nav } from "../globals/nav.slint";
+import { Pages } from "../globals/pages.slint";
 import { Configurator } from "../globals/configurator.slint";
 import { Software } from "../globals/software.slint";
 import { Sys } from "../globals/sys.slint";
@@ -72,7 +73,7 @@ export component NavBar inherits Rectangle {
         in-menu: !Nav.shows-menu(Nav.page);
         menu-enabled: Nav.shows-menu(Nav.page) || !Software.blocking;
         mark: Control.input-icon;
-        mark-shown: Control.inputs.length > 0 && !(Nav.page == PageId.home && (Home.view == HomeView.mark || Home.view == HomeView.off));
+        mark-shown: Control.inputs.length > 0 && !(Nav.page == PageId.home && ((Home.view == HomeView.mark && Pages.page == 0) || Home.view == HomeView.off));
         mark-enabled: Nav.page != PageId.inputs && !Software.blocking;
         menu => { Nav.go(PageId.menu, 0); }
         close => { Nav.go(PageId.home, 0); }

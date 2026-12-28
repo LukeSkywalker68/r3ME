@@ -5,10 +5,15 @@ import { StatusDot } from "../widgets/status-dot.slint";
 // Why the screen cannot do its job, shown on the home screen itself.
 export component WarningRow inherits Rectangle {
     in property <string> message;
+    // What is taken of the screen's width on each side of it.
+    in property <length> side;
+    // It lies over a picture, which may be bright.
+    in property <bool> ground;
     callback tapped();
-    x: 0;
-    width: Layout.screen-w;
+    x: root.side;
+    width: Layout.screen-w - 2 * root.side;
     height: 56px;
+    background: root.ground ? #000000C0 : #00000000;
     HorizontalLayout {
         alignment: center;
         spacing: 14px;
@@ -18,7 +23,9 @@ export component WarningRow inherits Rectangle {
         }
         Text {
             text: root.message;
-            font-size: 22px;
+            width: min(self.preferred-width, root.width - 40px);
+            overflow: elide;
+            font-size: root.side > 0 ? 18px : 22px;
             color: Theme.text;
             vertical-alignment: center;
         }

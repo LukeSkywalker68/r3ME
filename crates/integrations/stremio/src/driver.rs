@@ -16,7 +16,7 @@ pub mod field {
     pub const ADDONS: &str = "addons";
 }
 
-const PROVIDES: Provides = Provides { remote: true, ui: true, ..Provides::NOTHING };
+const PROVIDES: Provides = Provides { remote: true, ui: true, library: true, ..Provides::NOTHING };
 
 pub static STREMIO: Spec = Spec {
     id: "stremio",

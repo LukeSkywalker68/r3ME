@@ -4,11 +4,13 @@ import { Theme } from "../theme.slint";
 export component TrackButton inherits Rectangle {
     in property <string> icon;
     in property <string> label;
+    // It lies over a picture, which is not to show through.
+    in property <bool> solid;
     callback tapped();
     width: 200px;
     height: 60px;
     border-radius: 30px;
-    background: touch.pressed ? #FFFFFF26 : #FFFFFF12;
+    background: root.solid ? (touch.pressed ? #4A4F56 : #2B2F34) : touch.pressed ? #FFFFFF26 : #FFFFFF12;
     HorizontalLayout {
         alignment: center;
         spacing: 12px;

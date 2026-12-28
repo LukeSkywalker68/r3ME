@@ -1,0 +1,414 @@
+//! The pages beside an input's own screen: whose library there is, and the apps pinned for its TV box.
+
+use crate::app::model::{self, Model};
+use crate::art::Pixels;
+use crate::{AppWindow, Owner, Pages, PinnedApp};
+use host::Page;
+use slint::{ComponentHandle, Model as _, ModelRc, VecModel};
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+thread_local! {
+    /// The input shown last.
+    static INPUT: RefCell<String> = RefCell::default();
+    /// The icons that have arrived, by their apps.
+    static ICONS: RefCell<HashMap<String, slint::Image>> = RefCell::default();
+}
+
+fn colour((r, g, b): (u8, u8, u8)) -> slint::Color {
+    slint::Color::from_rgb_u8(r, g, b)
+}
+
+pub(super) fn show(app: &AppWindow, m: &Model) {
+    let g = app.global::<Pages>();
+    // Each input begins with its own screen.
+    let another = INPUT.with_borrow_mut(|last| std::mem::replace(last, m.input.clone()) != m.input);
+    if another {
+        g.set_carried(false);
+    }
+    let was = g.get_page();
+    let (at_library, at_apps) = (was > 0 && was == g.get_of_library(), was > 0 && was == g.get_of_apps());
+    let owner = m.pages.library.as_ref();
+    g.set_library(owner.map(|o| Owner { name: (&o.name).into(), icon: o.icon.into(), tint: marks::colour(o.icon).map(colour).unwrap_or_default(), trouble: (&o.trouble).into() }).unwrap_or_default());
+    let apps: Vec<PinnedApp> = m.pages.apps.iter().flatten().map(pinned).collect();
+    if g.get_apps().iter().ne(apps.iter().cloned()) {
+        g.set_apps(ModelRc::new(VecModel::from(apps)));
+    }
+    g.set_box(m.pages.on.as_str().into());
+    g.set_has_library(owner.is_some());
+    g.set_has_apps(m.pages.apps.is_some());
+    // The library comes and goes with the app on the TV, and the page the user is on stays the same.
+    let now = match (another || !m.power_on, at_library, at_apps) {
+        (false, true, _) => g.get_of_library().max(0),
+        (false, _, true) => g.get_of_apps().max(0),
+        _ => 0,
+    };
+    if now != g.get_page() {
+        g.set_at_once(true);
+        g.set_page(now);
+    }
+}
+
+/// Turns to where the user is led to.
+pub(crate) fn turn(app: &AppWindow, to: Page) {
+    let g = app.global::<Pages>();
+    g.invoke_turn(if to == Page::Library { g.get_of_library() } else { 0 });
+}
+
+fn pinned(a: &model::PinnedApp) -> PinnedApp {
+    let mark = marks::app(&a.name);
+    PinnedApp {
+        name: (&a.name).into(),
+        picture: ICONS.with_borrow(|all| all.get(&a.target).cloned()).unwrap_or_default(),
+        mark: mark.map_or("", |m| m.path).into(),
+        tint: mark.map(|m| colour(m.rgb)).unwrap_or_default(),
+    }
+}
+
+/// The icon of a pinned app is here. It is shown with whatever is shown next, which is no more than a second away.
+pub(crate) fn icon_arrived(_: &AppWindow, target: &str, icon: Pixels) {
+    ICONS.with_borrow_mut(|all| all.insert(target.to_string(), slint::Image::from_rgba8(icon)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::view::library::tests::{a_window, finger};
+    use crate::view::{apply, screen::Screen, stage::library_beside};
+    use crate::{Control, Lib, LibItem, NowLook, PageId, Prefs};
+    use std::rc::Rc;
+
+    /// An input with the screen of a TV box: whose library there is, and how many `apps` are pinned.
+    fn on(input: &str, library: Option<&str>, apps: usize) -> Model {
+        let owner = |name: &str| model::Owner { name: name.into(), icon: marks::app(name).unwrap().path, trouble: String::new() };
+        let app = |i: usize| model::PinnedApp { target: format!("app.{i}"), name: format!("App {i}") };
+        let pages = model::Pages { on: "Nvidia Shield".into(), library: library.map(owner), apps: Some((0..apps).map(app).collect()) };
+        Model { input: input.into(), power_on: true, awake: true, pages, ..Model::default() }
+    }
+
+    type Done = Rc<RefCell<Vec<String>>>;
+
+    /// Notes what the pages are told to do.
+    fn noted(app: &AppWindow) -> Done {
+        let done = Done::default();
+        let note = |what: &str| {
+            let (done, what) = (done.clone(), what.to_string());
+            move |i: i32| done.borrow_mut().push(format!("{what} {i}"))
+        };
+        let g = app.global::<Pages>();
+        g.on_open_app(note("app"));
+        g.on_edit_app(note("edit"));
+        let pick = note("pick");
+        g.on_pick_apps(move || pick(0));
+        let came = done.clone();
+        g.on_came_to(move |side| came.borrow_mut().push(format!("at {side:?}")));
+        let title = note("title");
+        app.global::<Lib>().on_touch_title(title);
+        let open = note("open");
+        app.global::<Lib>().on_touch_open(move || open(0));
+        done
+    }
+
+    fn did(done: &Done) -> Vec<String> {
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(20));
+        std::mem::take(&mut *done.borrow_mut())
+    }
+
+    #[test]
+    fn a_finger_turns_the_pages_and_opens_the_apps_on_the_last() {
+        let app = a_window();
+        apply(&app, &on("Watch Shield", Some("Plex"), 4));
+        let (g, done) = (app.global::<Pages>(), noted(&app));
+        assert_eq!((g.get_count(), g.get_of_library(), g.get_of_apps(), g.get_page()), (3, 1, 2, 0));
+        let swipe = |from: f32, to: f32| {
+            finger(&app, (from, 500.0), 60, (to, 500.0));
+            g.get_page()
+        };
+        let tap = |x: f32, y: f32| {
+            finger(&app, (x, y), 200, (x, y));
+            did(&done)
+        };
+        assert_eq!((swipe(300.0, 260.0), swipe(100.0, 400.0)), (0, 0), "too little, and there is none before it");
+        assert_eq!((swipe(400.0, 100.0), did(&done)), (1, vec!["at Library".to_string()]));
+        assert_eq!((swipe(400.0, 100.0), swipe(400.0, 100.0)), (2, 2), "the last one");
+        assert_eq!(did(&done), ["at Apps"]);
+        // Three to a row, each 160 under the one before.
+        finger(&app, (240.0, 190.0), 700, (240.0, 190.0));
+        assert_eq!((did(&done), g.get_page()), (vec!["edit 1".to_string()], 2), "a long touch is no tap");
+        assert_eq!(tap(240.0, 350.0), ["pick 0"], "after the last one there is the place to add another");
+        assert_eq!((tap(80.0, 350.0), g.get_page()), (vec!["app 3".to_string()], 2));
+        for (to, page) in [(Page::Library, 1), (Page::Screen, 0)] {
+            turn(&app, to);
+            assert_eq!(g.get_page(), page, "{to:?}: whoever opened it says where to");
+        }
+    }
+
+    #[test]
+    fn a_tap_that_slips_a_little_is_one_and_a_slide_is_none() {
+        let app = a_window();
+        let playing = Model { staged: true, title: "Up".into(), duration: 6000.0, position: 60.0, seekable: true, ..on("Watch Shield", None, 4) };
+        apply(&app, &playing);
+        app.go_to(PageId::Home, 0);
+        let (g, done) = (app.global::<Pages>(), noted(&app));
+        let pause = done.clone();
+        app.global::<Control>().on_play_pause(move || pause.borrow_mut().push("pause".into()));
+        // The button on Now Playing. It took 8px to lose a tap on it.
+        let button = (240.0, 640.0);
+        for to in [(222.0, 640.0), (258.0, 640.0), (240.0, 660.0)] {
+            finger(&app, button, 120, to);
+            assert_eq!((did(&done), g.get_page()), (vec!["pause".to_string()], 0), "slipped to {to:?}");
+        }
+        finger(&app, button, 120, (290.0, 640.0));
+        assert_eq!((did(&done), g.get_page()), (vec![], 0), "to where there is no page");
+        finger(&app, button, 120, (100.0, 640.0));
+        assert_eq!((did(&done), g.get_page()), (vec!["at Apps".to_string()], 1));
+        // On the last page: within one icon, to the side and up.
+        let icon = (300.0, 190.0);
+        for to in [(200.0, 190.0), (300.0, 250.0)] {
+            finger(&app, icon, 200, to);
+            assert_eq!((did(&done), g.get_page()), (vec![], 1), "slid to {to:?}");
+        }
+        finger(&app, icon, 200, (290.0, 200.0));
+        assert_eq!(did(&done), ["app 1"]);
+        finger(&app, (240.0, 350.0), 700, (240.0, 350.0));
+        assert_eq!(did(&done), ["pick 0"], "there is no more to do with it than to add one, however long it is touched");
+    }
+
+    /// A film on the Shield, with its library beside it, in this look.
+    fn a_film(app: &AppWindow, look: NowLook) -> Model {
+        app.global::<Prefs>().set_look(look);
+        let m = Model { staged: true, title: "Up".into(), duration: 6000.0, position: 60.0, seekable: true, has_audio: true, has_subtitles: true, ..on("Watch Shield", Some("Plex"), 4) };
+        apply(app, &m);
+        app.go_to(PageId::Home, 0);
+        m
+    }
+
+    fn pass(ms: u64) {
+        for _ in 0..ms / 20 {
+            i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn only_a_tap_on_the_picture_itself_opens_the_library() {
+        let app = a_window();
+        a_film(&app, NowLook::Edge);
+        let (g, done) = (app.global::<Pages>(), noted(&app));
+        // The title, the bar, beside the button and under it: the picture ends in the dark there.
+        for at in [(240.0, 470.0), (300.0, 541.0), (176.0, 640.0), (240.0, 700.0)] {
+            finger(&app, at, 60, at);
+            finger(&app, at, 700, at);
+            assert_eq!((did(&done), g.get_page(), app.on_page(PageId::Home)), (vec![], 0, true), "{at:?}");
+        }
+        finger(&app, (240.0, 420.0), 60, (240.0, 200.0));
+        assert_eq!((did(&done), g.get_page()), (vec![], 0), "a finger that goes up over it");
+        finger(&app, (240.0, 300.0), 60, (240.0, 300.0));
+        assert_eq!((did(&done), g.get_page()), (vec!["at Library".to_string()], 1));
+        // A long touch opens the looks, and the finger may slide on there.
+        turn(&app, Page::Screen);
+        pass(600);
+        did(&done);
+        finger(&app, (300.0, 300.0), 700, (120.0, 300.0));
+        assert_eq!((app.on_page(PageId::Look), did(&done), g.get_page()), (true, vec![], 0));
+    }
+
+    #[test]
+    fn the_buttons_over_a_picture_stay_while_they_are_used() {
+        let app = a_window();
+        a_film(&app, NowLook::Picture);
+        let skips = Rc::new(std::cell::Cell::new(0));
+        app.global::<Control>().on_seek({
+            let skips = skips.clone();
+            move |_| skips.set(skips.get() + 1)
+        });
+        let forward = (386.0, 320.0);
+        finger(&app, forward, 60, forward);
+        assert_eq!(skips.get(), 0, "that only brought them");
+        for pressed in 1..=12 {
+            pass(300);
+            finger(&app, forward, 60, forward);
+            assert_eq!(skips.get(), pressed);
+        }
+        pass(5400);
+        finger(&app, forward, 60, forward);
+        assert_eq!(skips.get(), 12, "they went by themselves");
+    }
+
+    #[test]
+    fn tracks_can_be_picked_while_something_does_not_answer() {
+        let app = a_window();
+        for look in [NowLook::Edge, NowLook::Whole] {
+            let m = a_film(&app, look);
+            apply(&app, &Model { warning: "Denon AVR unreachable".into(), ..m });
+            let (x, y) = if look == NowLook::Edge { (60.0, 738.0) } else { (81.0, 696.0) };
+            finger(&app, (x, y), 60, (x, y));
+            assert!(app.on_page(PageId::Tracks), "{look:?}");
+            app.go_to(PageId::Home, 0);
+            finger(&app, (240.0, 762.0), 60, (240.0, 762.0));
+            assert!(app.on_page(PageId::Integrations), "{look:?}: to where that can be put right");
+            app.go_to(PageId::Home, 0);
+        }
+    }
+
+    #[test]
+    fn an_ok_held_on_a_look_is_none_for_the_tv() {
+        use slint::platform::{Key, WindowEvent};
+        let app = a_window();
+        app.window().dispatch_event(WindowEvent::WindowActiveChanged(true));
+        a_film(&app, NowLook::Edge);
+        let keys = Rc::new(std::cell::Cell::new(0));
+        app.global::<Control>().on_key({
+            let keys = keys.clone();
+            move |_| keys.set(keys.get() + 1)
+        });
+        app.global::<crate::Nav>().invoke_open_looks();
+        pass(600);
+        let text = slint::SharedString::from(char::from(Key::Return).to_string());
+        let press = |repeats: usize| {
+            app.window().dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+            for _ in 0..repeats {
+                pass(60);
+                app.window().dispatch_event(WindowEvent::KeyPressRepeated { text: text.clone() });
+            }
+            app.window().dispatch_event(WindowEvent::KeyReleased { text: text.clone() });
+            pass(100);
+        };
+        press(4);
+        assert_eq!((app.on_page(PageId::Home), keys.get()), (true, 0), "the look was picked, and no more");
+        press(0);
+        assert_eq!(keys.get(), 1);
+    }
+
+    #[test]
+    fn a_swipe_may_begin_on_anything_on_the_library() {
+        let app = a_window();
+        apply(&app, &on("Watch Shield", Some("Plex"), 0));
+        let (g, lib, done) = (app.global::<Pages>(), app.global::<Lib>(), noted(&app));
+        lib.set_items(Rc::new(VecModel::from((0..9).map(|i| LibItem { title: format!("{i}").into(), ..Default::default() }).collect::<Vec<_>>())).into());
+        lib.set_total(9);
+        lib.set_can_go_back(true);
+        lib.set_playing(true);
+        library_beside(&app, true);
+        let says = |what: &str| {
+            let (done, what) = (done.clone(), what.to_string());
+            move || done.borrow_mut().push(what.clone())
+        };
+        lib.on_touch_back(says("back"));
+        lib.on_touch_playing(says("playing"));
+        app.global::<Control>().on_play_pause(says("pause"));
+        let to_library = || {
+            g.invoke_turn(1);
+            i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(600));
+            did(&done);
+        };
+        to_library();
+        for (at, what) in [((200.0, 78.0), "back"), ((200.0, 736.0), "playing"), ((430.0, 736.0), "pause")] {
+            finger(&app, at, 60, at);
+            assert_eq!((did(&done), g.get_page()), (vec![what.to_string()], 1));
+            finger(&app, at, 60, (at.0 - 110.0, at.1));
+            assert_eq!((did(&done), g.get_page()), (vec!["at Apps".to_string()], 2), "begun on what leads to {what:?}");
+            to_library();
+        }
+    }
+
+    #[test]
+    fn the_pages_are_never_left_half_turned() {
+        let app = a_window();
+        apply(&app, &on("Watch Shield", Some("Plex"), 0));
+        let g = app.global::<Pages>();
+        library_beside(&app, true);
+        g.invoke_turn(1);
+        // The wall goes from under the finger, which is not told when that is let go.
+        g.invoke_carry(-150.0);
+        assert!(g.get_carried());
+        library_beside(&app, false);
+        assert!(!g.get_carried());
+        // It is on the line of what plays, which goes as that ends.
+        let film = a_film(&app, NowLook::Edge);
+        g.invoke_turn(1);
+        g.invoke_carry(-150.0);
+        apply(&app, &Model { staged: false, title: String::new(), ..film });
+        assert!(!g.get_carried(), "what plays has ended");
+        g.invoke_carry(150.0);
+        apply(&app, &on("Watch Apple TV", None, 0));
+        assert!(!g.get_carried(), "another input");
+        g.invoke_carry(-20.0);
+        assert_eq!(g.get_carried_by(), 0.0, "a finger that may still be a tap moves nothing");
+    }
+
+    #[test]
+    fn a_finger_on_the_library_turns_the_pages_too() {
+        let app = a_window();
+        apply(&app, &on("Watch Shield", Some("Plex"), 0));
+        let (g, lib, done) = (app.global::<Pages>(), app.global::<Lib>(), noted(&app));
+        lib.set_items(Rc::new(VecModel::from((0..9).map(|i| LibItem { title: format!("{i}").into(), ..Default::default() }).collect::<Vec<_>>())).into());
+        lib.set_total(9);
+        for cards in [false, true] {
+            lib.set_cards(cards);
+            library_beside(&app, true);
+            assert!(app.get_lava_on(), "the input's own screen is what is looked at");
+            finger(&app, (400.0, 440.0), 60, (100.0, 440.0));
+            assert_eq!((g.get_page(), did(&done)), (1, vec!["at Library".to_string()]));
+            finger(&app, (240.0, 440.0), 60, (240.0, 440.0));
+            assert_eq!(did(&done).last().unwrap(), "open 0", "it is there to be touched");
+            finger(&app, (300.0, 440.0), 60, (260.0, 440.0));
+            assert_eq!((g.get_page(), did(&done)), (1, vec![]), "too little to turn it, and no tap");
+            finger(&app, (400.0, 440.0), 60, (100.0, 440.0));
+            assert_eq!(g.get_page(), 2);
+            g.invoke_turn(1);
+            finger(&app, (100.0, 440.0), 60, (400.0, 440.0));
+            assert_eq!((g.get_page(), did(&done).last().cloned()), (0, Some("at Screen".to_string())));
+        }
+    }
+
+    #[test]
+    fn the_library_comes_and_goes_with_the_app_and_the_user_stays_where_they_are() {
+        let app = a_window();
+        let g = app.global::<Pages>();
+        apply(&app, &on("Watch Shield", None, 1));
+        assert_eq!((g.get_count(), g.get_of_library(), g.get_of_apps()), (2, -1, 1));
+        g.invoke_turn(1);
+        apply(&app, &on("Watch Shield", Some("Plex"), 1));
+        assert_eq!((g.get_page(), g.get_of_apps()), (2, 2), "still at the apps");
+        apply(&app, &on("Watch Shield", None, 1));
+        assert_eq!(g.get_page(), 1);
+        apply(&app, &on("Watch Shield", Some("Plex"), 1));
+        g.invoke_turn(1);
+        apply(&app, &on("Watch Shield", Some("Emby"), 1));
+        assert_eq!((g.get_page(), g.get_library().name.as_str()), (1, "Emby"), "another app's");
+        apply(&app, &on("Watch Shield", None, 1));
+        assert_eq!(g.get_page(), 0, "there is none to stay at");
+        g.invoke_turn(1);
+        apply(&app, &on("Watch Apple TV", None, 1));
+        assert_eq!(g.get_page(), 0, "each input begins with its own screen");
+        apply(&app, &Model { pages: model::Pages::default(), ..on("Watch Apple TV", None, 0) });
+        g.invoke_turn(1);
+        assert_eq!((g.get_page(), g.get_count()), (0, 1), "without a box there is no more than that");
+    }
+
+    #[test]
+    fn the_first_pages_background_rests_while_another_is_looked_at() {
+        let app = a_window();
+        apply(&app, &on("Watch Shield", None, 0));
+        app.go_to(PageId::Home, 0);
+        assert!(app.get_lava_on());
+        app.global::<Pages>().invoke_turn(1);
+        assert!(!app.get_lava_on());
+        app.global::<Pages>().invoke_turn(0);
+        assert!(app.get_lava_on());
+    }
+
+    #[test]
+    fn an_app_wears_its_icon_or_else_its_logo() {
+        let app = a_window();
+        let named = |name: &str| model::PinnedApp { target: format!("app.icons.{name}"), name: name.into() };
+        let pages = model::Pages { apps: Some(vec![named("Netflix"), named("Weatherbox")]), ..on("x", None, 0).pages };
+        let m = Model { pages, ..on("Watch Icons", None, 0) };
+        apply(&app, &m);
+        let row = |i: usize| app.global::<Pages>().get_apps().row_data(i).unwrap();
+        assert_eq!((row(0).mark.as_str(), row(0).picture.size().width, row(1).mark.as_str()), (marks::app("Netflix").unwrap().path, 0, ""));
+        icon_arrived(&app, "app.icons.Weatherbox", Pixels::new(4, 4));
+        apply(&app, &m);
+        assert_eq!((row(1).picture.size().width, row(0).picture.size().width), (4, 0));
+    }
+}

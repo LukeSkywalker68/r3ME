@@ -5,7 +5,7 @@ use crate::account::Account;
 use crate::addons::{describe, Addon};
 use crate::driver::NUVIO;
 use crate::playing::best;
-use crate::wire::{Catalog, Key, LibraryItem, Meta};
+use crate::wire::{larger, Catalog, Key, LibraryItem, Meta};
 use r3cui_sdk::api::{LinkBox, Links, Media, Showing, Spec};
 use shelf::browser::Kind;
 use shelf::http::{escape, with_query, Error, Http, Result};
@@ -209,7 +209,7 @@ impl Apps {
         let length = if media.total.is_zero() { title.seconds() } else { media.total.as_secs_f64() };
         let poster = if title.poster.is_empty() { media.poster } else { title.poster.clone() };
         let position = media.position.as_secs_f64();
-        Playing { at: media.measured_at, length, ..Playing::new(Title { poster, ..title }, media.paused, position) }
+        Playing { at: media.measured_at, length, ..Playing::new(Title { poster: larger(poster), ..title }, media.paused, position) }
     }
 
     fn links(&self) -> Option<Arc<dyn Links>> {

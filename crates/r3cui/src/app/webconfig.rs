@@ -5,10 +5,10 @@
 use crate::app::global::own_mark;
 use crate::app::logos::{self, Picture};
 use crate::app::swatch::{self, SWATCHES};
-use crate::app::integrations::{add_one, addable, global_driver, name_of, providers, role_kind, set_field, short, slot_drivers, spec_of, GLOBAL_ROLES};
+use crate::app::integrations::{add_one, addable, global_driver, name_of, pins_apps, providers, role_kind, set_field, short, slot_drivers, spec_of, GLOBAL_ROLES};
 use host::config::{Binding, Modules, Role, Slot, NOTHING};
 use host::known::KnownTargets;
-use host::Host;
+use host::{Host, Pin};
 use r3cui_sdk::api::{Driver, FieldKind, Health, Paired, Pairing, Target, TargetKind, Targets};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -22,6 +22,8 @@ pub(crate) enum Call {
     Update(String, Map<String, Value>),
     Remove(String),
     Bind(RoleName, Option<String>, String),
+    /// The apps pinned for a box, in their order.
+    Apps(String, Vec<Pin>),
     Input(String, InputPatch),
     AddInput(NewInput),
     RemoveInput(String),
@@ -52,6 +54,7 @@ pub(crate) fn change(host: &Host, call: &Call) -> Option<Result<Modules, String>
         Call::Update(id, fields) => update(host, id, fields),
         Call::Remove(id) => remove(host, id),
         Call::Bind(role, driver, target) => bind(host, *role, driver.clone(), target.clone()),
+        Call::Apps(id, pins) => apps(host, id, pins.clone()),
         Call::Input(id, patch) => input(host, id, patch),
         Call::AddInput(new) => add_input(host, new),
         Call::RemoveInput(id) => remove_input(host, id),
@@ -132,6 +135,8 @@ struct Integration {
     pairing: Option<PairingView>,
     /// How many keys it has learned; none for one that knows its own.
     learned: Option<usize>,
+    /// The apps pinned for it, in their order; `null` for what has none to pin.
+    apps: Option<Vec<Pin>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -360,6 +365,7 @@ pub(crate) fn config(host: &Host, known: &KnownTargets, version: &str) -> Config
                 status: status.map_or(StatusView { health: health(Health::NotSetUp), text: "Unknown type".into() }, |s| StatusView { health: health(s.health), text: s.word().to_string() }),
                 fields,
                 learned: spec.and_then(|s| s.taught.as_ref()).map(|_| entry.taught().count()),
+                apps: pins_apps(host, id).then(|| m.pins(id).to_vec()),
                 pairing: spec.and_then(|s| s.pairing).map(|p| PairingView {
                     code_len: match p {
                         Pairing::Typed { code_len } => Some(code_len),
@@ -463,6 +469,16 @@ pub(crate) fn bind(host: &Host, role: RoleName, driver: Option<String>, target: 
     };
     let mut m = host.modules().clone();
     m.bind(role, binding);
+    Ok(m)
+}
+
+fn apps(host: &Host, id: &str, pins: Vec<Pin>) -> Result<Modules, String> {
+    known_driver(host, id)?;
+    if !pins_apps(host, id) {
+        return Err(format!("{} has no apps to pin", name_of(host, id)));
+    }
+    let mut m = host.modules().clone();
+    m.set_pins(id, pins);
     Ok(m)
 }
 
@@ -614,6 +630,17 @@ mod tests {
         assert_eq!(json_of(&host)["global"]["roles"][0]["bound"]["name"], "amp", "named as the remote names it");
         host.apply(bind(&host, RoleName::Volume, None, String::new()).unwrap());
         assert_eq!(host.modules().global.volume, None);
+    }
+
+    #[tokio::test]
+    async fn a_boxs_apps_are_pinned_in_the_order_given() {
+        let (mut host, _fakes) = host();
+        let of = |host: &Host, id: &str| json_of(host)["integrations"].as_array().unwrap().iter().find(|i| i["id"] == id).unwrap()["apps"].clone();
+        assert_eq!((of(&host, "fake-pairable"), of(&host, "fake-global")), (json!([]), Value::Null));
+        let pins = json!([{ "target": "app.b", "name": "B" }, { "target": "app.a", "name": "A" }]);
+        host.apply(apps(&host, "fake-pairable", serde_json::from_value(pins.clone()).unwrap()).unwrap());
+        assert_eq!(of(&host, "fake-pairable"), pins);
+        assert!(apps(&host, "fake-global", Vec::new()).is_err() && apps(&host, "nobody", Vec::new()).is_err());
     }
 
     #[tokio::test]

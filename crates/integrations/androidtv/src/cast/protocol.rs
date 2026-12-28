@@ -41,6 +41,7 @@ pub mod key {
     pub const TITLE: &str = "title";
     pub const SUBTITLE: &str = "subtitle";
     pub const ARTIST: &str = "artist";
+    pub const ALBUM: &str = "albumName";
     pub const SERIES_TITLE: &str = "seriesTitle";
     pub const IMAGES: &str = "images";
     pub const URL: &str = "url";

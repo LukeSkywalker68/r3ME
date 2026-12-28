@@ -2,6 +2,10 @@ import { LibItem, LibMode, WallStyle } from "../types.slint";
 
 export global Lib {
     in property <LibMode> mode;
+    // The input's own screen has one to go to.
+    in property <bool> own;
+    // It is on a page beside the input's own screen, rather than in its place.
+    in property <bool> beside;
     in property <string> heading;
     in property <string> count;
     in property <[image]> posters;

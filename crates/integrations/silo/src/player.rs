@@ -219,6 +219,13 @@ impl Player {
         Some((watched, in_front))
     }
 
+    /// The box that Silo's setup names, when the user sits in front of another one.
+    pub(crate) fn elsewhere(&self, choice: &Choice) -> Option<String> {
+        choice.set.as_ref()?;
+        let (watched, _) = self.watched()?;
+        self.place(choice).filter(|(_, on)| on.id != watched.id).map(|(_, on)| on.name)
+    }
+
     /// Where a device is. One that only the server knows, by a name that is no box's, may be the TV at the only box with
     /// Silo in front.
     pub(crate) fn spot_of(&self, device: &Device) -> Spot {

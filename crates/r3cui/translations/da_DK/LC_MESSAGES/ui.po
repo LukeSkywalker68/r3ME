@@ -31,6 +31,10 @@ msgstr "Wi-Fi"
 msgid "Hardware"
 msgstr "Hardware"
 
+#: ui/globals/menu.slint ui/pages/look.slint
+msgid "Now Playing"
+msgstr "Afspilles nu"
+
 #: ui/globals/menu.slint ui/pages/language.slint
 msgid "Language"
 msgstr "Sprog"
@@ -74,6 +78,30 @@ msgstr "Dvale efter"
 #: ui/globals/power-saving.slint
 msgid "Wake on pick-up"
 msgstr "Væk ved løft"
+
+#: ui/globals/prefs.slint
+msgid "Edge to edge"
+msgstr "Kant til kant"
+
+#: ui/globals/prefs.slint
+msgid "Whole picture"
+msgstr "Hele billedet"
+
+#: ui/globals/prefs.slint
+msgid "Only the picture"
+msgstr "Kun billedet"
+
+#: ui/globals/prefs.slint
+msgid "As large as the screen, with the buttons over its lower part."
+msgstr "Så stort som skærmen, med knapperne over den nederste del."
+
+#: ui/globals/prefs.slint
+msgid "Nothing covers it. The buttons are under it, in one row."
+msgstr "Intet dækker det. Knapperne er under det, på én række."
+
+#: ui/globals/prefs.slint
+msgid "The buttons come when you touch it, and go after some seconds."
+msgstr "Knapperne kommer, når du rører ved det, og forsvinder efter nogle sekunder."
 
 #: ui/globals/statistics.slint
 msgid "If enabled, your remote sends a heartbeat once a day while it's on, with {0}'s version and a random ID. This helps me gauge how many people are using {0}."
@@ -651,6 +679,18 @@ msgstr "Indstillinger"
 msgid "Band"
 msgstr "Bånd"
 
+#: ui/stage/apps-page.slint
+msgid "Add"
+msgstr "Tilføj"
+
+#: ui/stage/apps-page.slint src/app/integrations.rs
+msgid "Apps"
+msgstr "Apps"
+
+#: ui/stage/apps-page.slint
+msgid "Pin the apps you open most, for one touch from here."
+msgstr "Fastgør de apps, du åbner mest, så de kun er ét tryk væk."
+
 #: ui/stage/library.slint
 msgid "Now playing"
 msgstr "Afspilles nu"
@@ -666,6 +706,10 @@ msgstr "{}  ·  sat på pause"
 #: ui/stage/playing-screen.slint
 msgid "{}  ·  {}"
 msgstr "{}  ·  {}"
+
+#: ui/stage/playing-screen.slint
+msgid "Library"
+msgstr "Bibliotek"
 
 #: ui/widgets/hold-page.slint
 msgid "Back cancels"
@@ -876,6 +920,10 @@ msgid "None"
 msgstr "Ingen"
 
 #: src/app/integrations.rs
+msgid "Add apps"
+msgstr "Tilføj apps"
+
+#: src/app/integrations.rs
 msgid "Icon"
 msgstr "Ikon"
 
@@ -980,6 +1028,10 @@ msgid "Add a device for it first"
 msgstr "Tilføj først en enhed til det"
 
 #: src/app/integrations.rs
+msgid "These are the usual ones. For those it has, turn on {} under Integrations, {}."
+msgstr "Dette er de mest almindelige. Slå {} til under Integrationer, {}, for at se dem, enheden har."
+
+#: src/app/integrations.rs
 msgid "Unknown type"
 msgstr "Ukendt type"
 
@@ -1036,12 +1088,36 @@ msgid "Learned from another remote"
 msgstr "Lært af en anden fjernbetjening"
 
 #: src/app/integrations.rs
+msgid "A swipe away from its input"
+msgstr "Et stryg fra dens indgang"
+
+#: src/app/integrations.rs
 msgid "Pick it there for the inputs and power"
 msgstr "Vælg den dér til indgange og strøm"
 
 #: src/app/integrations.rs
 msgid "Remove {}"
 msgstr "Fjern {}"
+
+#: src/app/integrations.rs
+msgid "{} of {}"
+msgstr "{} af {}"
+
+#: src/app/integrations.rs
+msgid "Move up"
+msgstr "Flyt op"
+
+#: src/app/integrations.rs
+msgid "Move down"
+msgstr "Flyt ned"
+
+#: src/app/integrations.rs
+msgid "Remove"
+msgstr "Fjern"
+
+#: src/app/integrations.rs
+msgid "Nothing found"
+msgstr "Intet fundet"
 
 #: src/app/integrations.rs
 msgid "Contacting {}…"
@@ -1086,14 +1162,6 @@ msgstr "Skjult"
 #: src/app/integrations.rs
 msgid "Show in the list"
 msgstr "Vis på listen"
-
-#: src/app/integrations.rs
-msgid "Move up"
-msgstr "Flyt op"
-
-#: src/app/integrations.rs
-msgid "Move down"
-msgstr "Flyt ned"
 
 #: src/app/integrations.rs
 msgid "Where the buttons go"
@@ -1148,10 +1216,6 @@ msgid "No action"
 msgstr ""
 
 #: src/app/integrations.rs
-msgid "Remove"
-msgstr ""
-
-#: src/app/integrations.rs
 msgid "When held"
 msgstr ""
 
@@ -1162,10 +1226,6 @@ msgstr "Upload et logo"
 #: src/app/integrations.rs
 msgid "{} · offline"
 msgstr "{} · offline"
-
-#: src/app/integrations.rs
-msgid "Nothing found"
-msgstr "Intet fundet"
 
 #: src/app/integrations.rs
 msgid "Wrong code"

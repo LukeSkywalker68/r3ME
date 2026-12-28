@@ -58,6 +58,8 @@ export component CardWall inherits Rectangle {
     in property <int> scenes;
     callback touch-title(int);
     callback touch-open();
+    callback aside(length);
+    callback let-go(length);
 
     property <length> picture-h: 372px;
     // From one card to the next, across and down, and the first row's place under the picture.
@@ -192,6 +194,10 @@ export component CardWall inherits Rectangle {
         property <int> from;
         property <bool> dragged;
         property <bool> held;
+        property <bool> sideways;
+        // Measured on the screen: a page goes along with the finger.
+        property <length> began;
+        property <length> aside-by: self.absolute-position.x + self.mouse-x - self.began;
         pure function card-at(x: length, y: length) -> int {
             // The heading and the clock are not the picture's.
             if (y < 104px || y >= root.height - root.foot) { return -1; }
@@ -206,10 +212,16 @@ export component CardWall inherits Rectangle {
                 self.from = root.at;
                 self.dragged = false;
                 self.held = false;
+                self.sideways = false;
+                self.began = self.absolute-position.x + self.mouse-x;
+            } else if (self.sideways && (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel)) {
+                root.let-go(e.kind == PointerEventKind.up ? self.aside-by : 0px);
             }
         }
         moved => {
-            let rows = round((self.pressed-y - self.mouse-y) / 80px);
+            if (!self.dragged && !self.held && Motion.is-aside(self.aside-by, self.mouse-y - self.pressed-y)) { self.sideways = true; }
+            if (self.sideways) { root.aside(self.aside-by); }
+            let rows = self.sideways ? 0 : round((self.pressed-y - self.mouse-y) / 80px);
             if (rows != 0) { self.dragged = true; }
             if (self.dragged) {
                 let to = clamp(self.from + rows * 2, 0, root.total - 1);
@@ -218,7 +230,7 @@ export component CardWall inherits Rectangle {
         }
         clicked => {
             let to = self.card-at(self.mouse-x, self.mouse-y);
-            if (!self.dragged && !self.held && to >= 0 && to < root.total) {
+            if (!self.dragged && !self.held && !self.sideways && to >= 0 && to < root.total) {
                 if (to != root.at) { root.touch-title(to); }
                 root.touch-open();
             }
@@ -226,7 +238,7 @@ export component CardWall inherits Rectangle {
     }
     Timer {
         interval: Motion.touch-hold;
-        running: touch.pressed && !touch.dragged && !touch.held;
+        running: touch.pressed && !touch.dragged && !touch.held && !touch.sideways;
         triggered => {
             let to = touch.card-at(touch.pressed-x, touch.pressed-y);
             if (to >= 0 && to < root.total) {

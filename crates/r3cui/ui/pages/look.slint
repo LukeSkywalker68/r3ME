@@ -1,0 +1,161 @@
+import { Nav } from "../globals/nav.slint";
+import { Playback } from "../globals/playback.slint";
+import { Prefs } from "../globals/prefs.slint";
+import { Glyph, Icons } from "../marks/icons.slint";
+import { Theme, Layout, Motion, Type } from "../theme.slint";
+import { NowLook, PageId } from "../types.slint";
+import { Layer } from "../widgets/layer.slint";
+import { PageHeader } from "../widgets/page-header.slint";
+
+// One look of Now Playing in small, with the picture of what plays while there is one: where that is, and where the title,
+// the bar and the buttons are.
+component LookTile inherits Rectangle {
+    in property <NowLook> look;
+    in property <bool> focused;
+    in property <bool> chosen;
+    callback tapped();
+    property <bool> whole: root.look == NowLook.whole;
+    property <bool> bare: root.look == NowLook.picture;
+    property <bool> has-picture: Playback.poster.width > 0 && Playback.poster.height > 0;
+    property <float> shape: root.has-picture ? Playback.poster.width / Playback.poster.height : 2 / 3;
+    property <bool> tall: root.shape < 0.85;
+    // Where the lines begin, of the screen's height.
+    property <length> lines: screen.height * (root.whole ? 0.69 : root.bare && root.tall ? 0.915 : root.bare ? 0.75 : root.tall ? 0.58 : 0.64);
+
+    screen := Rectangle {
+        y: 0;
+        width: root.width;
+        height: self.width * Layout.screen-h / Layout.screen-w;
+        border-radius: 18px;
+        clip: true;
+        background: Theme.raised;
+        picture := Rectangle {
+            property <length> room: root.lines - 14px;
+            width: root.whole ? min(parent.width * 0.94, self.room * root.shape) : parent.width;
+            height: self.width / root.shape;
+            x: (parent.width - self.width) / 2;
+            y: root.tall && !root.whole ? 0px : 10px + max(0px, (self.room - self.height) / 2);
+            background: @linear-gradient(180deg, #2D6A8A 0%, #16374A 60%, #0C2029 100%);
+            if root.has-picture: Image {
+                width: 100%;
+                height: 100%;
+                source: Playback.poster;
+                image-fit: cover;
+            }
+        }
+        if root.tall && root.look == NowLook.edge: Rectangle {
+            y: parent.height * 0.36;
+            height: parent.height - self.y;
+            background: @linear-gradient(180deg, #00000000 0%, #000000CC 32%, #000000F0 58%, #000000 84%);
+        }
+        if root.tall && root.bare: Rectangle {
+            y: parent.height * 0.9;
+            height: parent.height - self.y;
+            background: #000000;
+        }
+        // The title, how far it is, and the buttons.
+        Rectangle {
+            x: root.bare && root.tall ? 8px : (parent.width - self.width) / 2;
+            y: root.lines;
+            width: parent.width * 0.5;
+            height: 6px;
+            border-radius: 3px;
+            background: Theme.text;
+        }
+        Rectangle {
+            x: root.bare ? 0px : parent.width * 0.08;
+            y: root.bare ? parent.height * 0.9 : root.lines + 16px;
+            width: root.bare ? parent.width : parent.width * 0.84;
+            height: root.bare ? 2px : 4px;
+            border-radius: self.height / 2;
+            background: #FFFFFF44;
+            Rectangle {
+                x: 0;
+                width: parent.width * 0.4;
+                border-radius: parent.border-radius;
+                background: Theme.accent;
+            }
+        }
+        if !root.bare: Rectangle {
+            y: root.lines + 28px;
+            width: root.whole ? 20px : 24px;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: Theme.text;
+        }
+        for side in [-1, 1]: Rectangle {
+            visible: !root.bare;
+            x: parent.width / 2 + side * 26px - 6px;
+            y: root.lines + (root.whole ? 32px : 34px);
+            width: 12px;
+            height: 12px;
+            border-radius: 6px;
+            border-width: 2px;
+            border-color: Theme.text;
+        }
+        // Over the picture, so that it shows on any.
+        Rectangle {
+            border-radius: parent.border-radius;
+            border-width: root.focused ? Layout.focus-ring : 1px;
+            border-color: root.focused ? Theme.accent : Theme.hair;
+            animate border-width { duration: Motion.fade; }
+        }
+        if root.chosen: Rectangle {
+            x: parent.width - self.width - 8px;
+            y: 8px;
+            width: 28px;
+            height: 28px;
+            border-radius: 14px;
+            background: Theme.text;
+            Glyph {
+                size: 20px;
+                commands: Icons.check;
+                tint: Theme.bg;
+            }
+        }
+    }
+    Text {
+        y: screen.height + 14px;
+        width: parent.width;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+        text: Prefs.look-name(root.look);
+        font-size: Type.small;
+        font-weight: root.chosen ? 600 : 400;
+        color: root.focused || root.chosen ? Theme.text : Theme.t2;
+    }
+    TouchArea {
+        mouse-cursor: Theme.cursor;
+        clicked => { root.tapped(); }
+    }
+}
+
+// How Now Playing looks: the three side by side, each as it would show what plays now.
+export component LookPage inherits Layer {
+    page: PageId.look;
+    PageHeader {
+        title: @tr("Now Playing");
+        back => { Nav.back(); }
+    }
+    property <length> across: (Layout.screen-w - 2 * 28px - 2 * Layout.gap-m) / 3;
+    for look[i] in Prefs.looks: LookTile {
+        x: 28px + i * (root.across + Layout.gap-m);
+        y: Layout.list-top + Layout.gap-l;
+        width: root.across;
+        height: self.width * Layout.screen-h / Layout.screen-w + 64px;
+        look: look;
+        focused: Nav.focus == i;
+        chosen: Prefs.look == look;
+        tapped => { Nav.activate(i); }
+    }
+    Text {
+        x: Layout.margin;
+        y: Layout.list-top + Layout.gap-l + root.across * Layout.screen-h / Layout.screen-w + 96px;
+        width: Layout.content-w;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+        text: Prefs.look-about(Prefs.looks[clamp(Nav.focus, 0, Prefs.looks.length - 1)]);
+        font-size: Type.body;
+        color: Theme.t2;
+    }
+}

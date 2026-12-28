@@ -12,6 +12,8 @@ const FORGET_AFTER: usize = 3;
 const RETRY: [u64; 5] = [1, 2, 5, 10, 30];
 /// A server that does not let this user know is asked again this seldom.
 const UNABLE: Duration = Duration::from_secs(300);
+/// How often the server is asked while only whether its app is open somewhere is of interest.
+const LOOK_EVERY: Duration = Duration::from_secs(5);
 /// A position told is some seconds old, so one this close to where the title should be by now is no jump.
 const DRIFT: f64 = 2.5;
 
@@ -62,6 +64,10 @@ impl Follower {
 
     pub fn shown(&self, yes: bool) {
         self.need.shown(yes);
+    }
+
+    pub fn looks(&self, yes: bool) {
+        self.need.looks(yes);
     }
 
     pub fn busy(&self) -> Busy {
@@ -138,6 +144,7 @@ async fn run<S: Server>(server: Arc<S>, mut need: watch::Receiver<Count>, again:
             woke = Instant::now();
             continue;
         }
+        let only_looked = need.borrow().only_looks();
         let answer = tokio::select! {
             answer = server.players() => answer,
             // Nobody looks any more.
@@ -159,7 +166,7 @@ async fn run<S: Server>(server: Arc<S>, mut need: watch::Receiver<Count>, again:
                     *p = Some(Arc::new(list));
                     news
                 });
-                S::PACE
+                if need.borrow().only_looks() { LOOK_EVERY } else { S::PACE }
             }
             Err(e) => {
                 let unable = matches!(e.status(), Some(403 | 404));
@@ -177,8 +184,8 @@ async fn run<S: Server>(server: Arc<S>, mut need: watch::Receiver<Count>, again:
         tokio::select! {
             _ = tokio::time::sleep(pause) => {}
             () = again.notified() => {}
-            // Coming back to the screen tries again at once.
-            changed = need.changed(), if failures > 0 => if changed.is_err() { return },
+            // Coming back to the screen tries again at once, and wants to know more.
+            changed = need.changed(), if failures > 0 || only_looked => if changed.is_err() { return },
         }
     }
 }

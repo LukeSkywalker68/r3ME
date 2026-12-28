@@ -1,0 +1,30 @@
+import { Theme, Layout, Type } from "../theme.slint";
+
+// What a page beside the input's own screen is, and what it is about.
+export component PageHeading inherits Rectangle {
+    in property <string> title;
+    in property <string> about;
+    x: 24px;
+    y: Layout.navbar-h + 10px;
+    width: Layout.screen-w - 48px;
+    height: 44px;
+    name := Text {
+        x: 0;
+        height: 100%;
+        vertical-alignment: center;
+        text: root.title;
+        font-size: 30px;
+        color: Theme.text;
+    }
+    Text {
+        x: name.width + 16px;
+        width: parent.width - self.x;
+        height: 100%;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        overflow: elide;
+        text: root.about;
+        font-size: Type.small;
+        color: Theme.t2;
+    }
+}

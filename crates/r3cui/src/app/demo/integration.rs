@@ -91,7 +91,7 @@ impl Demo {
                 source_tx.send_replace(Some(s.sources.clone()));
                 power_tx.send_replace(Some(s.power));
                 let library = (s.shown && s.media.is_none()).then(|| Library { list: shelf.clone(), focus: s.focus, notice: String::new(), back: false });
-                stage_tx.send_replace(Stage { media: s.media.clone(), library, app: None });
+                stage_tx.send_replace(Stage { media: s.media.clone(), library, ..Stage::default() });
             }
         };
         publish();
@@ -207,7 +207,7 @@ fn ui_intent(s: &mut State, i: UiIntent) {
         }
         UiIntent::Focus(at) => s.focus = at.min(SHELF.len() - 1),
         UiIntent::Select => key(s, RemoteKey::Select),
-        UiIntent::Back | UiIntent::NowPlaying | UiIntent::Picked => {}
+        UiIntent::Back | UiIntent::NowPlaying | UiIntent::Picked | UiIntent::Browse(_) | UiIntent::Look(_) => {}
     }
 }
 

@@ -14,6 +14,7 @@ use crate::endpoint::Endpoint;
 use crate::error::{Error, Result};
 use channel::CastChannel;
 use protocol::{key, kind, namespace, player, CastMessage, RECEIVER, SENDER};
+use r3cui_sdk::api::Song;
 use r3cui_sdk::ws::tls::{provider, AcceptAnyServer};
 use r3cui_sdk::ws::Backoff;
 use rustls::pki_types::ServerName;
@@ -58,6 +59,8 @@ pub struct CastMedia {
     pub image: String,
     /// The app that plays it, as the box calls it. Cast has names of its own for them.
     pub package: Option<String>,
+    /// Whose music it is, when it is some.
+    pub song: Option<Song>,
 }
 
 enum Command {
@@ -186,6 +189,7 @@ struct Item {
     subtitle: String,
     total: Duration,
     image: String,
+    song: Option<Song>,
 }
 
 struct Receiver<'a> {
@@ -267,7 +271,8 @@ impl Receiver<'_> {
             let metadata = &media[key::METADATA];
             let under = [key::SUBTITLE, key::ARTIST, key::SERIES_TITLE].iter().map(|k| text(metadata, k)).find(|line| !line.is_empty()).unwrap_or(app_name);
             let image = metadata[key::IMAGES].as_array().and_then(|images| images.first()).map(|first| text(first, key::URL)).unwrap_or_default();
-            self.playing = Some(Item { session, title: text(metadata, key::TITLE), subtitle: under, total: seconds(&media[key::DURATION]), image });
+            let song = Some(Song { artist: text(metadata, key::ARTIST), album: text(metadata, key::ALBUM) }).filter(|s| !s.artist.is_empty());
+            self.playing = Some(Item { session, title: text(metadata, key::TITLE), subtitle: under, total: seconds(&media[key::DURATION]), image, song });
         } else if self.playing.as_ref().is_none_or(|item| item.session != session) {
             // A status for an item we never saw whole: ask for all of it.
             self.playing = None;
@@ -284,6 +289,7 @@ impl Receiver<'_> {
             total: item.total,
             image: item.image.clone(),
             package: None,
+            song: item.song.clone(),
         });
         self.media.send_replace(now);
         Ok(())

@@ -1,0 +1,80 @@
+import { Lib } from "../globals/lib.slint";
+import { Nav } from "../globals/nav.slint";
+import { Pages } from "../globals/pages.slint";
+import { Theme, Layout, Motion } from "../theme.slint";
+import { LibMode, PageId, Side } from "../types.slint";
+import { AppsPage } from "apps-page.slint";
+import { LibraryPlace } from "library-place.slint";
+
+// The input's own screen, which is the children, and the pages beside it. A finger turns them. The library itself is not
+// in here: it lies over its place, and hears fingers by itself.
+export component Pager inherits Rectangle {
+    property <int> page: clamp(Pages.page, 0, Pages.count - 1);
+    property <length> place: -self.page * Layout.screen-w;
+    animate place { duration: Pages.at-once ? 0ms : Motion.turn; easing: Theme.page-easing; }
+    // How far a finger has the pages from their places.
+    property <length> drag;
+    // Where the first of them is.
+    out property <length> at: self.place + self.drag;
+    clip: true;
+
+    property <Side> side: self.page == 0 ? Side.screen : self.page == Pages.of-library ? Side.library : Side.apps;
+    changed side => { Pages.came-to(self.side); }
+
+    states [
+        dragged when hand.swiping: {
+            drag: Pages.along(hand.current-position.x - hand.pressed-position.x);
+            out { animate drag { duration: Motion.turn; easing: Theme.page-easing; } }
+        }
+        carried when Pages.carried: {
+            drag: Pages.carried-by;
+            out { animate drag { duration: Motion.turn; easing: Theme.page-easing; } }
+        }
+    ]
+
+    // Tells how far a finger has gone before the one inside does.
+    probe := TouchArea {
+        enabled: hand.enabled;
+        mouse-cursor: Theme.cursor;
+        hand := SwipeGestureHandler {
+            // A finger that opened a page over this one, by resting, may slide on there.
+            enabled: Pages.count > 1 && Nav.page == PageId.home;
+            // By itself this takes the finger from a button after 8px, which is no more than it slips in a tap. To both sides,
+            // also where there is no page: a finger on its way there is no tap either.
+            property <bool> aside: Motion.is-aside(probe.mouse-x - self.pressed-position.x, probe.mouse-y - self.pressed-position.y);
+            handle-swipe-left: self.aside;
+            handle-swipe-right: self.aside;
+            swiped => { Pages.let-go(self.current-position.x - self.pressed-position.x); }
+            Rectangle {
+                x: root.at;
+                visible: self.x > -self.width;
+                @children
+            }
+            if Pages.has-library: LibraryPlace {
+                x: root.at + Pages.of-library * Layout.screen-w;
+                visible: abs(self.x / 1px) < self.width / 1px && Lib.mode == LibMode.off;
+            }
+            if Pages.has-apps: AppsPage {
+                x: root.at + Pages.of-apps * Layout.screen-w;
+                visible: abs(self.x / 1px) < self.width / 1px;
+            }
+        }
+    }
+}
+
+// Which page it is, and that there are more.
+export component PageDots inherits HorizontalLayout {
+    property <int> page: clamp(Pages.page, 0, Pages.count - 1);
+    x: (Layout.screen-w - self.width) / 2;
+    y: Layout.screen-h - 18px;
+    width: self.preferred-width;
+    height: 6px;
+    spacing: 8px;
+    for i in Pages.count: Rectangle {
+        width: i == root.page ? 20px : 6px;
+        border-radius: 3px;
+        background: Theme.text;
+        opacity: i == root.page ? 0.9 : 0.32;
+        animate width, opacity { duration: Motion.turn; easing: Theme.page-easing; }
+    }
+}

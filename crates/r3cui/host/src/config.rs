@@ -23,6 +23,18 @@ pub struct Modules {
     /// The logos the user uploaded, the latest first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub logos: Vec<Logo>,
+    /// The apps the user has at hand for each box, by its instance id, in their order.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub pins: BTreeMap<String, Vec<Pin>>,
+}
+
+/// An app of a box, pinned to the remote.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Pin {
+    /// What its driver lists it as.
+    pub target: String,
+    pub name: String,
 }
 
 /// A logo the user uploaded: a mark an input can wear. Its picture is a file of the app's.
@@ -208,6 +220,7 @@ impl Modules {
     /// Removes a driver and everything that pointed at it.
     pub fn remove_driver(&mut self, id: &str) {
         self.drivers.remove(id);
+        self.pins.remove(id);
         for role in [&mut self.global.volume, &mut self.global.source, &mut self.global.power, &mut self.global.voice] {
             if role.as_ref().is_some_and(|b| b.driver == id) {
                 *role = None;
@@ -257,6 +270,49 @@ impl Modules {
 
     pub fn remove_hold(&mut self, button: Button) {
         self.global.holds.remove(&button);
+    }
+
+    /// The apps pinned for the box `driver`.
+    pub fn pins(&self, driver: &str) -> &[Pin] {
+        self.pins.get(driver).map_or(&[], Vec::as_slice)
+    }
+
+    /// Pins an app after the others, or takes it off again. Whether it is pinned now.
+    pub fn toggle_pin(&mut self, driver: &str, pin: Pin) -> bool {
+        if self.unpin(driver, &pin.target) || !self.drivers.contains_key(driver) || pin.target.is_empty() {
+            return false;
+        }
+        self.pins.entry(driver.to_string()).or_default().push(pin);
+        true
+    }
+
+    /// Pins these and no others, each once.
+    pub fn set_pins(&mut self, driver: &str, pins: Vec<Pin>) {
+        self.pins.remove(driver);
+        for pin in pins {
+            if !self.pins(driver).iter().any(|p| p.target == pin.target) {
+                self.toggle_pin(driver, pin);
+            }
+        }
+    }
+
+    /// Whether it was pinned.
+    pub fn unpin(&mut self, driver: &str, target: &str) -> bool {
+        let Some(pins) = self.pins.get_mut(driver) else { return false };
+        let before = pins.len();
+        pins.retain(|p| p.target != target);
+        let was = pins.len() < before;
+        self.pins.retain(|_, pins| !pins.is_empty());
+        was
+    }
+
+    /// Moves a pinned app by so many places, as far as there are any.
+    pub fn move_pin(&mut self, driver: &str, target: &str, by: isize) {
+        let Some(pins) = self.pins.get_mut(driver) else { return };
+        let Some(from) = pins.iter().position(|p| p.target == target) else { return };
+        let to = from.saturating_add_signed(by).min(pins.len() - 1);
+        let pin = pins.remove(from);
+        pins.insert(to, pin);
     }
 
     /// Clears every global binding and every hold.
@@ -564,6 +620,29 @@ mod tests {
         assert_eq!(m.global.holds.len(), 1);
         m.remove_driver("homeassistant");
         assert!(m.global.holds.is_empty());
+    }
+
+    #[test]
+    fn apps_are_pinned_moved_and_go_with_their_box() {
+        let mut m = sample();
+        assert!(!m.to_json().contains("pins"), "a file without any is written back unchanged");
+        let pin = |name: &str| Pin { target: format!("app.{name}"), name: name.into() };
+        for name in ["one", "two", "three"] {
+            assert!(m.toggle_pin("kodi", pin(name)));
+        }
+        assert!(!m.toggle_pin("gone", pin("one")) && !m.toggle_pin("kodi", Pin::default()));
+        let names = |m: &Modules| m.pins("kodi").iter().map(|p| p.name.clone()).collect::<Vec<_>>();
+        m.move_pin("kodi", "app.three", -1);
+        assert_eq!(names(&m), ["one", "three", "two"]);
+        m.move_pin("kodi", "app.one", -1);
+        m.move_pin("kodi", "app.one", 9);
+        assert_eq!(names(&m), ["three", "two", "one"], "as far as there are places");
+        assert!(!m.toggle_pin("kodi", pin("two")), "once more takes it off");
+        m.set_pins("kodi", vec![pin("two"), pin("one"), pin("two")]);
+        assert_eq!(names(&m), ["two", "one"]);
+        assert_eq!(Modules::parse(&m.to_json()).unwrap(), m);
+        m.remove_driver("kodi");
+        assert!(m.pins.is_empty() && m.pins("kodi").is_empty());
     }
 
     #[test]

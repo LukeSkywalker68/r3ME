@@ -22,7 +22,7 @@ async fn main() {
     let adb = if flags.iter().any(|flag| flag == "--adb") { Some(FakeAdb::start_at(&format!("127.0.0.1:{ADB_PORT}")).await) } else { None };
     if let Some(adb) = &adb {
         adb.set_apps(&["org.siloserver.silo/.tv.MainTvActivity", "com.netflix.ninja/.MainActivity", "com.google.android.youtube.tv/.MainActivity", "com.example.weatherbox/.Main"]);
-        adb.play(Some(FakeSession { package: "org.siloserver.silo".into(), title: "Big Buck Bunny".into(), subtitle: "Blender Foundation".into(), paused: false, position_seconds: 60 }));
+        adb.play(Some(FakeSession { package: "org.siloserver.silo".into(), title: "Big Buck Bunny".into(), subtitle: "Blender Foundation".into(), position_seconds: 60, ..Default::default() }));
         tv.set_app("org.siloserver.silo");
     } else {
         tv.set_app("com.google.android.youtube.tv");

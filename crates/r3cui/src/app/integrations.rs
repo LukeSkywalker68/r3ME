@@ -3,10 +3,10 @@
 //! says what to show and what to do, and the session does it.
 
 use crate::{Dot, InputKind, KeyBadge, NavKey, PhysicalKey, RowGlyph};
-use r3cui_sdk::api::{Field, FieldKind, Health, PairError, Paired, Pairing, Provides, ShownCode, Spec, Target, TargetKind, Taught, TAUGHT_INPUT, TAUGHT_KEY};
+use r3cui_sdk::api::{Field, FieldKind, Health, PairError, Paired, Pairing, Provides, ShownCode, Spec, Target, TargetKind, Taught, TAUGHT_INPUT, TAUGHT_KEY, TELLS_APPS};
 use crate::app::keypad::{self, Place};
 use host::config::NOTHING;
-use host::{Binding, HoldAction, Host, Input, KnownTargets, Modules, Role, Slot};
+use host::{Binding, HoldAction, Host, Input, KnownTargets, Modules, Pin, Role, Slot};
 use buttons::Button;
 use crate::view::{add_input, inputs_place, status_word};
 use crate::app::global::own_mark;
@@ -41,6 +41,12 @@ enum Screen {
     Keyed(String),
     /// One of them: learning it, trying it, forgetting it.
     LearnKey { driver: String, key: String },
+    /// The apps pinned for a box.
+    Apps(String),
+    /// One of them: its place, and taking it off.
+    App { driver: String, target: String },
+    /// Those the box has, to pin or to take off.
+    PickApps(String),
 }
 
 /// Whose mark the icon picker sets.
@@ -189,6 +195,8 @@ fn input_kind(kind: FieldKind) -> InputKind {
 pub(crate) enum Effect {
     Stay,
     Apply(Modules),
+    /// Apply these, and back to the home screen.
+    Done(Modules),
     /// Fetch what a target field can point at from `driver`; `targets_loaded` brings them.
     Load { driver: String, kind: TargetKind },
     Text { title: String, caption: String, text: String, kind: InputKind },
@@ -205,6 +213,8 @@ pub(crate) enum Effect {
     /// Have `driver` send its key; `key_tried` says how it went.
     Try { driver: String, key: String },
     Leave,
+    /// Back to the home screen.
+    Home,
     /// Open the configurator's page.
     OpenConfigurator,
 }
@@ -228,6 +238,8 @@ pub(crate) struct Integrations {
     targets: Option<Vec<Target>>,
     /// `targets` is the list this driver gave last time, not a fresh one.
     saved: Option<String>,
+    /// Whose list the open picker has asked for.
+    asked: Option<(String, TargetKind)>,
     known: KnownTargets,
     editing: Option<Editing>,
     phase: Phase,
@@ -235,6 +247,8 @@ pub(crate) struct Integrations {
     draft: Draft,
     /// The key the keypad's ring is on.
     key: PhysicalKey,
+    /// Opened from the home screen, where back from the first screen leads.
+    from_home: bool,
 }
 
 /// The rows of Global control, in order.
@@ -324,6 +338,12 @@ fn waiting_row() -> &'static str {
 }
 fn no_inputs_shown() -> &'static str {
     i18n::tr("None")
+}
+fn apps_row() -> &'static str {
+    i18n::tr("Apps")
+}
+fn add_app() -> &'static str {
+    i18n::tr("Add apps")
 }
 fn icon_row() -> &'static str {
     i18n::tr("Icon")
@@ -501,6 +521,23 @@ fn taught_of(host: &Host, id: &str) -> Option<&'static Taught> {
     spec_of(host, id)?.taught.as_ref()
 }
 
+/// Whether apps can be pinned for the driver `id`: it is a box, and tells which it has.
+pub(crate) fn pins_apps(host: &Host, id: &str) -> bool {
+    host.has_apps(id) && spec_of(host, id).is_some_and(|s| s.provides.links)
+}
+
+/// An app's logo, for its row.
+fn app_mark(name: &str) -> &'static str {
+    marks::app(name).map_or(marks::ANY_APP, |a| a.path)
+}
+
+/// Why the apps of the box `id` are not its own but the usual ones: the switch that is off.
+fn apps_note(host: &Host, id: &str) -> String {
+    let entry = host.modules().drivers.get(id);
+    let off = spec_of(host, id).and_then(|s| s.field(TELLS_APPS)).filter(|f| entry.is_some_and(|e| !e.flag(f.key)));
+    off.map_or_else(String::new, |f| i18n::trf("These are the usual ones. For those it has, turn on {} under Integrations, {}.", &[&field_label(f), &name_of(host, id)]))
+}
+
 /// What a binding points at, as a person would say it: the target's name as its driver last gave it, or the driver
 /// itself.
 fn bound_name(host: &Host, known: &KnownTargets, b: &Binding) -> String {
@@ -521,6 +558,26 @@ impl Integrations {
         (self.stack, self.targets, self.saved, self.editing, self.phase) = (vec![(Screen::Root, 0)], None, None, None, Phase::default());
         self.lesson = Lesson::Idle;
         self.key = PhysicalKey::Play;
+        self.from_home = false;
+    }
+
+    /// Opens from the page of the apps pinned for the box `driver`: the apps it has, or the pinned one at `at`.
+    pub(crate) fn open_for_apps(&mut self, host: &Host, driver: &str, at: Option<usize>) -> Effect {
+        self.open();
+        self.stack.clear();
+        self.from_home = true;
+        match at.and_then(|at| host.modules().pins(driver).get(at)) {
+            Some(pin) => {
+                self.push(Screen::App { driver: driver.into(), target: pin.target.clone() });
+                Effect::Stay
+            }
+            None => self.pick_apps(driver),
+        }
+    }
+
+    fn pick_apps(&mut self, driver: &str) -> Effect {
+        self.push(Screen::PickApps(driver.into()));
+        Effect::Load { driver: driver.into(), kind: TargetKind::App }
     }
 
     /// Opens where an empty input list is fixed: the Add input screen when there is no Inputs device, the device's own
@@ -544,7 +601,7 @@ impl Integrations {
     }
 
     fn push(&mut self, screen: Screen) {
-        (self.targets, self.saved) = (None, None);
+        (self.targets, self.saved, self.asked) = (None, None, None);
         self.stack.push((screen, 0));
     }
 
@@ -558,6 +615,7 @@ impl Integrations {
 
     /// A picker is fetching `driver`'s targets: meanwhile it shows the list from last time.
     pub(crate) fn loading(&mut self, driver: &str, kind: TargetKind) {
+        self.asked = Some((driver.to_string(), kind));
         if let Some(saved) = self.known.get(driver, kind) {
             (self.targets, self.saved) = (Some(saved.to_vec()), Some(driver.to_string()));
         }
@@ -566,6 +624,10 @@ impl Integrations {
     /// What the driver answered. An empty answer keeps the list from last time on screen; a list is kept for next
     /// time. `true` when what is kept changed and should be saved.
     pub(crate) fn targets_loaded(&mut self, driver: &str, kind: TargetKind, targets: Vec<Target>) -> bool {
+        // One that answers late, or was asked by the browser's page, is not to show in another's list.
+        if self.asked.as_ref().is_some_and(|(on, wanted)| on != driver || *wanted != kind) {
+            return !targets.is_empty() && self.known.put(driver, kind, targets);
+        }
         if targets.is_empty() {
             self.targets.get_or_insert_with(Vec::new);
             return false;
@@ -687,11 +749,35 @@ impl Integrations {
                 if spec.is_some_and(|s| s.taught.is_some()) {
                     rows.push(Row { value: teaching::count(entry), chevron: true, detail: i18n::tr("Learned from another remote").into(), ..row(learned_keys()) });
                 }
+                if pins_apps(host, id) {
+                    rows.push(Row { value: key_count(m.pins(id).len()), chevron: true, detail: i18n::tr("A swipe away from its input").into(), ..row(apps_row()) });
+                }
                 if nothing_to_set(spec) {
                     rows.push(Row { chevron: true, detail: i18n::tr("Pick it there for the inputs and power").into(), ..row(i18n::tr("Global control")) });
                 }
                 rows.push(row(i18n::trf("Remove {}", &[&name_of(host, id)])));
                 (name_of(host, id), rows)
+            }
+            Screen::Apps(id) => {
+                let pinned = m.pins(id).iter().map(|p| Row { icon: app_mark(&p.name), chevron: true, ..row(p.name.clone()) });
+                let add = Row { glyph: RowGlyph::Add, chevron: true, ..row(add_app()) };
+                (apps_row().to_string(), pinned.chain([add]).collect())
+            }
+            Screen::App { driver, target } => {
+                let pins = m.pins(driver);
+                let at = pins.iter().position(|p| p.target == *target);
+                let place = at.map_or_else(String::new, |at| i18n::trf("{} of {}", &[&(at + 1), &pins.len()]));
+                let rows = vec![Row { value: place, ..row(i18n::tr("Move up")) }, row(i18n::tr("Move down")), Row { danger: true, ..row(i18n::tr("Remove")) }];
+                (at.map_or_else(|| short(target), |at| pins[at].name.clone()), rows)
+            }
+            Screen::PickApps(id) => {
+                let is_pinned = |t: &Target| m.pins(id).iter().any(|p| p.target == t.id);
+                let rows = match &self.targets {
+                    None => vec![row(i18n::tr("Loading…"))],
+                    Some(none) if none.is_empty() => vec![row(i18n::tr("Nothing found"))],
+                    Some(all) => all.iter().map(|t| Row { icon: app_mark(&t.name), checked: is_pinned(t), ..row(t.name.clone()) }).collect(),
+                };
+                (self.offline_title(host, add_app(), Some(id)), rows)
             }
             Screen::Pairing(id) => {
                 let name = name_of(host, id);
@@ -806,6 +892,7 @@ impl Integrations {
             Screen::KeyAction(b) if keypad::repeats(*b) && !m.global.holds.contains_key(b) => {
                 i18n::trf("Holding {} keeps changing channel. An action takes that hold; a tap still does what it always did.", &[&keypad::name(keypad::key_of(*b)).to_lowercase()])
             }
+            Screen::PickApps(id) => apps_note(host, id),
             _ => String::new(),
         };
         let code = match (&self.phase, self.top()) {
@@ -1119,6 +1206,10 @@ impl Integrations {
                     self.push(Screen::Keyed(id));
                     return Effect::Stay;
                 }
+                if pins_apps(host, &id) && at == keyed + usize::from(spec.is_some_and(|s| s.taught.is_some())) {
+                    self.push(Screen::Apps(id));
+                    return Effect::Stay;
+                }
                 if nothing_to_set(spec) && at == 0 {
                     self.push(Screen::Global);
                     return Effect::Stay;
@@ -1145,6 +1236,27 @@ impl Integrations {
                         Effect::Stay
                     }
                 }
+            }
+            Screen::Apps(id) => match m.pins(&id).get(at).map(|p| p.target.clone()) {
+                Some(target) => {
+                    self.push(Screen::App { driver: id, target });
+                    Effect::Stay
+                }
+                None => self.pick_apps(&id),
+            },
+            Screen::App { driver, target } => {
+                if at < 2 {
+                    m.move_pin(&driver, &target, if at == 0 { -1 } else { 1 });
+                    return Effect::Apply(m);
+                }
+                m.unpin(&driver, &target);
+                self.pop();
+                if self.stack.is_empty() { Effect::Done(m) } else { Effect::Apply(m) }
+            }
+            Screen::PickApps(driver) => {
+                let Some(app) = self.targets.as_ref().and_then(|t| t.get(at)).cloned() else { return Effect::Stay };
+                m.toggle_pin(&driver, Pin { target: app.id, name: app.name });
+                Effect::Apply(m)
             }
             Screen::PickField { driver, key } => {
                 let Some(target) = self.picked_target(at) else { return Effect::Stay };
@@ -1437,7 +1549,7 @@ impl Integrations {
     }
 
     fn pop(&mut self) {
-        (self.targets, self.saved) = (None, None);
+        (self.targets, self.saved, self.asked) = (None, None, None);
         self.stack.pop();
     }
 
@@ -1474,12 +1586,12 @@ impl Integrations {
         Effect::Stay
     }
 
-    /// One screen back; `Leave` from the first.
+    /// One screen back; `Leave` from the first, or `Home` if they were opened there.
     pub(crate) fn back(&mut self) -> Effect {
         let waiting = matches!(self.top(), Screen::Pairing(_) | Screen::LearnKey { .. });
         self.pop();
         if self.stack.is_empty() {
-            Effect::Leave
+            if self.from_home { Effect::Home } else { Effect::Leave }
         } else if waiting {
             (self.phase, self.lesson) = Default::default();
             Effect::GiveUp
@@ -1985,7 +2097,63 @@ mod tests {
         let (mut host, mut ui) = pairable();
         tap(&mut ui, &mut host, manage_row());
         tap(&mut ui, &mut host, "Pairable");
-        assert_eq!(labels(&ui.page(&host)), ["Host", "Now Playing shows", "Pair", "Remove Pairable"]);
+        assert_eq!(labels(&ui.page(&host)), ["Host", "Now Playing shows", "Pair", "Apps", "Remove Pairable"]);
+        tap(&mut ui, &mut host, "Remove Pairable");
+        assert_eq!(labels(&ui.page(&host)), ["Remove Pairable", "Cancel"]);
+    }
+
+    fn apps() -> Vec<Target> {
+        ["Netflix", "Silo", "YouTube"].map(|name| Target { id: format!("app.{}", name.to_lowercase()), name: name.into() }).to_vec()
+    }
+
+    #[tokio::test]
+    async fn apps_are_pinned_put_in_order_and_taken_off() {
+        let (mut host, mut ui) = pairable();
+        tap(&mut ui, &mut host, manage_row());
+        tap(&mut ui, &mut host, "Pairable");
+        assert_eq!(ui.page(&host).rows[3].value, "None");
+        tap(&mut ui, &mut host, "Apps");
+        assert_eq!(labels(&ui.page(&host)), ["Add apps"]);
+        assert_eq!(tap(&mut ui, &mut host, "Add apps"), Effect::Load { driver: FAKE_PAIRABLE.id.into(), kind: TargetKind::App });
+        assert_eq!(labels(&ui.page(&host)), ["Loading…"]);
+        ui.loading(FAKE_PAIRABLE.id, TargetKind::App);
+        let another = vec![Target { id: "app.of.another.box".into(), name: "Netflix".into() }];
+        assert!(ui.targets_loaded(FAKE_PAIRABLE.id, TargetKind::Command, another.clone()), "another list of the same one");
+        assert!(ui.targets_loaded("another-box", TargetKind::App, another.clone()), "kept for that box");
+        assert_eq!(labels(&ui.page(&host)), ["Loading…"], "its answer came late");
+        ui.targets_loaded(FAKE_PAIRABLE.id, TargetKind::App, apps());
+        ui.targets_loaded("another-box", TargetKind::App, another);
+        for name in ["YouTube", "Netflix", "Silo", "Silo"] {
+            tap(&mut ui, &mut host, name);
+        }
+        assert_eq!(ui.page(&host).rows.iter().map(|r| (r.label.as_str(), r.checked)).collect::<Vec<_>>(), [("Netflix", true), ("Silo", false), ("YouTube", true)], "a second pick takes it off");
+        ui.back();
+        assert_eq!(labels(&ui.page(&host)), ["YouTube", "Netflix", "Add apps"], "in the order they were pinned");
+        tap(&mut ui, &mut host, "Netflix");
+        assert_eq!((ui.page(&host).title.as_str(), ui.page(&host).rows[0].value.as_str()), ("Netflix", "2 of 2"));
+        tap(&mut ui, &mut host, "Move up");
+        assert_eq!(ui.page(&host).rows[0].value, "1 of 2");
+        ui.back();
+        tap(&mut ui, &mut host, "YouTube");
+        tap(&mut ui, &mut host, "Remove");
+        assert_eq!(labels(&ui.page(&host)), ["Netflix", "Add apps"]);
+        ui.back();
+        assert_eq!(ui.page(&host).rows[3].value, "1");
+    }
+
+    #[tokio::test]
+    async fn opened_from_the_home_screen_the_apps_lead_back_there() {
+        let (mut host, mut ui) = pairable();
+        assert_eq!(ui.open_for_apps(&host, FAKE_PAIRABLE.id, None), Effect::Load { driver: FAKE_PAIRABLE.id.into(), kind: TargetKind::App });
+        ui.targets_loaded(FAKE_PAIRABLE.id, TargetKind::App, apps());
+        tap(&mut ui, &mut host, "Silo");
+        assert_eq!(ui.back(), Effect::Home);
+        assert_eq!(ui.open_for_apps(&host, FAKE_PAIRABLE.id, Some(0)), Effect::Stay);
+        assert_eq!(ui.page(&host).title, "Silo");
+        let Effect::Done(without) = ui.pick(2, &host) else { panic!("there is nothing more to see of it") };
+        assert!(without.pins.is_empty());
+        ui.open();
+        assert_eq!(ui.back(), Effect::Leave, "from the menu it leads to the menu");
     }
 
     #[tokio::test]

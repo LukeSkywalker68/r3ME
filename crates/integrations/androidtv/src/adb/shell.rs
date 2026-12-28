@@ -1,6 +1,8 @@
 //! What is asked of a box's shell, and what its answers mean. The formats are AOSP's: `PackageManagerShellCommand` for
 //! the apps, `MediaSessionRecord`, `PlaybackState` and `MediaDescription` for what plays.
 
+use crate::apps;
+use r3cui_sdk::api::Song;
 use std::time::Duration;
 
 /// The apps a TV's home screen lists.
@@ -14,9 +16,13 @@ pub(crate) fn is_package(name: &str) -> bool {
     name.contains('.') && !name.starts_with('.') && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_'))
 }
 
+/// Wakes a box that sleeps or shows its screensaver, and gives its screen the moment that takes before it opens an app.
+/// The key does nothing to one that is awake, but takes a while.
+pub(crate) const WAKE: &str = "dumpsys power | grep -q mWakefulness=Awake || { input keyevent KEYCODE_WAKEUP; echo woken; sleep 1; }";
+
 /// Opens an app as the home screen does; `None` for what is no package.
 pub(crate) fn open(package: &str) -> Option<String> {
-    is_package(package).then(|| format!("monkey --pct-syskeys 0 -p {package} -c android.intent.category.LEANBACK_LAUNCHER 1"))
+    is_package(package).then(|| format!("{WAKE}; monkey --pct-syskeys 0 -p {package} -c android.intent.category.LEANBACK_LAUNCHER 1"))
 }
 
 /// Whether the answer to `open` says that it did.
@@ -45,6 +51,8 @@ pub(crate) struct Session {
     pub(crate) subtitle: String,
     pub(crate) paused: bool,
     pub(crate) position: Duration,
+    /// Whose music it is, when the app plays some.
+    pub(crate) song: Option<Song>,
 }
 
 /// `PlaybackState`'s numbers for what can be shown as playing: also winding, buffering and skipping.
@@ -107,10 +115,29 @@ fn session(package: &str, state: &State, text: &str, up: Option<i64>) -> Option<
         return None;
     }
     let description = text.split_once("description=").map_or("", |(_, description)| description);
+    let (title, subtitle, song) = if apps::is_music(package) { of_music(description) } else { of_anything(description) };
+    Some(Session { package: package.into(), title, subtitle, paused, position: state.position(up), song })
+}
+
+fn said(part: &str) -> &str {
+    if part == "null" { "" } else { part.trim() }
+}
+
+fn of_anything(description: &str) -> (String, String, Option<Song>) {
     // From the right: a comma is likelier in a title than in what follows it.
-    let mut parts = description.rsplitn(3, ", ").skip(1).map(|part| if part == "null" { "" } else { part.trim() });
+    let mut parts = description.rsplitn(3, ", ").skip(1).map(said);
     let (subtitle, title) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
-    Some(Session { package: package.into(), title: title.into(), subtitle: subtitle.into(), paused, position: state.position(up) })
+    (title.into(), subtitle.into(), None)
+}
+
+/// Music comes as its title, its artists and its album.
+fn of_music(description: &str) -> (String, String, Option<Song>) {
+    // From both ends: a comma is likelier between the artists than in anything else.
+    let (title, rest) = description.split_once(", ").unwrap_or((description, ""));
+    let (artist, album) = rest.rsplit_once(", ").unwrap_or((rest, ""));
+    let song = Song { artist: said(artist).into(), album: said(album).into() };
+    let under = [song.artist.as_str(), song.album.as_str()].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · ");
+    (said(title).into(), under, Some(song).filter(|song| !song.artist.is_empty()))
 }
 
 #[cfg(test)]
@@ -119,7 +146,8 @@ mod tests {
 
     #[test]
     fn only_a_packages_name_reaches_the_shell() {
-        assert_eq!(open("com.netflix.ninja").as_deref(), Some("monkey --pct-syskeys 0 -p com.netflix.ninja -c android.intent.category.LEANBACK_LAUNCHER 1"));
+        let line = open("com.netflix.ninja").unwrap();
+        assert_eq!(line.strip_prefix(WAKE), Some("; monkey --pct-syskeys 0 -p com.netflix.ninja -c android.intent.category.LEANBACK_LAUNCHER 1"));
         for bad in ["", "netflix", "a.b; reboot", "a.b\nreboot", "a.$(reboot)", "a.b/.C", "-p.x", ".a.b", "a.b c", "a.ü"] {
             assert_eq!(open(bad), None, "{bad:?}");
         }
@@ -127,7 +155,7 @@ mod tests {
 
     #[test]
     fn an_app_that_is_not_there_was_not_opened() {
-        assert!(opened("  bash arg: -p\nEvents injected: 1\n## Network stats: elapsed time=12ms\n"));
+        assert!(opened("  bash arg: -p\nEvents injected: 1\n## Network stats: elapsed time=12ms\n") && opened("woken\r\nEvents injected: 1\r\n"));
         assert!(!opened("** No activities found to run, monkey aborted.\n"));
         assert!(!opened("/system/bin/sh: monkey: not found\n"));
     }
@@ -170,10 +198,23 @@ mod tests {
         let all = answer(&[quiet, paused.clone()]);
         assert_eq!(playing(&all, Some("com.google.android.tvlauncher")), None);
         let shown = playing(&all, Some("com.spotify.tv.android")).unwrap();
-        assert_eq!((shown.title.as_str(), shown.subtitle.as_str(), shown.paused, shown.position), ("Song", "Band", true, Duration::from_secs(30)));
+        assert_eq!((shown.title.as_str(), shown.subtitle.as_str(), shown.paused, shown.position), ("Song", "Band · Album", true, Duration::from_secs(30)));
         let plays = record("a.b", &state("3", -1, 1.0, 0), "size=1, description=Radio, null, null");
         let both = playing(&answer(&[paused, plays]), Some("com.spotify.tv.android")).unwrap();
         assert_eq!((both.title.as_str(), both.position), ("Radio", Duration::ZERO), "what plays goes before what is paused");
+    }
+
+    #[test]
+    fn music_is_told_with_its_artists_and_its_album() {
+        let on = |package: &str, description: &str| {
+            let session = playing(&answer(&[record(package, &state("3", 0, 1.0, 0), &format!("size=5, description={description}"))]), None).unwrap();
+            (session.title, session.subtitle, session.song.map(|s| (s.artist, s.album)))
+        };
+        let song = |artist: &str, album: &str| Some((artist.to_string(), album.to_string()));
+        assert_eq!(on("com.spotify.tv.android", "Save Your Tears, The Weeknd, Ariana Grande, After Hours (Deluxe)"), ("Save Your Tears".into(), "The Weeknd, Ariana Grande · After Hours (Deluxe)".into(), song("The Weeknd, Ariana Grande", "After Hours (Deluxe)")));
+        assert_eq!(on("com.aspiro.tidal", "Oye Como Va, Santana, null"), ("Oye Como Va".into(), "Santana".into(), song("Santana", "")));
+        assert_eq!(on("com.spotify.tv.android", "A podcast, null, null"), ("A podcast".into(), String::new(), None));
+        assert_eq!(on("com.example.films", "Hello, Dolly!, Gene Kelly, null"), ("Hello, Dolly!".into(), "Gene Kelly".into(), None), "a film is none");
     }
 
     #[test]

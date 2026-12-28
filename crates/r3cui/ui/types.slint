@@ -25,6 +25,7 @@ export enum MenuItem {
     wifi,
     integrations,
     hardware,
+    now-playing,
     language,
     system,
     lab,
@@ -76,6 +77,8 @@ export enum PageId {
     time-region,
     time-zone,
     set-time,
+    // The look of Now Playing.
+    look,
     // The first-run tour.
     onboarding,
 }
@@ -316,6 +319,30 @@ export struct GridTile {
     down: int,
     left: int,
     right: int,
+}
+
+// Whose library is beside the screen of a TV box: the app that is open there. And why the library is not to be had, if so.
+export struct Owner {
+    name: string,
+    icon: string,
+    // The colour of its mark; none for artwork.
+    tint: color,
+    trouble: string,
+}
+
+// How Now Playing shares the screen between the picture and the rest: the picture from edge to edge with the buttons over its
+// lower part, the whole picture with everything under it, or the picture alone, with the buttons once it is touched.
+export enum NowLook { edge, whole, picture }
+
+// An input's own screen, and the pages beside it.
+export enum Side { screen, library, apps }
+
+// An app pinned for a TV box. While the icon its store shows is not there, its logo stands for it, or else its name.
+export struct PinnedApp {
+    name: string,
+    picture: image,
+    mark: string,
+    tint: color,
 }
 
 export struct InputRow {

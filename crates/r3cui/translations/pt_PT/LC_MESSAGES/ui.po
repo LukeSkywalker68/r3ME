@@ -31,6 +31,10 @@ msgstr "Wi-Fi"
 msgid "Hardware"
 msgstr "Hardware"
 
+#: ui/globals/menu.slint ui/pages/look.slint
+msgid "Now Playing"
+msgstr "A reproduzir"
+
 #: ui/globals/menu.slint ui/pages/language.slint
 msgid "Language"
 msgstr "Idioma"
@@ -74,6 +78,30 @@ msgstr "Suspender após"
 #: ui/globals/power-saving.slint
 msgid "Wake on pick-up"
 msgstr "Acordar ao levantar"
+
+#: ui/globals/prefs.slint
+msgid "Edge to edge"
+msgstr "De ponta a ponta"
+
+#: ui/globals/prefs.slint
+msgid "Whole picture"
+msgstr "Imagem completa"
+
+#: ui/globals/prefs.slint
+msgid "Only the picture"
+msgstr "Só a imagem"
+
+#: ui/globals/prefs.slint
+msgid "As large as the screen, with the buttons over its lower part."
+msgstr "Tão grande como o ecrã, com os botões sobre a parte inferior."
+
+#: ui/globals/prefs.slint
+msgid "Nothing covers it. The buttons are under it, in one row."
+msgstr "Nada a tapa. Os botões estão por baixo, numa fila."
+
+#: ui/globals/prefs.slint
+msgid "The buttons come when you touch it, and go after some seconds."
+msgstr "Os botões aparecem quando lhe tocas e desaparecem ao fim de alguns segundos."
 
 #: ui/globals/statistics.slint
 msgid "If enabled, your remote sends a heartbeat once a day while it's on, with {0}'s version and a random ID. This helps me gauge how many people are using {0}."
@@ -651,6 +679,18 @@ msgstr "Definições"
 msgid "Band"
 msgstr "Banda"
 
+#: ui/stage/apps-page.slint
+msgid "Add"
+msgstr "Adicionar"
+
+#: ui/stage/apps-page.slint src/app/integrations.rs
+msgid "Apps"
+msgstr "Apps"
+
+#: ui/stage/apps-page.slint
+msgid "Pin the apps you open most, for one touch from here."
+msgstr "Afixa as apps que mais abres e abre-as aqui com um toque."
+
 #: ui/stage/library.slint
 msgid "Now playing"
 msgstr "A reproduzir"
@@ -666,6 +706,10 @@ msgstr "{}  ·  em pausa"
 #: ui/stage/playing-screen.slint
 msgid "{}  ·  {}"
 msgstr "{}  ·  {}"
+
+#: ui/stage/playing-screen.slint
+msgid "Library"
+msgstr "Biblioteca"
 
 #: ui/widgets/hold-page.slint
 msgid "Back cancels"
@@ -876,6 +920,10 @@ msgid "None"
 msgstr "Nenhum"
 
 #: src/app/integrations.rs
+msgid "Add apps"
+msgstr "Adicionar apps"
+
+#: src/app/integrations.rs
 msgid "Icon"
 msgstr "Ícone"
 
@@ -980,6 +1028,10 @@ msgid "Add a device for it first"
 msgstr "Adicione primeiro um dispositivo para isso"
 
 #: src/app/integrations.rs
+msgid "These are the usual ones. For those it has, turn on {} under Integrations, {}."
+msgstr "Estas são as habituais. Para ver as que tem, liga {} em Integrações, {}."
+
+#: src/app/integrations.rs
 msgid "Unknown type"
 msgstr "Tipo desconhecido"
 
@@ -1036,12 +1088,36 @@ msgid "Learned from another remote"
 msgstr "Aprendidas de outro comando"
 
 #: src/app/integrations.rs
+msgid "A swipe away from its input"
+msgstr "A um deslize da sua entrada"
+
+#: src/app/integrations.rs
 msgid "Pick it there for the inputs and power"
 msgstr "Escolha-a lá para as entradas e a alimentação"
 
 #: src/app/integrations.rs
 msgid "Remove {}"
 msgstr "Remover {}"
+
+#: src/app/integrations.rs
+msgid "{} of {}"
+msgstr "{} de {}"
+
+#: src/app/integrations.rs
+msgid "Move up"
+msgstr "Subir"
+
+#: src/app/integrations.rs
+msgid "Move down"
+msgstr "Descer"
+
+#: src/app/integrations.rs
+msgid "Remove"
+msgstr "Remover"
+
+#: src/app/integrations.rs
+msgid "Nothing found"
+msgstr "Nada encontrado"
 
 #: src/app/integrations.rs
 msgid "Contacting {}…"
@@ -1086,14 +1162,6 @@ msgstr "Oculta"
 #: src/app/integrations.rs
 msgid "Show in the list"
 msgstr "Mostrar na lista"
-
-#: src/app/integrations.rs
-msgid "Move up"
-msgstr "Subir"
-
-#: src/app/integrations.rs
-msgid "Move down"
-msgstr "Descer"
 
 #: src/app/integrations.rs
 msgid "Where the buttons go"
@@ -1148,10 +1216,6 @@ msgid "No action"
 msgstr ""
 
 #: src/app/integrations.rs
-msgid "Remove"
-msgstr ""
-
-#: src/app/integrations.rs
 msgid "When held"
 msgstr ""
 
@@ -1162,10 +1226,6 @@ msgstr "Carregar um logótipo"
 #: src/app/integrations.rs
 msgid "{} · offline"
 msgstr "{} · offline"
-
-#: src/app/integrations.rs
-msgid "Nothing found"
-msgstr "Nada encontrado"
 
 #: src/app/integrations.rs
 msgid "Wrong code"

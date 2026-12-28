@@ -127,7 +127,7 @@ async fn a_title_plays_on_the_tv_where_it_was_left_and_can_be_told_everything() 
         assert_eq!((m.audio.iter().map(|t| t.label.as_str()).collect::<Vec<_>>(), m.audio_current, m.format.as_str()), (vec!["English (Atmos)", "Dutch"], Some(0), "truehd Atmos 8 channels"));
         assert_eq!((m.subtitles.iter().map(|t| t.label.as_str()).collect::<Vec<_>>(), m.subtitle_current), (vec!["English", "Dutch · Forced"], None));
         assert_eq!(m.on, Some(r3cui_sdk::spot::Spot::new("192.0.2.28", "Nvidia Shield")));
-        assert!(m.poster.contains("MaxHeight=600") && m.backdrop.contains("Backdrop/0"));
+        assert!(m.poster.contains("MaxHeight=720") && m.backdrop.contains("Backdrop/0"));
 
         on.ui.send(UiIntent::PlayPause);
         eventually("paused", || fake.state().told.contains(&"Pause".to_string())).await;
@@ -173,6 +173,24 @@ async fn a_closed_app_is_opened_on_the_box_and_told_then() {
         on.ui.send(UiIntent::Select);
         eventually("its app is opened", || on.shield.opened() == [link]).await;
         fake.tv("SHIELD", "192.0.2.28");
+        on.media(|m| m.title == "A film 000").await;
+    }
+}
+
+#[tokio::test]
+async fn on_an_apple_tv_the_app_goes_by_its_name_there() {
+    for (flavour, app) in [(Flavour::Jellyfin, "org.jellyfin.swiftfin"), (Flavour::Emby, "emby.media.emby-tvos")] {
+        let fake = FakeJellyfin::start(flavour).await;
+        let mut on = on(&fake).await;
+        let a_box = |id: &str, name: &str, address: &str, watched| LinkBox { id: id.into(), name: name.into(), address: address.into(), watched, ..Default::default() };
+        on.shield.set(vec![a_box("shield", "Nvidia Shield", "192.0.2.28", false), a_box("appletv", "Apple TV", "192.0.2.40", true)]);
+        on.ui.send(UiIntent::Picked);
+        eventually("it is opened", || on.shield.opened_on() == [("appletv".to_string(), app.to_string())]).await;
+        assert!(spec(flavour).speaks_for(app), "and is known by it");
+        on.open(2, "MOVIES").await;
+        on.ui.send(UiIntent::Select);
+        eventually("for a title too", || on.shield.opened().len() == 2).await;
+        fake.tv("Living room", "192.0.2.40");
         on.media(|m| m.title == "A film 000").await;
     }
 }

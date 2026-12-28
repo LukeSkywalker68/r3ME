@@ -1,0 +1,29 @@
+import { Theme, Motion } from "../theme.slint";
+
+// A touch on something that lies on a page: a tap, or on its way to the side, for whoever turns the pages. That is no tap.
+export component Tap inherits TouchArea {
+    callback tapped();
+    // A finger goes to the side, by so much, and is let go there.
+    callback aside(length);
+    callback let-go(length);
+    property <bool> sideways;
+    // Measured on the screen: a page goes along with the finger.
+    property <length> began;
+    property <length> aside-by: self.absolute-position.x + self.mouse-x - self.began;
+    mouse-cursor: Theme.cursor;
+    pointer-event(e) => {
+        if (e.kind == PointerEventKind.down) {
+            self.sideways = false;
+            self.began = self.absolute-position.x + self.mouse-x;
+        } else if (self.sideways && (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel)) {
+            root.let-go(e.kind == PointerEventKind.up ? self.aside-by : 0px);
+        }
+    }
+    moved => {
+        if (Motion.is-aside(self.aside-by, self.mouse-y - self.pressed-y)) { self.sideways = true; }
+        if (self.sideways) { root.aside(self.aside-by); }
+    }
+    clicked => {
+        if (!self.sideways) { root.tapped(); }
+    }
+}

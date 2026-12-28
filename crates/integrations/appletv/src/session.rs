@@ -1,5 +1,6 @@
 //! The running connection: connects (and reconnects, backing off), verifies the pairing, opens the TV-remote
-//! session as pyatv does, and from then on sends what it is asked to and publishes `TvState`.
+//! session as pyatv does, and from then on sends what it is asked to and publishes `TvState`. The icons of the TV's apps
+//! are asked for as Apple's own remote does, which ratv found out (see `playing`).
 
 use crate::channel::Channel;
 use crate::credentials::Credentials;
@@ -17,7 +18,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 use tokio::net::TcpStream;
-use tokio::sync::{mpsc, watch, Notify};
+use tokio::sync::{mpsc, oneshot, watch, Notify};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 /// The TV says nothing while nothing happens, so a vanished one is noticed by TCP itself: probes after this much
@@ -35,7 +36,18 @@ enum Command {
     Press(HidCommand),
     Media(MediaCommand),
     Skip(i32),
-    Launch(String),
+    Launch(String, oneshot::Sender<Answer>),
+    /// Asks for apps, and hands the answer over.
+    Apps(Value, oneshot::Sender<Answer>),
+}
+
+/// What the TV said to a request, or how it refused it.
+type Answer = std::result::Result<Value, String>;
+
+/// What becomes of an answer that nobody stops for: it is made sense of by what was asked, or handed over.
+enum Awaited {
+    Here(&'static str),
+    There(&'static str, oneshot::Sender<Answer>),
 }
 
 type Outbox = Arc<Mutex<Option<mpsc::UnboundedSender<Command>>>>;
@@ -84,9 +96,48 @@ impl AppleTvHandle {
         self.send(Command::Skip(seconds))
     }
 
-    /// Opens an app by its bundle identifier (`com.netflix.Netflix`), or a URL in whichever app claims it.
-    pub fn launch(&self, bundle_id_or_url: &str) -> Result<()> {
-        self.send(Command::Launch(bundle_id_or_url.into()))
+    /// Opens an app by its bundle identifier (`com.netflix.Netflix`), or a URL in whichever app claims it. What comes back
+    /// hears whether the TV did, which some never say.
+    pub fn launch(&self, bundle_id_or_url: &str) -> Result<oneshot::Receiver<Answer>> {
+        let (answer, answered) = oneshot::channel();
+        self.send(Command::Launch(bundle_id_or_url.into(), answer))?;
+        Ok(answered)
+    }
+
+    /// The apps the TV has: their bundle identifiers, in order, and their names. `None` when it cannot be asked.
+    pub async fn apps(&self) -> Option<Vec<(String, String)>> {
+        let named = |(id, name): &(Value, Value)| Some((id.as_str()?.to_string(), name.as_str()?.to_string()));
+        let mut apps: Vec<(String, String)> = self.ask_for_apps(content([])).await?.entries().iter().filter_map(named).collect();
+        apps.sort();
+        Some(apps).filter(|all| !all.is_empty())
+    }
+
+    /// The icon of an app, as the TV's home screen has it: a wide PNG. `None` from a TV too old to hand it over.
+    pub async fn app_icon(&self, bundle: &str) -> Option<Vec<u8>> {
+        // A TV tells of them by their places, which are in the order of their identifiers.
+        let apps = self.apps().await?;
+        let place = apps.iter().position(|(id, _)| id == bundle)?;
+        for at in std::iter::once(place).chain((0..apps.len()).filter(|at| *at != place)) {
+            let (id, icon) = self.app_at(at).await?;
+            if id == bundle {
+                return icon;
+            }
+        }
+        None
+    }
+
+    async fn app_at(&self, place: usize) -> Option<(String, Option<Vec<u8>>)> {
+        // One at a time: the pictures of a dozen make an answer longer than a TV's messages may be.
+        let which = [(key::INCLUDE_METADATA, Value::Bool(true)), (key::RANGE_START, Value::from(place.to_string())), (key::RANGE_COUNT, Value::from("1")), (key::USE_PNG, Value::Bool(true))];
+        let answer = self.ask_for_apps(content(which)).await?;
+        let (id, about) = answer.get(key::APP_INFOS)?.entries().first()?;
+        Some((id.as_str()?.to_string(), about.get(key::APP_IMAGE).and_then(Value::as_data).map(<[u8]>::to_vec)))
+    }
+
+    async fn ask_for_apps(&self, which: Value) -> Option<Value> {
+        let (answer, answered) = oneshot::channel();
+        self.send(Command::Apps(which, answer)).ok()?;
+        tokio::time::timeout(REQUEST_TIMEOUT, answered).await.ok()?.ok()?.ok()
     }
 
     fn send(&self, command: Command) -> Result<()> {
@@ -156,8 +207,8 @@ async fn follow(endpoint: &mut Endpoint, credentials: &Credentials, state: &watc
 struct Session<'a> {
     channel: Channel<TcpStream>,
     next_xid: u64,
-    /// Requests not waited for, by transaction: what they asked, to make sense of the answer.
-    waiting: HashMap<u64, &'static str>,
+    /// Requests not waited for, by transaction.
+    waiting: HashMap<u64, Awaited>,
     now_playing: NowPlaying,
     state: &'a watch::Sender<TvState>,
 }
@@ -174,8 +225,12 @@ impl Session<'_> {
 
     /// Sends a request and leaves its answer to `take`.
     async fn ask(&mut self, what: &'static str, content: Value) -> Result<u64> {
+        self.ask_for(what, content, Awaited::Here(what)).await
+    }
+
+    async fn ask_for(&mut self, what: &'static str, content: Value, awaited: Awaited) -> Result<u64> {
         let xid = self.xid();
-        self.waiting.insert(xid, what);
+        self.waiting.insert(xid, awaited);
         self.channel.send(frame::ENCRYPTED_OPACK, &request(what, content, xid)).await?;
         Ok(xid)
     }
@@ -257,10 +312,16 @@ impl Session<'_> {
             }
             Some(kind::RESPONSE) => {
                 let Some(asked) = message.get(key::XID).and_then(Value::as_u64).and_then(|xid| self.waiting.remove(&xid)) else { return };
-                if let Some(error) = message.get(key::ERROR_MESSAGE).and_then(Value::as_str) {
-                    tracing::debug!("appletv: {asked} failed: {error}");
-                } else if asked == name::FETCH_ATTENTION {
-                    self.set_attention(attention());
+                let said = message.get(key::ERROR_MESSAGE).and_then(Value::as_str).map(String::from);
+                let error = said.or_else(|| message.get(key::ERROR_CODE).and_then(Value::as_u64).filter(|code| *code != 0).map(|code| format!("error {code}")));
+                if let (Awaited::Here(what) | Awaited::There(what, _), Some(error)) = (&asked, &error) {
+                    tracing::debug!("appletv: {what} failed: {error}");
+                }
+                match (asked, error) {
+                    (Awaited::Here(name::FETCH_ATTENTION), None) => self.set_attention(attention()),
+                    (Awaited::Here(_), _) => {}
+                    (Awaited::There(_, answer), None) => drop(answer.send(Ok(body.cloned().unwrap_or(Value::Null)))),
+                    (Awaited::There(_, answer), Some(error)) => drop(answer.send(Err(error))),
                 }
             }
             _ => {}
@@ -278,7 +339,10 @@ impl Session<'_> {
         match self.now_playing.apply(archive, Instant::now(), SystemTime::now()) {
             Ok(()) => {
                 let playing = self.now_playing.playing();
-                self.state.send_if_modified(|s| std::mem::replace(&mut s.playing, playing.clone()) != playing);
+                self.state.send_if_modified(|s| {
+                    let is_first = !std::mem::replace(&mut s.told, true);
+                    std::mem::replace(&mut s.playing, playing.clone()) != playing || is_first
+                });
             }
             Err(e) => tracing::debug!("appletv: what is playing could not be read: {e}"),
         }
@@ -299,9 +363,12 @@ impl Session<'_> {
             Command::Skip(seconds) => {
                 self.ask(name::MEDIA, content([(key::MEDIA_COMMAND, Value::Int(MediaCommand::SkipBy.code())), (key::SKIP_SECONDS, Value::Float(f64::from(seconds)))])).await?;
             }
-            Command::Launch(target) => {
+            Command::Launch(target, answer) => {
                 let by = if target.contains("://") { key::URL } else { key::BUNDLE_ID };
-                self.ask(name::LAUNCH_APP, content([(by, Value::from(target))])).await?;
+                self.ask_for(name::LAUNCH_APP, content([(by, Value::from(target))]), Awaited::There(name::LAUNCH_APP, answer)).await?;
+            }
+            Command::Apps(which, answer) => {
+                self.ask_for(name::FETCH_APPS, which, Awaited::There(name::FETCH_APPS, answer)).await?;
             }
         }
         Ok(())

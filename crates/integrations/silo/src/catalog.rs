@@ -11,7 +11,7 @@ use tokio::task::JoinSet;
 /// The widths the pictures are drawn at, so the server sends its nearest size up.
 const WALL_POSTER: &str = "136";
 const WALL_STILL: &str = "272";
-const STAGE_POSTER: &str = "384";
+const STAGE_POSTER: &str = "480";
 const STAGE_BACKDROP: &str = "300";
 /// The big picture over the first list is 372 high, and only its sides are cut.
 const BIG_PICTURE: &str = "661";

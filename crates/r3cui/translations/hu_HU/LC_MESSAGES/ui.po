@@ -31,6 +31,10 @@ msgstr "Wi-Fi"
 msgid "Hardware"
 msgstr "Hardver"
 
+#: ui/globals/menu.slint ui/pages/look.slint
+msgid "Now Playing"
+msgstr "Most játszott"
+
 #: ui/globals/menu.slint ui/pages/language.slint
 msgid "Language"
 msgstr "Nyelv"
@@ -74,6 +78,30 @@ msgstr "Alvó mód"
 #: ui/globals/power-saving.slint
 msgid "Wake on pick-up"
 msgstr "Ébresztés felemeléskor"
+
+#: ui/globals/prefs.slint
+msgid "Edge to edge"
+msgstr "Széltől szélig"
+
+#: ui/globals/prefs.slint
+msgid "Whole picture"
+msgstr "Teljes kép"
+
+#: ui/globals/prefs.slint
+msgid "Only the picture"
+msgstr "Csak a kép"
+
+#: ui/globals/prefs.slint
+msgid "As large as the screen, with the buttons over its lower part."
+msgstr "Akkora, mint a képernyő, a gombok az alsó részén vannak."
+
+#: ui/globals/prefs.slint
+msgid "Nothing covers it. The buttons are under it, in one row."
+msgstr "Semmi sem takarja. A gombok alatta vannak, egy sorban."
+
+#: ui/globals/prefs.slint
+msgid "The buttons come when you touch it, and go after some seconds."
+msgstr "A gombok érintésre megjelennek, és néhány másodperc múlva eltűnnek."
 
 #: ui/globals/statistics.slint
 msgid "If enabled, your remote sends a heartbeat once a day while it's on, with {0}'s version and a random ID. This helps me gauge how many people are using {0}."
@@ -651,6 +679,18 @@ msgstr "Beállítások"
 msgid "Band"
 msgstr "Sáv"
 
+#: ui/stage/apps-page.slint
+msgid "Add"
+msgstr "Hozzáadás"
+
+#: ui/stage/apps-page.slint src/app/integrations.rs
+msgid "Apps"
+msgstr "Alkalmazások"
+
+#: ui/stage/apps-page.slint
+msgid "Pin the apps you open most, for one touch from here."
+msgstr "Rögzítsd a leggyakrabban használt alkalmazásokat, hogy innen egy érintéssel megnyíljanak."
+
 #: ui/stage/library.slint
 msgid "Now playing"
 msgstr "Most játszott"
@@ -666,6 +706,10 @@ msgstr "{}  ·  szüneteltetve"
 #: ui/stage/playing-screen.slint
 msgid "{}  ·  {}"
 msgstr "{}  ·  {}"
+
+#: ui/stage/playing-screen.slint
+msgid "Library"
+msgstr "Könyvtár"
 
 #: ui/widgets/hold-page.slint
 msgid "Back cancels"
@@ -876,6 +920,10 @@ msgid "None"
 msgstr "Nincs"
 
 #: src/app/integrations.rs
+msgid "Add apps"
+msgstr "Alkalmazások hozzáadása"
+
+#: src/app/integrations.rs
 msgid "Icon"
 msgstr "Ikon"
 
@@ -980,6 +1028,10 @@ msgid "Add a device for it first"
 msgstr "Előbb adj hozzá egy erre való eszközt"
 
 #: src/app/integrations.rs
+msgid "These are the usual ones. For those it has, turn on {} under Integrations, {}."
+msgstr "Ezek a szokásosak. A telepítettekhez kapcsold be: {}, az Integrációk, {} alatt."
+
+#: src/app/integrations.rs
 msgid "Unknown type"
 msgstr "Ismeretlen típus"
 
@@ -1036,12 +1088,36 @@ msgid "Learned from another remote"
 msgstr "Másik távirányítóról tanulva"
 
 #: src/app/integrations.rs
+msgid "A swipe away from its input"
+msgstr "Egy húzásra a bemenetétől"
+
+#: src/app/integrations.rs
 msgid "Pick it there for the inputs and power"
 msgstr "Ott válaszd ki a bemenetekhez és a be/kikapcsoláshoz"
 
 #: src/app/integrations.rs
 msgid "Remove {}"
 msgstr "Eltávolítás: {}"
+
+#: src/app/integrations.rs
+msgid "{} of {}"
+msgstr "{} / {}"
+
+#: src/app/integrations.rs
+msgid "Move up"
+msgstr "Feljebb"
+
+#: src/app/integrations.rs
+msgid "Move down"
+msgstr "Lejjebb"
+
+#: src/app/integrations.rs
+msgid "Remove"
+msgstr "Eltávolítás"
+
+#: src/app/integrations.rs
+msgid "Nothing found"
+msgstr "Nincs találat"
 
 #: src/app/integrations.rs
 msgid "Contacting {}…"
@@ -1086,14 +1162,6 @@ msgstr "Rejtett"
 #: src/app/integrations.rs
 msgid "Show in the list"
 msgstr "Megjelenítés a listában"
-
-#: src/app/integrations.rs
-msgid "Move up"
-msgstr "Feljebb"
-
-#: src/app/integrations.rs
-msgid "Move down"
-msgstr "Lejjebb"
 
 #: src/app/integrations.rs
 msgid "Where the buttons go"
@@ -1148,10 +1216,6 @@ msgid "No action"
 msgstr ""
 
 #: src/app/integrations.rs
-msgid "Remove"
-msgstr ""
-
-#: src/app/integrations.rs
 msgid "When held"
 msgstr ""
 
@@ -1162,10 +1226,6 @@ msgstr "Logó feltöltése"
 #: src/app/integrations.rs
 msgid "{} · offline"
 msgstr "{} · offline"
-
-#: src/app/integrations.rs
-msgid "Nothing found"
-msgstr "Nincs találat"
 
 #: src/app/integrations.rs
 msgid "Wrong code"

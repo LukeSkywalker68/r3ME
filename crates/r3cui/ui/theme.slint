@@ -211,8 +211,18 @@ export global Motion {
     // How long a library takes to come in, all of it; and how long one big picture over its cards takes to become the next.
     out property <duration> library-in: 1300ms;
     out property <duration> scene: 900ms;
+    // Turning to a page beside the input's own screen, and how far a finger has to take one for that.
+    out property <duration> turn: 340ms;
+    out property <length> turn-by: 70px;
+    // How far a finger may slip on something and still mean that.
+    out property <length> slip: 24px;
+    pure public function is-still(x: length, y: length) -> bool { abs(x) <= Motion.slip && abs(y) <= Motion.slip }
+    // Whether a finger that has gone this far is on its way to the side: then it is no tap, and moves nothing up or down.
+    pure public function is-aside(x: length, y: length) -> bool { abs(x) > Motion.slip && abs(x) > abs(y) }
     // How long a finger rests on something before that is more than a tap.
     out property <duration> touch-hold: 450ms;
+    // How long the buttons stay over a picture that has the screen to itself, once it was touched.
+    out property <duration> buttons-stay: 5s;
     // How long an activity is under way before the screen says how far it is.
     out property <duration> activity-lag: 250ms;
     // How long a notice (a key whose role is not set up) stays once the key is let go.

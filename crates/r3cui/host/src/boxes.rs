@@ -23,6 +23,11 @@ struct Found {
     boxes: Vec<(LinkBox, Arc<dyn Driver>)>,
     /// The input on now.
     input: Option<Input>,
+    /// The box the last input was about that was about one, by its id. The user who goes on to an input of a media server
+    /// still sits in front of that.
+    last: Option<String>,
+    /// The library of the app in front there is beside its screen.
+    has_library: bool,
 }
 
 /// One that looks at a box, until dropped.
@@ -46,6 +51,26 @@ fn is_set_up(driver: &dyn Driver) -> bool {
     !matches!(driver.status().borrow().health, Health::NotSetUp | Health::NotPaired)
 }
 
+impl Found {
+    /// The boxes that can be told.
+    fn ready(&self) -> Vec<LinkBox> {
+        self.boxes.iter().filter(|(_, d)| is_set_up(d.as_ref())).map(|(b, _)| b.clone()).collect()
+    }
+
+    /// The one of them that the input on now is about.
+    fn about(&self, ready: &[LinkBox]) -> Option<String> {
+        let input = self.input.as_ref()?;
+        let only = |which: &dyn Fn(&LinkBox) -> bool| {
+            let mut these = ready.iter().filter(|b| which(b));
+            these.next().filter(|_| these.next().is_none())
+        };
+        let has = |slot: &Option<String>, b: &LinkBox| slot.as_ref() == Some(&b.id);
+        let called = |b: &LinkBox| is_called_after(&input.id, &b.name) || is_called_after(&input.name, &b.name);
+        let one = only(&|b| has(&input.remote, b)).or_else(|| only(&|b| has(&input.ui, b))).or_else(|| only(&called));
+        one.map(|b| b.id.clone())
+    }
+}
+
 impl Boxes {
     /// Every box there is, with its driver.
     pub(crate) fn set(&self, boxes: Vec<(LinkBox, Arc<dyn Driver>)>) {
@@ -57,6 +82,15 @@ impl Boxes {
         if found.input.as_ref() != input {
             found.input = input.cloned();
         }
+        // One that cannot be told yet counts too, or the box before it would stay the one watched.
+        let every: Vec<LinkBox> = found.boxes.iter().map(|(b, _)| b.clone()).collect();
+        if let Some(on) = found.about(&found.ready()).or_else(|| found.about(&every)) {
+            found.last = Some(on);
+        }
+    }
+
+    pub(crate) fn have_library(&self, yes: bool) {
+        self.found.lock().unwrap().has_library = yes;
     }
 
     pub(crate) fn looked_at(&self) -> watch::Receiver<Lookers> {
@@ -71,17 +105,12 @@ impl Boxes {
 impl Links for Boxes {
     fn boxes(&self) -> Vec<LinkBox> {
         let found = self.found.lock().unwrap();
-        let mut ready: Vec<LinkBox> = found.boxes.iter().filter(|(_, d)| is_set_up(d.as_ref())).map(|(b, _)| b.clone()).collect();
-        let Some(input) = &found.input else { return ready };
-        let only = |which: &dyn Fn(&LinkBox) -> bool| {
-            let mut these = (0..ready.len()).filter(|at| which(&ready[*at]));
-            these.next().filter(|_| these.next().is_none())
-        };
-        let has = |slot: &Option<String>, b: &LinkBox| slot.as_ref() == Some(&b.id);
-        let called = |b: &LinkBox| is_called_after(&input.id, &b.name) || is_called_after(&input.name, &b.name);
-        let watched = only(&|b| has(&input.remote, b)).or_else(|| only(&|b| has(&input.ui, b))).or_else(|| only(&called));
-        if let Some(at) = watched {
-            ready[at].watched = true;
+        let mut ready = found.ready();
+        let about = found.about(&ready);
+        let here = about.is_some() && found.has_library;
+        let watched = about.as_ref().or(found.last.as_ref());
+        if let Some(b) = ready.iter_mut().find(|b| Some(&b.id) == watched) {
+            (b.watched, b.here) = (true, here);
         }
         ready
     }
@@ -135,6 +164,7 @@ mod tests {
         m.add_driver(FAKE_PAIRABLE.id, Default::default());
         let den = m.add_input("Den", Some(FAKE_PAIRABLE.id.into()), None).unwrap();
         let named = m.add_input("PAIRABLE 4K", None, None).unwrap();
+        let living = m.add_input("Living room", Some(FAKE_PLAYER.id.into()), None).unwrap();
         let other = m.add_input("Tuner", None, None).unwrap();
         m.set_slot(&other, Slot::Ui, Some(FAKE_GLOBAL.id.into()));
         host.apply(m);
@@ -143,10 +173,17 @@ mod tests {
             host.show(input.as_ref(), true);
             links.boxes().into_iter().filter(|b| b.watched).map(|b| b.name).collect::<Vec<_>>()
         };
+        assert!(on(&mut host, &other).is_empty(), "which of the two is not known yet");
         assert_eq!(on(&mut host, &den), ["Pairable"], "it has the input's buttons");
         assert_eq!(on(&mut host, &named), ["Pairable"], "the input is called after it");
         assert_eq!(links.open(FAKE_PAIRABLE.id, "app://2").unwrap().await, Ok(()));
-        assert!(on(&mut host, &other).is_empty(), "which of the two is not known");
+        assert_eq!(on(&mut host, &other), ["Pairable"], "still the one in front of the user");
+        assert_eq!(on(&mut host, &living), ["Fake"]);
+        assert_eq!(on(&mut host, &other), ["Fake"]);
+        fakes.get(FAKE_PAIRABLE.id).set_status(Status::new(Health::NotPaired));
+        assert!(on(&mut host, &den).is_empty() && on(&mut host, &other).is_empty(), "not the one before it: that is another TV");
+        fakes.get(FAKE_PAIRABLE.id).set_status(Status::new(Health::Up));
+        assert_eq!((on(&mut host, &other), on(&mut host, &living)), (vec!["Pairable".to_string()], vec!["Fake".to_string()]));
         assert_eq!((names().len(), player.links_opened(), fakes.get(FAKE_PAIRABLE.id).links_opened()), (2, vec!["app://1".to_string()], vec!["app://2".to_string()]));
     }
 }

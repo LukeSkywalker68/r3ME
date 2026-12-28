@@ -265,7 +265,7 @@ struct Shield {
 const SHIELD: &str = "Nvidia Shield";
 
 fn a_box(name: &str, address: &str, watched: bool) -> LinkBox {
-    LinkBox { id: name.into(), name: name.into(), address: address.into(), watched, viewer: None }
+    LinkBox { id: name.into(), name: name.into(), address: address.into(), watched, ..Default::default() }
 }
 
 impl Links for Shield {
@@ -781,6 +781,87 @@ async fn a_title_goes_to_the_box_of_the_input_on_now_and_to_no_other_room() {
     touch_film(&ui, &mut stage, 5).await;
     until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.title == "A005")).await;
     assert_eq!((bedroom.launches().len(), tv.launches().len()), (0, 1));
+}
+
+#[tokio::test]
+async fn a_library_looked_at_over_a_tvs_own_screen_stays_up_and_is_for_that_tv() {
+    let (fake, bedroom, tv) = (FakeSilo::start().await, FakeTv::start("Bedroom", IDENTITY).await, FakeTv::start("SHIELD", IDENTITY).await);
+    fake.tv_on(false);
+    for tv in [&bedroom, &tv] {
+        tv.on_profile("p1");
+    }
+    // The same profile has the very title on in the bedroom that is to be started here.
+    fake.plays_for("s-bedroom", "p1", "Ann");
+    bedroom.play("s-bedroom", "film-3", 600.0);
+    // Silo's setup names the other TV.
+    let (silo, ui, mut stage) = shown_with(&fake, &[bedroom.clone(), tv.clone()], &[(field::TV, "Bedroom")]).await;
+    until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.on.as_ref().is_some_and(|on| on.name == "Bedroom"))).await;
+    let here = LinkBox { here: true, ..a_box(SHIELD, "shield.local", true) };
+    let _on = boxes(&fake, &silo, Some(&tv), vec![a_box("Bedroom", "bedroom.local", false), here]);
+    ui.send(UiIntent::Browse(true));
+    until(&mut stage, |s| s.media.is_none() && s.library.is_some()).await;
+    press(&silo, &[RemoteKey::Stop]);
+    touch_film(&ui, &mut stage, 3).await;
+    let started = until(&mut stage, |s| s.left == 1 && s.media.is_some()).await;
+    let (media, library) = (started.media.unwrap(), started.library.expect("over what plays"));
+    assert_eq!((media.title.as_str(), media.on.unwrap().name.as_str()), ("A003", "SHIELD"));
+    assert_eq!((bedroom.launches().len(), tv.launches().len(), bedroom.commands(0).await), (0, 1, vec![]), "the bedroom is left alone");
+    assert_eq!((library.list.heading.as_str(), library.focus), ("MOVIES", 3));
+    press(&silo, &[RemoteKey::Back]);
+    until(&mut stage, |s| s.library.as_ref().is_some_and(|l| l.list.look == Look::Cards && !l.back)).await;
+    press(&silo, &[RemoteKey::PlayPause]);
+    until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.paused)).await;
+    ui.send(UiIntent::Browse(false));
+    until(&mut stage, |s| s.library.is_none() && s.media.is_some()).await;
+}
+
+#[tokio::test]
+async fn silo_opens_on_the_tv_in_use_though_it_is_open_on_another() {
+    let (fake, tv) = (FakeSilo::start().await, FakeTv::start("SHIELD", IDENTITY).await);
+    fake.tv_on(false);
+    tv.on_profile("p1");
+    let (silo, ui, mut stage) = shown_with(&fake, std::slice::from_ref(&tv), &[]).await;
+    eventually("the other one is known", || !tv.hellos().is_empty()).await;
+    let both = vec![a_box(SHIELD, "127.0.0.1", false), a_box("Apple TV", "192.0.2.40", true)];
+    let on = boxes(&fake, &silo, Some(&tv), both.clone());
+    ui.send(UiIntent::Look(true));
+    ui.send(UiIntent::Picked);
+    until(&mut stage, |s| notice(s) == "Opening Silo on Apple TV…").await;
+    eventually("the link", || on.opened() == ["Apple TV: silo://home"]).await;
+    assert!(!stage.borrow().open, "it is not open there");
+    drop((silo, ui, stage));
+
+    let (silo, ui, mut stage) = shown_with(&fake, std::slice::from_ref(&tv), &[(field::TV, "SHIELD")]).await;
+    let _on = boxes(&fake, &silo, Some(&tv), both);
+    ui.send(UiIntent::Picked);
+    until(&mut stage, |s| notice(s) == "Titles play on Nvidia Shield, as set under Play on").await;
+
+    let _on = boxes(&fake, &silo, Some(&tv), vec![a_box(SHIELD, "127.0.0.1", true), a_box("Apple TV", "192.0.2.40", false)]);
+    ui.send(UiIntent::Shown(false));
+    ui.send(UiIntent::Look(true));
+    until(&mut stage, |s| s.open).await;
+    // The remote was dark: the TV is let go, and until it is found again it is as it was.
+    for look in [false, true] {
+        ui.send(UiIntent::Look(look));
+    }
+    let closed = tokio::time::timeout(Duration::from_millis(1500), until(&mut stage, |s| !s.open)).await;
+    assert!(closed.is_err(), "it is open all the while");
+    tv.close();
+    until(&mut stage, |s| !s.open).await;
+}
+
+#[tokio::test]
+async fn that_silo_was_closed_is_known_without_a_list_from_the_server_too() {
+    let (fake, tv) = (FakeSilo::start().await, FakeTv::start("Apple TV", IDENTITY).await);
+    fake.no_redis();
+    let (silo, ui, mut stage) = shown_with(&fake, std::slice::from_ref(&tv), &[]).await;
+    let _on = boxes(&fake, &silo, Some(&tv), vec![a_box("Apple TV", "127.0.0.1", true)]);
+    ui.send(UiIntent::Look(true));
+    until(&mut stage, |s| s.open).await;
+    tv.close();
+    until(&mut stage, |s| !s.open).await;
+    tv.open();
+    until(&mut stage, |s| s.open).await;
 }
 
 #[tokio::test]

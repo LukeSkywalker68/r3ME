@@ -8,11 +8,18 @@ use tokio::sync::watch;
 pub struct Count {
     shown: bool,
     busy: u32,
+    /// Only whether the app is open on some device is of interest.
+    looks: bool,
 }
 
 impl Count {
     pub fn any(self) -> bool {
         self != Self::default()
+    }
+
+    /// There is no hurry.
+    pub fn only_looks(self) -> bool {
+        self == Self { looks: true, ..Self::default() }
     }
 }
 
@@ -31,6 +38,10 @@ impl Drop for Busy {
 impl Need {
     pub fn shown(&self, yes: bool) {
         self.0.send_if_modified(|n| std::mem::replace(&mut n.shown, yes) != yes);
+    }
+
+    pub fn looks(&self, yes: bool) {
+        self.0.send_if_modified(|n| std::mem::replace(&mut n.looks, yes) != yes);
     }
 
     pub fn busy(&self) -> Busy {

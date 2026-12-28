@@ -4,6 +4,7 @@
 use crate::Sys;
 use crate::Fx;
 use crate::Lib;
+use crate::Pages;
 use crate::Playback;
 use crate::{AppWindow, Capture, LibMode};
 use crate::app::model::Model;
@@ -44,26 +45,47 @@ pub(crate) struct StageKey {
     library: bool,
 }
 thread_local!(static STAGE: RefCell<Option<StageKey>> = const { RefCell::new(None) });
+/// The library is the stage itself, rather than on a page beside it.
+fn is_library(app: &AppWindow) -> bool {
+    app.global::<Lib>().get_mode() != LibMode::Off && !app.global::<Lib>().get_beside()
+}
+
+fn plays(app: &AppWindow) -> bool {
+    app.global::<Playback>().get_staged() && !app.global::<Playback>().get_title().is_empty()
+}
+
 /// Apply `change`, and if it moved the window to a different main stage while the stage is in
 /// view, blur through from the old one to the new.
 pub(crate) fn stage_change(app: &AppWindow, m: &Model, change: impl FnOnce()) {
-    let library = app.global::<Lib>().get_mode() != LibMode::Off;
+    let library = is_library(app);
     let key = StageKey { power_on: m.power_on, playing: !library && m.staged && !m.title.is_empty(), input: m.input.clone(), library };
+    // From a page beside it, what the input's own screen turns into is not seen.
+    let elsewhere = !library && app.global::<Pages>().get_page() > 0;
+    if elsewhere && STAGE.with_borrow(|s| s.as_ref().is_some_and(|s| s.input == key.input && s.power_on == key.power_on)) {
+        STAGE.set(Some(key));
+        return change();
+    }
     swap_stage(app, key, change);
 }
 /// Show or hide the poster wall, blurring across like any other change of stage.
 pub(crate) fn library_stage(app: &AppWindow, mode: LibMode) {
-    if app.global::<Lib>().get_mode() == mode {
+    let g = app.global::<Lib>();
+    if g.get_beside() && mode == LibMode::Off {
+        return library_beside(app, false);
+    }
+    if g.get_mode() == mode && !g.get_beside() {
         return;
     }
-    let Some(mut key) = STAGE.with(|s| s.borrow().clone()) else {
+    let put = |app: &AppWindow| {
+        app.global::<Pages>().set_carried(false);
+        app.global::<Lib>().set_beside(false);
         app.global::<Lib>().set_mode(mode);
-        return;
     };
+    let Some(mut key) = STAGE.with(|s| s.borrow().clone()) else { return put(app) };
     key.library = mode != LibMode::Off;
-    key.playing = !key.library && app.global::<Playback>().get_staged() && !app.global::<Playback>().get_title().is_empty();
+    key.playing = !key.library && plays(app);
     swap_stage(app, key, || {
-        app.global::<Lib>().set_mode(mode);
+        put(app);
         if mode != LibMode::Off {
             app.invoke_hold_library();
         }
@@ -71,6 +93,22 @@ pub(crate) fn library_stage(app: &AppWindow, mode: LibMode) {
     if mode != LibMode::Off {
         // Under way as the old stage's blur clears, rather than hidden beneath it.
         reveal_library(app, LIBRARY_REVEAL_LEAD);
+    }
+}
+/// The poster wall is on the page beside the stage, or not any more. The stage itself only changes if it was that.
+pub(crate) fn library_beside(app: &AppWindow, yes: bool) {
+    let put = |app: &AppWindow| {
+        // The finger that carries it is on the wall that goes.
+        if !yes {
+            app.global::<Pages>().set_carried(false);
+        }
+        app.global::<Lib>().set_beside(yes);
+        app.global::<Lib>().set_mode(if yes { LibMode::Wall } else { LibMode::Off });
+    };
+    let key = STAGE.with(|s| s.borrow().clone()).filter(|_| is_library(app));
+    match key {
+        Some(key) => swap_stage(app, StageKey { library: false, playing: plays(app), ..key }, || put(app)),
+        None => put(app),
     }
 }
 /// Play the wall's entrance from the start after `delay` (at the soonest, the next frame).

@@ -85,7 +85,7 @@ impl Kodi {
                 loop {
                     let media = media_of(&kodi, &state.borrow_and_update());
                     let shelf = if media.is_none() { library.borrow_and_update().clone() } else { None };
-                    stage.send_replace(Stage { media, library: shelf, app: None });
+                    stage.send_replace(Stage { media, library: shelf, ..Stage::default() });
                     tokio::select! {
                         r = state.changed() => if r.is_err() { break },
                         r = library.changed() => if r.is_err() { break },
@@ -112,7 +112,7 @@ impl Kodi {
                     UiIntent::Audio(i) => pick_audio(&kodi, i),
                     UiIntent::Subtitle(i) => pick_subtitle(&kodi, i),
                     // The wall mirrors Kodi's own list, which only its keys move.
-                    UiIntent::Focus(_) | UiIntent::Select | UiIntent::Back | UiIntent::NowPlaying | UiIntent::Picked => {}
+                    UiIntent::Focus(_) | UiIntent::Select | UiIntent::Back | UiIntent::NowPlaying | UiIntent::Picked | UiIntent::Browse(_) | UiIntent::Look(_) => {}
                 }
             }
         });

@@ -75,6 +75,12 @@ export global Nav {
         PowerSaving.setting = s;
         Nav.go(PageId.power-choice, PowerSaving.choices(s).current);
     }
+    // A long touch on what plays: how it is to look.
+    public function open-looks() {
+        Fx.haptic(Haptic.home-hold);
+        Prefs.looks-from-stage = true;
+        Nav.go(PageId.look, Prefs.look-row);
+    }
     public function go(p: PageId, f: int) {
         if (Nav.held && p != Nav.page) {
             return;
@@ -143,6 +149,9 @@ export global Nav {
         }
         if (p == PageId.language) {
             return { page: PageId.menu, focus: Menu.row(MenuItem.language) };
+        }
+        if (p == PageId.look && !Prefs.looks-from-stage) {
+            return { page: PageId.menu, focus: Menu.row(MenuItem.now-playing) };
         }
         if (p == PageId.r3-update || p == PageId.r3-installing) {
             return { page: PageId.system, focus: Software.action-row };
@@ -226,6 +235,7 @@ export global Nav {
             : Nav.page == PageId.join-failed ? Wifi.other-row + 1
             : Nav.page == PageId.tracks ? Tracks.rows.length
             : Nav.page == PageId.language ? Lang.rows.length
+            : Nav.page == PageId.look ? Prefs.looks.length
             : Nav.page == PageId.power-choice ? PowerSaving.choices(PowerSaving.setting).rows.length
             : Nav.page == PageId.feedback-lab ? Lab.rows.length
             : Nav.page == PageId.system ? Software.system-rows
@@ -238,10 +248,10 @@ export global Nav {
 
     // A page that opens with a grid of tiles: how many of its first items are tiles, and in how many columns.
     pure function tiles() -> int {
-        Nav.page == PageId.system ? Software.system-tiles : 0
+        Nav.page == PageId.system ? Software.system-tiles : Nav.page == PageId.look ? Prefs.looks.length : 0
     }
     pure function columns() -> int {
-        Nav.page == PageId.system ? Software.system-columns : 1
+        Nav.page == PageId.system ? Software.system-columns : Nav.page == PageId.look ? Prefs.looks.length : 1
     }
 
     // A picker of tiles, which says itself where each key goes from a tile.
@@ -251,7 +261,10 @@ export global Nav {
 
     // Up and down: through a list a row at a time; in a grid, a row of tiles at a time, then on to what is under it.
     public function move(d: int) {
-        if (Nav.on-keypad()) {
+        if (Nav.page == PageId.look) {
+            // They stand side by side, and there is nothing over or under them.
+            Nav.focus = clamp(Nav.focus + d, 0, Prefs.looks.length - 1);
+        } else if (Nav.on-keypad()) {
             Cfg.step(d < 0 ? NavKey.up : NavKey.down);
         } else if (Nav.in-grid()) {
             Nav.focus = d < 0 ? Cfg.tiles[Nav.focus].up : Cfg.tiles[Nav.focus].down;
@@ -301,6 +314,9 @@ export global Nav {
             Nav.go(PageId.integrations, 0);
         } else if (i == Menu.row(MenuItem.hardware)) {
             Nav.go(PageId.hardware, 0);
+        } else if (i == Menu.row(MenuItem.now-playing)) {
+            Prefs.looks-from-stage = false;
+            Nav.go(PageId.look, Prefs.look-row);
         } else if (i == Menu.row(MenuItem.language)) {
             Nav.go(PageId.language, Lang.current-row);
         } else if (i == Menu.row(MenuItem.system)) {
@@ -495,6 +511,13 @@ export global Nav {
         } else if (Nav.page == PageId.language) {
             Fx.haptic(Haptic.select);
             Lang.pick(i);
+        } else if (Nav.page == PageId.look) {
+            Fx.haptic(Haptic.select);
+            Prefs.pick-look(i);
+            // Back to what plays, to see it.
+            if (Prefs.looks-from-stage) {
+                Nav.back();
+            }
         } else if (Nav.page == PageId.power-choice) {
             Fx.haptic(Haptic.select);
             PowerSaving.pick(PowerSaving.setting, i);

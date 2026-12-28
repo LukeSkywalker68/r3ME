@@ -25,6 +25,7 @@ import { HoldOverlay } from "overlays/hold.slint";
 import { KeyActionSheet } from "overlays/key-action.slint";
 import { OnboardingPage } from "pages/onboarding.slint";
 import { Onboard } from "globals/onboard.slint";
+import { Pages } from "globals/pages.slint";
 import { NavBar } from "overlays/navbar.slint";
 import { PowerOverlay } from "overlays/power.slint";
 import { VoiceOverlay } from "overlays/voice.slint";
@@ -54,6 +55,7 @@ import { WebConfigPage } from "pages/system/web-config.slint";
 import { SoundPage } from "pages/sound.slint";
 import { TracksPage } from "pages/tracks.slint";
 import { LanguagePage } from "pages/language.slint";
+import { LookPage } from "pages/look.slint";
 import { StatisticsPage } from "pages/statistics.slint";
 import { PowerChoicePage } from "pages/power-choice.slint";
 import { JoinFailedPage } from "pages/wifi/join-failed.slint";
@@ -85,6 +87,7 @@ export { Lib } from "globals/lib.slint";
 export { Menu } from "globals/menu.slint";
 export { Nav } from "globals/nav.slint";
 export { Onboard } from "globals/onboard.slint";
+export { Pages } from "globals/pages.slint";
 export { Sample } from "globals/sample.slint";
 export { Playback } from "globals/playback.slint";
 export { Power } from "globals/power.slint";
@@ -113,7 +116,7 @@ export component AppWindow inherits Window {
     property <float> boot-depth;
     public function hold-library() { stage.hold-library(); }
     public function run-library() { stage.run-library(); }
-    out property <bool> lava-on: Nav.page == PageId.home && Home.view == HomeView.mark && Sys.lit;
+    out property <bool> lava-on: Nav.page == PageId.home && Home.view == HomeView.mark && Pages.page == 0 && Sys.lit;
     out property <bool> power-overlay: hold.power-overlay;
     out property <bool> power-turning-off: hold.power-turning-off;
 
@@ -129,6 +132,8 @@ export component AppWindow inherits Window {
     // Smoothed again so the fade and zoom ease at both ends.
     property <float> reveal: root.wake * root.wake * (3 - 2 * root.wake);
 
+    // The OK that is held was one for a page.
+    property <bool> ok-spent;
     // What a key does when nothing holds it: the page's own use of it, or the input's.
     function normal-key(text: string, repeat: bool) {
         // A join in progress has one thing to offer, and every key but the buttons' own gives it up.
@@ -184,6 +189,7 @@ export component AppWindow inherits Window {
                 return;
             }
             if (text == Key.Return) {
+                root.ok-spent = true;
                 Nav.activate(Nav.focus);
                 return;
             }
@@ -202,8 +208,15 @@ export component AppWindow inherits Window {
                 return;
             }
         }
-        if (!repeat && text == Key.Return) {
-            Fx.haptic(Haptic.select);
+        if (text == Key.Return) {
+            // It led here from a page and is held still: that is no press for the TV.
+            if (repeat && root.ok-spent) {
+                return;
+            }
+            root.ok-spent = false;
+            if (!repeat) {
+                Fx.haptic(Haptic.select);
+            }
         }
         Control.key(text);
     }
@@ -379,6 +392,7 @@ export component AppWindow inherits Window {
                 JoinFailedPage { }
                 TracksPage { }
                 LanguagePage { }
+                LookPage { }
                 StatisticsPage { }
                 PowerChoicePage { }
                 OnboardingPage { }

@@ -17,6 +17,8 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedSender;
 
 const R3_CHECK_EVERY: Duration = Duration::from_secs(24 * 3600);
+/// The System page looks for itself as it opens, unless that was only just done: what it offers is to be the newest.
+const R3_LOOK_AGAIN: Duration = Duration::from_secs(60);
 /// The core looks for firmware updates itself; asking for its answer again is cheap, so the page asks when it opens
 /// if the last answer is older than this.
 const FIRMWARE_ASK_EVERY: Duration = Duration::from_secs(300);
@@ -153,6 +155,8 @@ struct R3 {
     release: Option<Release>,
     error: Option<String>,
     install: Option<(InstallPhase, u8)>,
+    /// The install waits for the check under way: there may be a newer one.
+    waits: bool,
 }
 
 impl R3 {
@@ -236,7 +240,7 @@ impl Software {
     pub(crate) fn new(running: Version, new_pin: impl FnMut() -> String + Send + 'static) -> Self {
         Self {
             running,
-            r3: R3 { check: Check::Never, no_answer: None, again: None, release: None, error: None, install: None },
+            r3: R3 { check: Check::Never, no_answer: None, again: None, release: None, error: None, install: None, waits: false },
             firmware: Firmware { installed: String::new(), check: Check::Never, offer: None, error: None, install: None },
             web: Web::default(),
             uninstall: (UninstallState::Idle, String::new()),
@@ -249,6 +253,13 @@ impl Software {
     /// The core is connected: learn what it knows.
     pub(crate) fn on_connect(&mut self, now: Instant) -> Vec<Command> {
         let mut commands = vec![Command::CheckFirmware { force: false }, Command::ReadWeb, Command::ReadAddress, Command::ReadVoice, Command::ReadBridge];
+        // The answer to a check that was under way went with the connection. An installation may be waiting for it.
+        if self.r3.check == Check::Running {
+            self.r3.check = Check::Never;
+            if self.r3.waits {
+                commands.push(self.r3.look());
+            }
+        }
         commands.extend(self.tick(now));
         commands
     }
@@ -261,6 +272,11 @@ impl Software {
             return vec![self.r3.look()];
         }
         Vec::new()
+    }
+
+    fn install_r3(&mut self) -> Option<Command> {
+        let release = self.r3.release.clone()?;
+        Some(Command::InstallR3 { release, access: self.access() })
     }
 
     pub(crate) fn act(&mut self, action: Action, now: Instant) -> Vec<Command> {
@@ -279,7 +295,7 @@ impl Software {
                     commands.push(Command::ReadAddress);
                 }
                 let paused = self.r3.again.is_some_and(|t| t > now);
-                if self.r3.install.is_none() && !paused && self.r3.check.due(now, R3_CHECK_EVERY) {
+                if self.r3.install.is_none() && !paused && self.r3.check.due(now, R3_LOOK_AGAIN) {
                     commands.push(self.r3.look());
                 }
                 if self.firmware.install.is_none() && self.firmware.check.due(now, FIRMWARE_ASK_EVERY) {
@@ -289,15 +305,14 @@ impl Software {
                 commands
             }
             Action::CheckR3 if self.r3.install.is_none() && self.r3.check != Check::Running => vec![self.r3.look()],
-            Action::InstallR3 => match self.r3.release.clone() {
-                Some(release) if self.r3.install.is_none() => {
-                    self.r3.error = None;
-                    self.r3.install = Some((InstallPhase::Download, 0));
-                    let access = self.access();
-                    vec![Command::Go(PageId::R3Installing), Command::InstallR3 { release, access }]
-                }
-                _ => Vec::new(),
-            },
+            Action::InstallR3 if self.r3.release.is_some() && self.r3.install.is_none() => {
+                self.r3.error = None;
+                self.r3.install = Some((InstallPhase::Download, 0));
+                self.r3.waits = self.r3.check == Check::Running;
+                let install = if self.r3.waits { None } else { self.install_r3() };
+                std::iter::once(Command::Go(PageId::R3Installing)).chain(install).collect()
+            }
+            Action::InstallR3 => Vec::new(),
             Action::CheckFirmware if self.firmware.install.is_none() && self.firmware.check != Check::Running => {
                 self.firmware.check = Check::Running;
                 self.firmware.error = None;
@@ -359,16 +374,19 @@ impl Software {
 
     pub(crate) fn on_event(&mut self, event: Event, now: Instant) -> Vec<Command> {
         match event {
-            Event::R3Checked(Ok(release)) => {
-                self.r3.check = Check::Done { at: now, ok: true };
-                self.r3.release = release;
-                Vec::new()
-            }
-            Event::R3Checked(Err(why)) => {
-                self.r3.check = Check::Done { at: now, ok: false };
-                self.r3.again = if let NoAnswer::TooMany(Some(pause)) = why { Some(now + pause) } else { None };
-                self.r3.no_answer = Some(why);
-                Vec::new()
+            Event::R3Checked(answer) => {
+                self.r3.check = Check::Done { at: now, ok: answer.is_ok() };
+                let waits = std::mem::take(&mut self.r3.waits);
+                match answer {
+                    // The one being installed is not taken away under that.
+                    Ok(None) if waits => {}
+                    Ok(release) => self.r3.release = release,
+                    Err(why) => {
+                        self.r3.again = if let NoAnswer::TooMany(Some(pause)) = why { Some(now + pause) } else { None };
+                        self.r3.no_answer = Some(why);
+                    }
+                }
+                if waits { self.install_r3().into_iter().collect() } else { Vec::new() }
             }
             Event::R3Progress { phase, percent } => {
                 self.r3.install = Some((phase, percent));
@@ -923,6 +941,49 @@ mod tests {
         assert_eq!(s.tick(now + Duration::from_secs(5)), [], "a failed check waits for the System page or the user");
         assert!(s.act(Action::Opened, now).contains(&Command::CheckR3));
         assert_eq!(s.view(now, 80).r3_trouble, "", "a new one is under way");
+    }
+
+    #[test]
+    fn the_page_looks_for_itself_and_the_newest_is_installed() {
+        let (mut s, now) = (software(), Instant::now());
+        s.tick(now);
+        s.on_event(Event::R3Checked(Ok(Some(release("0.2.0")))), now);
+        assert!(!s.act(Action::Opened, now + Duration::from_secs(20)).contains(&Command::CheckR3), "it has only just looked");
+        let hour = now + Duration::from_secs(3600);
+        assert!(s.act(Action::Opened, hour).contains(&Command::CheckR3));
+        assert_eq!((s.view(hour, 80).r3_state, s.view(hour, 80).r3_new_version.as_str()), (UpdateState::Available, "0.2.0"), "what is offered stays meanwhile");
+
+        // Asked for before the answer is there.
+        assert_eq!(s.act(Action::InstallR3, hour), [Command::Go(PageId::R3Installing)]);
+        assert_eq!(s.act(Action::InstallR3, hour), [], "not twice at once");
+        let install = s.on_event(Event::R3Checked(Ok(Some(release("0.3.0")))), hour);
+        assert!(matches!(&install[..], [Command::InstallR3 { release: r, .. }] if r.version == Version::new(0, 3, 0)), "{install:?}");
+
+        // Without an answer it is the one that was offered.
+        let mut s = software();
+        s.tick(now);
+        s.on_event(Event::R3Checked(Ok(Some(release("0.2.0")))), now);
+        s.act(Action::Opened, hour);
+        s.act(Action::InstallR3, hour);
+        let install = s.on_event(Event::R3Checked(Err(NoAnswer::Unreachable)), hour);
+        assert!(matches!(&install[..], [Command::InstallR3 { release: r, .. }] if r.version == Version::new(0, 2, 0)), "{install:?}");
+    }
+
+    #[test]
+    fn a_check_whose_answer_went_with_the_connection_is_made_again() {
+        let (mut s, now) = (software(), Instant::now());
+        s.tick(now);
+        let looks = |commands: &[Command]| commands.iter().filter(|c| **c == Command::CheckR3).count();
+        assert_eq!((looks(&s.on_connect(now)), looks(&s.on_connect(now))), (1, 1));
+        s.on_event(Event::R3Checked(Ok(Some(release("0.2.0")))), now);
+        assert_eq!(looks(&s.on_connect(now)), 0, "that one was answered");
+        // The installation waits for it, and the remote takes no key until that is done.
+        let hour = now + Duration::from_secs(3600);
+        s.act(Action::Opened, hour);
+        s.act(Action::InstallR3, hour);
+        assert_eq!(looks(&s.on_connect(hour)), 1);
+        let install = s.on_event(Event::R3Checked(Ok(Some(release("0.3.0")))), hour);
+        assert!(matches!(&install[..], [Command::InstallR3 { release: r, .. }] if r.version == Version::new(0, 3, 0)), "{install:?}");
     }
 
     #[test]

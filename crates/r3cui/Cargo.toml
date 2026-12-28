@@ -22,6 +22,7 @@ marks = { path = "marks" }
 buttons = { path = "buttons" }
 host = { path = "host" }
 statistics = { path = "statistics" }
+lookup = { path = "../lookup" }
 # The integrations this build carries: each is listed once, in src/app/registry.rs.
 activities = { path = "../integrations/activities" }
 homeassistant = { path = "../integrations/homeassistant" }

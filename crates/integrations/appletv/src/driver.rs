@@ -33,7 +33,8 @@ pub static SPEC: Spec = Spec {
         Field { key: field::CREDENTIALS, label: "Credentials", kind: FieldKind::Credential, required: false, default: None },
         Field { key: field::PORT, label: "Port", kind: FieldKind::Credential, required: false, default: None },
     ],
-    provides: Provides { remote: true, ui: true, power: true, links: true, ..Provides::NOTHING },
+    // It names the app that plays, and not one that is only open.
+    provides: Provides { remote: true, ui: true, power: true, links: true, actions: &[TargetKind::App], ..Provides::NOTHING },
     address: Some(field::HOST),
     pairing: Some(r3cui_sdk::api::Pairing::Typed { code_len: CODE_LEN }),
     many: false,
@@ -57,6 +58,8 @@ const HOLDS: Duration = Duration::from_millis(1500);
 pub struct AppleTv {
     /// The box, once it can be spoken to.
     tv: Option<AppleTvHandle>,
+    /// Hears what was opened from here.
+    opened: mpsc::UnboundedSender<Opened>,
     status: watch::Receiver<Status>,
     remote: mpsc::UnboundedSender<RemoteKey>,
     ui: UiPort,
@@ -75,7 +78,8 @@ impl AppleTv {
         let (remote, mut keys) = mpsc::unbounded_channel();
         let (stage, mut ui_intents, ui) = port(Stage::default());
         let (power_view, mut power_intents, power) = port(None);
-        let this = |status| Self { tv: None, status, remote: remote.clone(), ui: ui.clone(), power: power.clone(), endpoint: endpoint.clone() };
+        let (opened, news) = mpsc::unbounded_channel();
+        let this = |status| Self { tv: None, opened: opened.clone(), status, remote: remote.clone(), ui: ui.clone(), power: power.clone(), endpoint: endpoint.clone() };
         let Some(at) = endpoint.clone() else { return this(watch::channel(Status::with(Health::NotSetUp, "Address missing")).1) };
         let Some(stored) = credentials else { return this(watch::channel(Status::new(Health::NotPaired)).1) };
         let credentials: Credentials = match stored.parse() {
@@ -88,14 +92,16 @@ impl AppleTv {
         let tv = connect(at, &credentials);
         let (status_tx, status) = watch::channel(Status::new(Health::Connecting));
         follow(tv.watch(), status_tx, |s: &TvState| status_of(s.link));
-        follow(tv.watch(), stage, stage_of);
+        tokio::spawn(show(tv.watch(), news, stage));
         follow(tv.watch(), power_view, |s: &TvState| s.on().filter(|_| s.link == Link::Up).map(|on| Power { on }));
         tokio::spawn({
-            let tv = tv.clone();
+            let (tv, opened) = (tv.clone(), opened.downgrade());
             async move {
                 while let Some(key) = keys.recv().await {
-                    if let Some(action) = action(key) {
-                        act(&tv, action);
+                    let Some(action) = action(key) else { continue };
+                    act(&tv, action);
+                    if let (Action::Press(HidCommand::Home), Some(opened)) = (action, opened.upgrade()) {
+                        let _ = opened.send(Opened::HomeScreen);
                     }
                 }
             }
@@ -108,7 +114,7 @@ impl AppleTv {
                         UiIntent::PlayPause => act(&tv, Action::Press(HidCommand::PlayPause)),
                         UiIntent::Seek(by) => act(&tv, Action::Skip(by)),
                         // The box picks its own audio and subtitles, and plays on whether or not it is watched.
-                        UiIntent::Audio(_) | UiIntent::Subtitle(_) | UiIntent::Shown(_) | UiIntent::Focus(_) | UiIntent::Select | UiIntent::Back | UiIntent::NowPlaying | UiIntent::Picked => {}
+                        UiIntent::Audio(_) | UiIntent::Subtitle(_) | UiIntent::Shown(_) | UiIntent::Focus(_) | UiIntent::Select | UiIntent::Back | UiIntent::NowPlaying | UiIntent::Picked | UiIntent::Browse(_) | UiIntent::Look(_) => {}
                     }
                 }
             }
@@ -148,14 +154,82 @@ impl Driver for AppleTv {
     }
 
     fn open_link(&self, link: &str) -> Option<Answer<()>> {
-        let (tv, link) = (self.tv.clone()?, link.to_string());
+        let (tv, link, news) = (self.tv.clone()?, link.to_string(), self.opened.clone());
         Some(Box::pin(async move {
-            let opened = tokio::time::timeout(OPEN_WITHIN, open(&tv, &link)).await.unwrap_or(false);
-            opened.then_some(()).ok_or_else(|| {
-                tracing::warn!("appletv {link}: not opened");
-                "Apple TV does not answer".to_string()
-            })
+            match tokio::time::timeout(OPEN_WITHIN, open(&tv, &link)).await.unwrap_or(Went::Nowhere) {
+                Went::Well => {
+                    let _ = app_for(&link).map(|app| news.send(Opened::App(app.into())));
+                    Ok(())
+                }
+                Went::Refused => Err("Apple TV cannot open it. Is the app installed there?".into()),
+                Went::Nowhere => {
+                    tracing::warn!("appletv {link}: not opened");
+                    Err("Apple TV does not answer".into())
+                }
+            }
         }))
+    }
+
+    /// It is opened by its bundle identifier as by a link.
+    fn open_app(&self, target: &str) -> Option<Answer<()>> {
+        self.open_link(TargetKind::App.name_in(target)?)
+    }
+
+    fn activate(&self, target: &str) -> Option<ActivatePort> {
+        let (tv, bundle, news) = (self.tv.clone()?, TargetKind::App.name_in(target)?.to_string(), self.opened.clone());
+        let (tx, mut activations) = mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            while let Some(Activate) = activations.recv().await {
+                match tokio::time::timeout(OPEN_WITHIN, open(&tv, &bundle)).await {
+                    Ok(Went::Well) => drop(news.send(Opened::App(bundle.clone()))),
+                    _ => tracing::warn!("appletv {bundle}: not opened"),
+                }
+            }
+        });
+        Some(tx)
+    }
+
+    /// The TV's own icon of it, or else its store's.
+    fn app_icon(&self, target: &str) -> Option<Picture> {
+        let (tv, bundle) = (self.tv.clone(), TargetKind::App.name_in(target)?.to_string());
+        Some(Box::pin(async move {
+            let (own, is_there) = match &tv {
+                Some(tv) => (tv.app_icon(&bundle).await, tv.state().link == Link::Up),
+                None => (None, false),
+            };
+            if let Some(icon) = own {
+                return Ok(Some(data_address(&icon)));
+            }
+            let listed = tokio::task::spawn_blocking(move || lookup::app_store_icon(&bundle)).await;
+            match listed.unwrap_or(Err(lookup::NoAnswer)) {
+                Ok(Some(address)) => Ok(Some(address)),
+                // The TV may have one once it is there.
+                Ok(None) if is_there => Ok(None),
+                _ => Err(NoAnswer),
+            }
+        }))
+    }
+
+    fn targets(&self, kind: TargetKind) -> Targets<'_> {
+        Box::pin(async move {
+            if kind != TargetKind::App {
+                return Vec::new();
+            }
+            let has = match &self.tv {
+                Some(tv) => tv.apps().await,
+                None => None,
+            };
+            let target = |bundle: &str, name: String| Target { id: format!("{}.{bundle}", kind.domain()), name };
+            match has {
+                Some(apps) => {
+                    let mut all: Vec<Target> = apps.into_iter().map(|(id, name)| target(&id, known_app(&id).map_or(name, str::to_string))).collect();
+                    all.sort_by_key(|t| t.name.to_lowercase());
+                    all
+                }
+                // While it cannot be asked: the ones most have.
+                None => APPS.iter().filter(|(id, _)| *id != AIRPLAY).map(|(id, name)| target(id, (*name).into())).collect(),
+            }
+        })
     }
 
     fn pair(&self) -> Option<PairStart> {
@@ -167,17 +241,28 @@ impl Driver for AppleTv {
     }
 }
 
-/// Opens a link, and returns once the box was there to take it. Links are asked for as the remote is picked up, when it
-/// has only just woken: the box may not be connected yet, or by a connection that has died meanwhile, which shows only
-/// once something is sent. `false` when it wants pairing.
-async fn open(tv: &AppleTvHandle, link: &str) -> bool {
+/// What became of something that was to be opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Went {
+    /// The box took it. An older one does not say so.
+    Well,
+    /// It has no app for that, or may not open it.
+    Refused,
+    /// It is not there, or wants pairing.
+    Nowhere,
+}
+
+/// Opens a link or an app, and returns once the box was there to take it. Links are asked for as the remote is picked up,
+/// when it has only just woken: the box may not be connected yet, or by a connection that has died meanwhile, which shows
+/// only once something is sent.
+async fn open(tv: &AppleTvHandle, link: &str) -> Went {
     let asleep = |s: &TvState| s.on() == Some(false);
     let mut state = tv.watch();
     loop {
         tv.hurry();
         match tokio::time::timeout(HURRY, state.wait_for(|s| matches!(s.link, Link::Up | Link::NotPaired))).await {
             Ok(Ok(s)) if s.link == Link::Up => {}
-            Ok(_) => return false,
+            Ok(_) => return Went::Nowhere,
             Err(_) => continue,
         }
         if asleep(&tv.state()) {
@@ -188,12 +273,21 @@ async fn open(tv: &AppleTvHandle, link: &str) -> bool {
                 tokio::time::sleep(WAKE_SETTLE).await;
             }
         }
-        if tv.launch(link).is_err() {
-            continue;
-        }
-        match tokio::time::timeout(HOLDS, state.wait_for(|s| s.link != Link::Up)).await {
-            Err(_) => return true,
-            Ok(lost) if lost.is_err() => return false,
+        let Ok(answer) = tv.launch(link) else { continue };
+        let lost = tokio::select! {
+            biased;
+            Ok(said) = answer => match said {
+                Ok(_) => return Went::Well,
+                Err(why) => {
+                    tracing::warn!("appletv {link}: refused: {why}");
+                    return Went::Refused;
+                }
+            },
+            lost = tokio::time::timeout(HOLDS, state.wait_for(|s| s.link != Link::Up)) => lost,
+        };
+        match lost {
+            Err(_) => return Went::Well,
+            Ok(lost) if lost.is_err() => return Went::Nowhere,
             Ok(_) => tracing::info!("appletv {link}: the connection was dead; again"),
         }
     }
@@ -244,10 +338,74 @@ fn status_of(link: Link) -> Status {
     })
 }
 
-/// What is playing while the box is awake, under the name of the app playing it. The picture travels as a `data:`
-/// address: the box hands over the image itself, not somewhere to fetch it.
-fn stage_of(s: &TvState) -> Stage {
-    let Some(playing) = s.playing.as_ref().filter(|_| s.on() != Some(false)) else { return Stage::default() };
+/// What the box was told from here to have in front.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Opened {
+    App(String),
+    HomeScreen,
+}
+
+/// The app in front, as far as that can be known. The box only names the one that plays: so it is the one that began to
+/// last, or was opened from here since.
+#[derive(Debug, Default)]
+struct Front {
+    app: Option<String>,
+    /// The one that plays, or has paused.
+    plays: Option<String>,
+}
+
+impl Front {
+    fn seen(&mut self, s: &TvState) {
+        // Without a connection nothing is known to have changed.
+        if s.link != Link::Up {
+            return;
+        }
+        if s.on() == Some(false) {
+            *self = Self::default();
+            return;
+        }
+        // Once it is back, the box tells anew what plays: an app that did before is no news then.
+        if !s.told {
+            return;
+        }
+        let plays = s.playing.as_ref().and_then(|p| p.app.clone());
+        if plays.is_some() && plays != self.plays {
+            self.app.clone_from(&plays);
+        }
+        self.plays = plays;
+    }
+
+    fn opened(&mut self, what: Opened) {
+        self.app = match what {
+            Opened::App(bundle) => Some(bundle),
+            Opened::HomeScreen => None,
+        };
+    }
+}
+
+/// Keeps the stage.
+async fn show(mut state: watch::Receiver<TvState>, mut opened: mpsc::UnboundedReceiver<Opened>, stage: watch::Sender<Stage>) {
+    let mut front = Front::default();
+    loop {
+        let now = {
+            let s = state.borrow_and_update();
+            front.seen(&s);
+            stage_of(&s, front.app.as_deref())
+        };
+        stage.send_if_modified(|s| std::mem::replace(s, now.clone()) != now);
+        tokio::select! {
+            r = state.changed() => if r.is_err() { return },
+            Some(what) = opened.recv() => front.opened(what),
+            () = stage.closed() => return,
+        }
+    }
+}
+
+/// What is playing while the box is awake, under the name of the app playing it, and the app in `front` where that is
+/// another one, or nothing plays: it may have been left since. The picture travels as a `data:` address: the box hands
+/// over the image itself, not somewhere to fetch it.
+fn stage_of(s: &TvState, front: Option<&str>) -> Stage {
+    let Some(playing) = s.playing.as_ref().filter(|_| s.on() != Some(false)) else { return Stage { front: front.map(str::to_string), ..Stage::default() } };
     let app = playing.app.as_deref().map(|id| App { id: id.into(), name: app_name(id) });
     let media = Media {
         subtitle: app.as_ref().map(|a| a.name.clone()).unwrap_or_default(),
@@ -259,7 +417,8 @@ fn stage_of(s: &TvState) -> Stage {
         poster: playing.artwork.as_deref().map(data_address).unwrap_or_default(),
         ..Media::titled(&playing.title)
     };
-    Stage { media: Some(media), app, ..Stage::default() }
+    let front = front.filter(|front| playing.app.as_deref() != Some(*front)).map(str::to_string);
+    Stage { media: Some(media), app, front, ..Stage::default() }
 }
 
 const DATA_PREFIX: &str = "data:image;base64,";
@@ -278,12 +437,15 @@ fn data_address(image: &[u8]) -> String {
     out
 }
 
+/// What plays from another device: no app to open.
+const AIRPLAY: &str = "com.apple.TVAirPlay";
+
 const APPS: &[(&str, &str)] = &[
     ("com.apple.TVWatchList", "Apple TV"),
     ("com.apple.TVMusic", "Music"),
     ("com.apple.TVPhotos", "Photos"),
     ("com.apple.podcasts", "Podcasts"),
-    ("com.apple.TVAirPlay", "AirPlay"),
+    (AIRPLAY, "AirPlay"),
     ("com.netflix.Netflix", "Netflix"),
     ("com.google.ios.youtube", "YouTube"),
     ("com.disney.disneyplus", "Disney+"),
@@ -291,15 +453,33 @@ const APPS: &[(&str, &str)] = &[
     ("com.wbd.stream", "HBO Max"),
     ("com.plexapp.plex", "Plex"),
     ("com.spotify.client", "Spotify"),
+    ("com.aspiro.TIDAL", "TIDAL"),
     ("tv.twitch", "Twitch"),
     ("org.jellyfin.swiftfin", "Jellyfin"),
+    ("emby.media.emby-tvos", "Emby"),
+    ("org.siloserver.silo", "Silo"),
     ("com.firecore.infuse", "Infuse"),
 ];
 
+/// The apps that r3cui opens by addresses of their own.
+const SCHEMES: &[(&str, &str)] = &[("plex", "com.plexapp.plex"), ("silo", "org.siloserver.silo")];
+
+/// The app that a link opens, which may be the app's own identifier. Any other shows once it plays something.
+fn app_for(link: &str) -> Option<&str> {
+    match link.split_once("://") {
+        Some((scheme, _)) => SCHEMES.iter().find(|(s, _)| *s == scheme).map(|(_, app)| *app),
+        None => Some(link),
+    }
+}
+
+fn known_app(bundle: &str) -> Option<&'static str> {
+    APPS.iter().find(|(b, _)| *b == bundle).map(|(_, name)| *name)
+}
+
 /// An app as a person names it: the known ones by their name, any other by the last part of its identifier.
 fn app_name(bundle: &str) -> String {
-    if let Some((_, name)) = APPS.iter().find(|(b, _)| *b == bundle) {
-        return (*name).to_string();
+    if let Some(name) = known_app(bundle) {
+        return name.to_string();
     }
     let last = bundle.rsplit('.').next().unwrap_or(bundle);
     let mut chars = last.chars();
@@ -449,7 +629,58 @@ mod tests {
         tv.set_attention(Attention::Awake);
         until(&mut stage, |s| s.media.is_some()).await;
         tv.stop();
+        let after = until(&mut stage, |s| s.media.is_none()).await;
+        assert_eq!((after.app, after.front.as_deref()), (None, Some("com.apple.TVWatchList")), "the last one known of, which may have been left");
+    }
+
+    #[tokio::test]
+    async fn the_app_in_front_is_the_one_opened_from_here_or_the_one_that_began_to_play_since() {
+        let (tv, credentials) = paired().await;
+        let d = driver(&tv, &credentials).await;
+        let mut stage = d.ui().unwrap().view.clone();
+        let open = |app: &str| d.activate(&format!("app.{app}")).unwrap().send(Activate).unwrap();
+        let plays = |app: &str, title: &str| tv.play(FakePlaying { title: title.into(), app: app.into(), total_seconds: 100.0, position_seconds: 1.0, paused: false, artwork: None });
+        open("com.plexapp.plex");
+        assert_eq!(until(&mut stage, |s| s.front.is_some()).await, Stage { front: Some("com.plexapp.plex".into()), ..Stage::default() }, "nothing plays in it yet");
+        plays("com.spotify.client", "A song");
+        let song = until(&mut stage, |s| s.media.is_some()).await;
+        assert_eq!((song.app.unwrap().name.as_str(), song.front), ("Spotify", None));
+        open("com.plexapp.plex");
+        let behind = until(&mut stage, |s| s.front.is_some()).await;
+        assert_eq!((behind.app.unwrap().name.as_str(), behind.front.as_deref()), ("Spotify", Some("com.plexapp.plex")), "the song plays on behind it");
+        plays("com.spotify.client", "The next song");
+        assert_eq!(until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.title == "The next song")).await.front.as_deref(), Some("com.plexapp.plex"));
+        for (link, app) in [("com.netflix.Netflix", "com.netflix.Netflix"), ("silo://home", "org.siloserver.silo")] {
+            assert_eq!(d.open_link(link).unwrap().await, Ok(()));
+            until(&mut stage, |s| s.front.as_deref() == Some(app)).await;
+        }
+        d.remote().unwrap().send(RemoteKey::Home).unwrap();
+        until(&mut stage, |s| s.front.is_none()).await;
+        tv.set_attention(Attention::Asleep);
         until(&mut stage, |s| *s == Stage::default()).await;
+    }
+
+    #[tokio::test]
+    async fn an_app_that_is_only_paused_is_no_news_when_the_connection_is_back() {
+        let (tv, credentials) = paired().await;
+        let d = driver(&tv, &credentials).await;
+        let mut stage = d.ui().unwrap().view.clone();
+        let paused = |app: &str| tv.play(FakePlaying { title: "Up".into(), app: app.into(), total_seconds: 100.0, position_seconds: 1.0, paused: true, artwork: None });
+        paused("com.plexapp.plex");
+        until(&mut stage, |s| s.media.is_some()).await;
+        assert_eq!(d.open_app("app.org.siloserver.silo").unwrap().await, Ok(()));
+        until(&mut stage, |s| s.front.is_some()).await;
+        for _ in 0..2 {
+            tv.kick();
+            until(&mut stage, |s| s.media.is_none()).await;
+            let back = until(&mut stage, |s| s.media.is_some()).await;
+            assert_eq!((back.app.unwrap().name.as_str(), back.front.as_deref()), ("Plex", Some("org.siloserver.silo")), "it was left for that one");
+        }
+        // Another one is, whenever it began.
+        tv.kick();
+        until(&mut stage, |s| s.media.is_none()).await;
+        paused("com.netflix.Netflix");
+        until(&mut stage, |s| s.app.as_ref().is_some_and(|a| a.name == "Netflix") && s.front.is_none()).await;
     }
 
     #[tokio::test]
@@ -490,6 +721,43 @@ mod tests {
             eventually("the link after all", || tv.launches().len() > before).await;
         }
         assert!(AppleTv::at(None, None).open_link("silo://home").is_none(), "there is no box yet");
+    }
+
+    #[tokio::test]
+    async fn an_app_that_is_not_installed_is_told_of() {
+        let (tv, credentials) = paired().await;
+        let d = driver(&tv, &credentials).await;
+        tv.lacks("plex://");
+        let why = d.open_link("plex://").unwrap().await.unwrap_err();
+        assert!(why.contains("installed"), "{why}");
+        tv.lacks("com.example.gone");
+        assert_eq!(d.open_app("app.com.example.gone").unwrap().await, Err(why), "one that was pinned and has been removed since");
+        assert!(d.open_app("script.x").is_none());
+        assert_eq!(d.open_link("silo://home").unwrap().await, Ok(()), "it is there all the same");
+        assert_eq!(tv.launches(), ["silo://home"]);
+    }
+
+    #[tokio::test]
+    async fn its_apps_are_listed_with_their_icons_and_opened() {
+        let (tv, credentials) = paired().await;
+        let d = driver(&tv, &credentials).await;
+        let app = |id: &str, name: &str| crate::testing::FakeApp { id: id.into(), name: name.into(), icon: name.as_bytes().to_vec() };
+        tv.set_apps(vec![app("com.netflix.Netflix", "Netflix"), app("com.apple.TVWatchList", "TV"), app("com.example.films", "Films")]);
+        let apps = d.targets(TargetKind::App).await;
+        assert_eq!(apps.iter().map(|t| (t.id.as_str(), t.name.as_str())).collect::<Vec<_>>(), [("app.com.apple.TVWatchList", "Apple TV"), ("app.com.example.films", "Films"), ("app.com.netflix.Netflix", "Netflix")]);
+        assert_eq!(d.app_icon("app.com.netflix.Netflix").unwrap().await, Ok(Some(data_address(b"Netflix"))));
+        assert!(d.targets(TargetKind::Command).await.is_empty() && d.app_icon("script.x").is_none() && d.activate("app.").is_none());
+
+        // It is woken first, as for a link.
+        tv.set_attention(Attention::Asleep);
+        until(&mut d.power("").unwrap().view.clone(), |p| *p == Some(Power { on: false })).await;
+        d.activate("app.com.netflix.Netflix").unwrap().send(Activate).unwrap();
+        eventually("the app", || tv.launches() == ["com.netflix.Netflix"]).await;
+        assert_eq!(tv.presses(), [HidCommand::Wake]);
+
+        let nowhere = AppleTv::at(None, None);
+        assert!(nowhere.activate("app.com.netflix.Netflix").is_none());
+        assert!(nowhere.targets(TargetKind::App).await.iter().any(|t| t.name == "Netflix"), "a key can be set before the box is there");
     }
 
     #[tokio::test]

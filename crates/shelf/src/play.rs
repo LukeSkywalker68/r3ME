@@ -121,7 +121,7 @@ impl<S: Server> Play<S> {
         let boxes = self.boxes();
         let looked_at = || boxes.iter().find(|b| choice.place.as_ref() == Some(&b.spot())).filter(|_| choice.is_there(player, players));
         let at = || boxes.iter().find(|b| player.is_at(&b.spot()));
-        let like = || boxes.iter().find(|b| player.is_called_like(&b.spot())).filter(|_| choice.is_known(player));
+        let like = || boxes.iter().find(|b| choice.is_like(player, &b.spot())).filter(|_| choice.is_known(player));
         // One that says it plays something else is not it.
         let front = || only(&boxes, |b| self.is_on(&b.id)).filter(|_| player.is_tv && choice.said.is_none() && choice.is_known(player));
         looked_at().or_else(at).or_else(like).or_else(front).cloned()
@@ -189,6 +189,9 @@ impl<S: Server> Play<S> {
         tracing::info!("{}: {} by its link on {}", self.server.spec().id, title.id, on.name);
         links.open(&on.id, &link.address).ok_or_else(|| self.nowhere(choice))?.await?;
         self.follower.look();
+        // The app is in front there now, so the one that comes is it, whatever the server calls it.
+        let before = ready.iter().flat_map(|all| all.iter()).map(|p| (p.id.clone(), p.heard.clone())).collect();
+        let choice = &Choice { place: Some(on.spot()), front: true, open: S::LISTS_IDLE, before: Some(before), ..choice.clone() };
         if link.opens == Opens::Title && !self.follows() {
             return Ok(Started::Told(format!("{} was told to play it", on.name)));
         }

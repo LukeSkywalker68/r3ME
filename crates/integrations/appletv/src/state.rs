@@ -19,6 +19,8 @@ pub struct TvState {
     /// Unknown until the TV says: some tvOS builds only tell it when it changes.
     pub attention: Option<Attention>,
     pub playing: Option<Playing>,
+    /// It has said what plays. Until then, that nothing does is not known.
+    pub told: bool,
 }
 
 impl TvState {

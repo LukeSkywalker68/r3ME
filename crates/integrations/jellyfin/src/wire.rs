@@ -94,6 +94,7 @@ wire!(Session {
     /// Where the server hears it from, sometimes with a port.
     remote_end_point: String,
     supports_remote_control: bool,
+    last_activity_date: String,
     playable_media_types: Vec<String>,
     now_playing_item: Option<Item>,
     play_state: PlayState,
@@ -146,7 +147,7 @@ impl Size {
     fn upright(self) -> &'static str {
         match self {
             Self::Wall => "MaxHeight=300",
-            Self::Stage => "MaxHeight=600",
+            Self::Stage => "MaxHeight=720",
         }
     }
 

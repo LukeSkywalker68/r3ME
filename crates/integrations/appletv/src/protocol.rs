@@ -19,6 +19,8 @@ pub mod key {
     pub const XID: &str = "_x";
     pub const CONTENT: &str = "_c";
     pub const ERROR_MESSAGE: &str = "_em";
+    /// Some refusals come with a number alone.
+    pub const ERROR_CODE: &str = "_ec";
     pub const PAIRING_DATA: &str = "_pd";
     pub const PASSWORD_TYPE: &str = "_pwTy";
     pub const AUTH_TYPE: &str = "_auTy";
@@ -34,6 +36,16 @@ pub mod key {
     pub const STATE: &str = "state";
     pub const SKIP_SECONDS: &str = "_skpS";
     pub const NOW_PLAYING_INFO: &str = "NowPlayingInfoKey";
+    /// Asking for the apps with these, a TV tells more of each than its name, as it does Apple's own remote. Numbers go
+    /// as text.
+    pub const INCLUDE_METADATA: &str = "IncludeAppMetadataKey";
+    pub const RANGE_START: &str = "AppRangeStartingIndexKey";
+    pub const RANGE_COUNT: &str = "AppRangeCountKey";
+    pub const USE_PNG: &str = "UsePNG";
+    pub const APP_INFOS: &str = "AppInfos";
+    pub const APP_COUNT: &str = "AppCountKey";
+    pub const APP_NAME: &str = "LocalizedAppName";
+    pub const APP_IMAGE: &str = "ImageKey";
 }
 
 pub mod kind {
@@ -159,6 +171,15 @@ pub fn failure(to: &Value, error: &str) -> Value {
     let mut refused = response(to, Value::Dict(Vec::new()));
     if let Value::Dict(pairs) = &mut refused {
         pairs.push((Value::from(key::ERROR_MESSAGE), Value::from(error)));
+    }
+    refused
+}
+
+/// How a TV of tvOS 27 says that it has no such app: with a number and no words.
+pub fn no_such_app(to: &Value) -> Value {
+    let mut refused = response(to, Value::Dict(Vec::new()));
+    if let Value::Dict(pairs) = &mut refused {
+        pairs.push((Value::from(key::ERROR_CODE), Value::Int(4)));
     }
     refused
 }

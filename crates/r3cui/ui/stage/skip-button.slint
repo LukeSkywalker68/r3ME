@@ -3,19 +3,20 @@ import { Theme } from "../theme.slint";
 
 export component SkipButton inherits Rectangle {
     in property <bool> back;
+    in property <length> size: 64px;
     callback tapped();
-    width: 64px;
-    height: 64px;
+    width: root.size;
+    height: root.size;
     opacity: touch.pressed ? 0.5 : 1;
     Glyph {
-        size: 64px;
+        size: root.size;
         commands: root.back ? Icons.skip-back : Icons.skip-forward;
         tint: Theme.text;
     }
     Text {
-        y: 22px;
+        y: root.size * 0.344;
         text: "10";
-        font-size: 17px;
+        font-size: root.size * 0.266;
         font-weight: 500;
         color: Theme.text;
     }

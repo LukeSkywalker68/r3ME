@@ -13,6 +13,9 @@ pub struct App {
     pub rgb: (u8, u8, u8),
 }
 
+/// An app without a logo here, where the others in a list have theirs. Drawn for r3cui.
+pub const ANY_APP: &str = "M7.5 3h9A4.5 4.5 0 0 1 21 7.5v9a4.5 4.5 0 0 1-4.5 4.5h-9A4.5 4.5 0 0 1 3 16.5v-9A4.5 4.5 0 0 1 7.5 3zm0 2A2.5 2.5 0 0 0 5 7.5v9A2.5 2.5 0 0 0 7.5 19h9a2.5 2.5 0 0 0 2.5-2.5v-9A2.5 2.5 0 0 0 16.5 5zM10 8.4v7.2l6-3.6z";
+
 const APPS: &[App] = &[
     App { name: "Silo", path: super::SILO_ART, rgb: (255, 255, 255) },
     App { name: "Nuvio", path: super::media::NUVIO.path, rgb: (77, 208, 235) },
@@ -74,9 +77,10 @@ pub fn app(name: &str) -> Option<&'static App> {
 /// and for artwork, which brings its own.
 pub fn colour(path: &str) -> Option<(u8, u8, u8)> {
     use super::{consoles, media, pc, Mark};
-    const OWN: [(&Mark, (u8, u8, u8)); 7] = [
+    const OWN: [(&Mark, (u8, u8, u8)); 8] = [
         // Drawn in two ways: this one is the chevron alone.
         (&media::PLEX, (235, 175, 0)),
+        (&media::EMBY, (82, 181, 75)),
         (&media::NVIDIA, (118, 185, 0)),
         (&media::ANDROID, (61, 220, 132)),
         (&consoles::XBOX, (76, 209, 55)),
@@ -95,7 +99,7 @@ mod tests {
     #[test]
     fn a_mark_has_the_colour_it_is_known_by() {
         let of = |mark: &crate::Mark| colour(mark.path);
-        assert_eq!((of(&crate::media::NVIDIA), of(&crate::PLEX)), (Some((118, 185, 0)), app("Plex").map(|a| a.rgb)));
+        assert_eq!((of(&crate::media::NVIDIA), of(&crate::PLEX), of(&crate::EMBY)), (Some((118, 185, 0)), app("Plex").map(|a| a.rgb), app("Emby").map(|a| a.rgb)));
         assert_eq!((of(crate::GENERIC), colour(crate::SILO_ART), of(crate::guess("Apple TV"))), (None, None, None), "Apple's is drawn in white");
     }
 

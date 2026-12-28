@@ -17,6 +17,7 @@ use crate::cast::CastMedia;
 use crate::endpoint::Endpoint;
 use crate::state::{Link, TvState};
 use key::Key;
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::net::TcpStream;
@@ -53,7 +54,18 @@ pub enum Access {
 enum Command {
     /// The packages of the apps the box has.
     Apps(oneshot::Sender<Vec<String>>),
-    Open(String, oneshot::Sender<()>),
+    /// Opens an app, and tells whether the box did.
+    Open(String, oneshot::Sender<bool>),
+}
+
+impl Command {
+    /// Nobody waits for it any more.
+    fn is_given_up(&self) -> bool {
+        match self {
+            Self::Apps(answer) => answer.is_closed(),
+            Self::Open(_, answer) => answer.is_closed(),
+        }
+    }
 }
 
 /// Follows a box. Cheap to clone; the following ends when the last clone is dropped.
@@ -72,7 +84,7 @@ pub fn follow(endpoint: &Endpoint, key_pem: &str, tv: watch::Receiver<TvState>) 
     let (playing_tx, playing) = watch::channel(None);
     let (wanted, is_wanted) = watch::channel(false);
     let (commands, queued) = mpsc::unbounded_channel();
-    let follower = Follower { endpoint: endpoint.clone(), key, tv, access: access_tx, playing: playing_tx, wanted: is_wanted, commands: queued };
+    let follower = Follower { endpoint: endpoint.clone(), key, tv, access: access_tx, playing: playing_tx, wanted: is_wanted, commands: queued, waiting: VecDeque::new() };
     tokio::spawn(follower.run());
     Some(AdbHandle { access, playing, wanted: Arc::new(wanted), commands })
 }
@@ -98,10 +110,19 @@ impl AdbHandle {
         answered.await.ok().filter(|all| !all.is_empty())
     }
 
-    /// Opens an app; whether the box did.
-    pub async fn open(&self, package: &str) -> bool {
-        let (done, opened) = oneshot::channel();
-        self.commands.send(Command::Open(package.to_string(), done)).is_ok() && opened.await.is_ok()
+    /// Opens an app, on a box that sleeps too; whether the box did. `None` when it cannot be told to.
+    pub async fn open(&self, package: &str) -> Option<bool> {
+        let (answer, answered) = oneshot::channel();
+        self.commands.send(Command::Open(package.to_string(), answer)).ok()?;
+        answered.await.ok()
+    }
+}
+
+#[cfg(test)]
+impl AdbHandle {
+    /// Asks for an app, and does not wait for it.
+    pub(crate) fn open_and_go(&self, package: &str) {
+        let _ = self.commands.send(Command::Open(package.to_string(), oneshot::channel().0));
     }
 }
 
@@ -113,6 +134,8 @@ struct Follower {
     playing: watch::Sender<Option<CastMedia>>,
     wanted: watch::Receiver<bool>,
     commands: mpsc::UnboundedReceiver<Command>,
+    /// What was asked and is not done yet. One that is dropped is not answered, which tells whoever asked.
+    waiting: VecDeque<Command>,
 }
 
 /// Why a connection was left.
@@ -130,27 +153,23 @@ impl Follower {
         let mut denied = false;
         let mut failures = 0;
         // The first connection is made unasked: so the box's user is asked at once, and what is wrong shows.
-        let mut waiting = None;
         loop {
             // A box that is not there at all is told of by the Remote protocol. What was asked of it is not kept for when
             // it comes back.
             if self.tv.borrow().link != Link::Up {
-                waiting = None;
                 let mut tv = self.tv.clone();
-                if !self.meanwhile(async move { tv.wait_for(|tv| tv.link == Link::Up).await.is_ok() }).await {
+                if !self.refusing(async move { tv.wait_for(|tv| tv.link == Link::Up).await.is_ok() }).await {
                     return;
                 }
             }
-            let opened = match self.connect(denied).await {
-                Some(opened) => opened,
-                None => return,
-            };
+            let asked = self.waiting.len();
+            let Some(opened) = self.connect(denied).await else { return };
             let access = match opened {
                 Ok(mut connection) => {
                     (denied, failures) = (false, 0);
                     self.set(Access::Allowed);
                     let since = Instant::now();
-                    match self.serve(&mut connection, waiting.take()).await {
+                    match self.serve(&mut connection).await {
                         Left::Dropped => return,
                         Left::Lost(e) => {
                             tracing::debug!(host = %self.endpoint.host, "adb connection lost: {e}");
@@ -159,31 +178,32 @@ impl Follower {
                             }
                         }
                         Left::Idle => {
-                            waiting = match self.needed().await {
-                                Some(first) => first,
-                                None => return,
-                            };
+                            if !self.needed().await {
+                                return;
+                            }
                             continue;
                         }
                     }
                     Access::Allowed
                 }
-                Err(Refusal::Denied) => {
-                    denied = true;
-                    Access::Denied
-                }
-                Err(Refusal::Unknown) => Access::Denied,
-                Err(Refusal::Lost(e)) => {
-                    tracing::debug!(host = %self.endpoint.host, "adb: {e}");
-                    Access::Unreachable
+                Err(refusal) => {
+                    // What was asked before this attempt has had it. What came during it gets one of its own: as the
+                    // remote wakes, the net may not have been there yet when this one began.
+                    self.waiting.drain(..asked.min(self.waiting.len()));
+                    if let Refusal::Lost(e) = &refusal {
+                        tracing::debug!(host = %self.endpoint.host, "adb: {e}");
+                    }
+                    denied |= matches!(refusal, Refusal::Denied);
+                    if matches!(refusal, Refusal::Lost(_)) { Access::Unreachable } else { Access::Denied }
                 }
             };
-            waiting = None;
             self.set(access);
             self.shown(None);
-            let again = sleep(RETRY[failures.min(RETRY.len() - 1)]);
+            let again = RETRY[failures.min(RETRY.len() - 1)];
             failures += 1;
-            if !self.meanwhile(again).await {
+            // A user who said no is not worn down by asking for more.
+            let goes_on = if access == Access::Denied { self.refusing(sleep(again)).await } else { self.pause(again).await };
+            if !goes_on {
                 return;
             }
         }
@@ -207,57 +227,89 @@ impl Follower {
         });
     }
 
+    /// Keeps what was asked for later. `false` when that is nothing, as every handle is gone.
+    fn keep(&mut self, command: Option<Command>) -> bool {
+        command.map(|c| self.waiting.push_back(c)).is_some()
+    }
+
     /// Waits for `wait` with nothing to offer whoever asks. `false` once every handle is gone.
-    async fn meanwhile<T>(&mut self, wait: impl std::future::Future<Output = T>) -> bool {
+    async fn refusing<T>(&mut self, wait: impl std::future::Future<Output = T>) -> bool {
+        self.waiting.clear();
         tokio::pin!(wait);
         loop {
             tokio::select! {
+                // First: whoever saw the same come true may ask at once.
+                biased;
                 _ = &mut wait => return true,
-                // Dropped unanswered, which tells the one who asked.
                 command = self.commands.recv() => if command.is_none() { return false },
             }
         }
     }
 
-    /// Introduces this client to the box. `None` once every handle is gone.
-    async fn connect(&mut self, denied: bool) -> Option<Result<Connection<TcpStream>, Refusal>> {
-        let (at, key, access) = ((self.endpoint.host.clone(), self.endpoint.adb_port), self.key.clone(), self.access.clone());
-        let mut opened = None;
-        let opening = async {
-            let dialled = timeout(CONNECT_TIMEOUT, TcpStream::connect(at)).await.unwrap_or_else(|_| Err(std::io::ErrorKind::TimedOut.into()));
-            opened = Some(match dialled {
-                Ok(tcp) => {
-                    let _ = tcp.set_nodelay(true);
-                    let ask = || {
-                        access.send_replace(Access::Asking);
-                    };
-                    Connection::open(tcp, &key, (!denied).then_some(ask)).await
-                }
-                Err(e) => Err(e.into()),
-            });
-        };
-        let there = self.meanwhile(opening).await;
-        opened.filter(|_| there)
-    }
-
-    /// Waits until the box is needed again: for somebody looking, or for the command given back. `None` once every handle
-    /// is gone.
-    async fn needed(&mut self) -> Option<Option<Command>> {
+    /// Waits before the next attempt, unless something is asked for: that is not to wait as well. `false` once every
+    /// handle is gone.
+    async fn pause(&mut self, pause: Duration) -> bool {
+        if !self.waiting.is_empty() {
+            return true;
+        }
         tokio::select! {
-            command = self.commands.recv() => command.map(Some),
-            looked = self.wanted.wait_for(|w| *w) => looked.is_ok().then_some(None),
+            () = sleep(pause) => true,
+            command = self.commands.recv() => self.keep(command),
         }
     }
 
-    /// One connection's life, beginning with `first`.
-    async fn serve(&mut self, connection: &mut Connection<TcpStream>, first: Option<Command>) -> Left {
-        let mut next = first;
+    /// Introduces this client to the box. What is asked meanwhile is kept for when that is done, but not while the box's
+    /// user is asked: that may take minutes. `None` once every handle is gone.
+    async fn connect(&mut self, denied: bool) -> Option<Result<Connection<TcpStream>, Refusal>> {
+        let (at, key, access) = ((self.endpoint.host.clone(), self.endpoint.adb_port), self.key.clone(), self.access.clone());
+        let mut stands = access.subscribe();
+        let opening = async move {
+            let dialled = timeout(CONNECT_TIMEOUT, TcpStream::connect(at)).await.unwrap_or_else(|_| Err(std::io::ErrorKind::TimedOut.into()));
+            let tcp = dialled?;
+            let _ = tcp.set_nodelay(true);
+            let ask = || {
+                access.send_replace(Access::Asking);
+            };
+            Connection::open(tcp, &key, (!denied).then_some(ask)).await
+        };
+        tokio::pin!(opening);
+        loop {
+            tokio::select! {
+                biased;
+                opened = &mut opening => return Some(opened),
+                Ok(()) = stands.changed() => {}
+                command = self.commands.recv() => if !self.keep(command) { return None },
+            }
+            if *stands.borrow() == Access::Asking {
+                self.waiting.clear();
+            }
+        }
+    }
+
+    /// Waits until the box is needed again: for somebody looking, or for what is asked. `false` once every handle is gone.
+    async fn needed(&mut self) -> bool {
+        let command = tokio::select! {
+            command = self.commands.recv() => command,
+            looked = self.wanted.wait_for(|w| *w) => return looked.is_ok(),
+        };
+        self.keep(command)
+    }
+
+    /// One connection's life.
+    async fn serve(&mut self, connection: &mut Connection<TcpStream>) -> Left {
+        // What waited for this connection. Should it be lost over one of these, that is not tried on another.
+        let mut first = self.waiting.len();
         let mut look = Instant::now();
         loop {
-            if let Some(command) = next.take() {
-                if let Err(e) = perform(connection, command).await {
+            while let Some(command) = self.waiting.pop_front() {
+                if let Err((e, command)) = perform(connection, command).await {
+                    // An older connection may have died long ago, as while the remote slept.
+                    if first == 0 {
+                        self.waiting.push_front(command);
+                    }
                     return Left::Lost(e);
                 }
+                first = first.saturating_sub(1);
                 // An app just opened, or a key just pressed, is soon seen.
                 look = look.min(Instant::now() + LOOK_EVERY / 2);
             }
@@ -267,10 +319,7 @@ impl Follower {
             }
             tokio::select! {
                 biased;
-                command = self.commands.recv() => match command {
-                    Some(command) => next = Some(command),
-                    None => return Left::Dropped,
-                },
+                command = self.commands.recv() => if !self.keep(command) { return Left::Dropped },
                 changed = self.wanted.changed() => match changed {
                     Ok(()) => look = Instant::now(),
                     Err(_) => return Left::Dropped,
@@ -302,22 +351,28 @@ impl Follower {
             measured_at: std::time::Instant::now(),
             total: Duration::ZERO,
             image: String::new(),
+            song: s.song,
         }));
         Ok(())
     }
 }
 
-/// Does what was asked, and says so; whoever is not answered knows it was not done.
-async fn perform(connection: &mut Connection<TcpStream>, command: Command) -> std::io::Result<()> {
-    match command {
-        Command::Apps(answer) => drop(answer.send(shell::apps(&connection.shell(shell::APPS).await?))),
-        Command::Open(package, done) => {
-            if let Some(command) = shell::open(&package) {
-                if shell::opened(&connection.shell(&command).await?) {
-                    let _ = done.send(());
-                }
-            }
-        }
+/// Does what was asked, and says how it went. Something that nobody waits for any more is not done, and what the
+/// connection was lost over is given back.
+async fn perform(connection: &mut Connection<TcpStream>, command: Command) -> Result<(), (std::io::Error, Command)> {
+    let line = match &command {
+        _ if command.is_given_up() => None,
+        Command::Apps(_) => Some(shell::APPS.to_string()),
+        Command::Open(package, _) => shell::open(package),
+    };
+    let said = match line {
+        Some(line) => connection.shell(&line).await,
+        None => Ok(String::new()),
+    };
+    match (said, command) {
+        (Err(e), command) => return Err((e, command)),
+        (Ok(said), Command::Apps(answer)) => drop(answer.send(shell::apps(&said))),
+        (Ok(said), Command::Open(_, answer)) => drop(answer.send(shell::opened(&said))),
     }
     Ok(())
 }

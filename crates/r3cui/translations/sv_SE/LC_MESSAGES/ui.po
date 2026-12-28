@@ -31,6 +31,10 @@ msgstr "WiFi"
 msgid "Hardware"
 msgstr "Hårdvara"
 
+#: ui/globals/menu.slint ui/pages/look.slint
+msgid "Now Playing"
+msgstr "Spelas nu"
+
 #: ui/globals/menu.slint ui/pages/language.slint
 msgid "Language"
 msgstr "Språk"
@@ -74,6 +78,30 @@ msgstr "Viloläge efter"
 #: ui/globals/power-saving.slint
 msgid "Wake on pick-up"
 msgstr "Väck vid lyft"
+
+#: ui/globals/prefs.slint
+msgid "Edge to edge"
+msgstr "Kant till kant"
+
+#: ui/globals/prefs.slint
+msgid "Whole picture"
+msgstr "Hela bilden"
+
+#: ui/globals/prefs.slint
+msgid "Only the picture"
+msgstr "Bara bilden"
+
+#: ui/globals/prefs.slint
+msgid "As large as the screen, with the buttons over its lower part."
+msgstr "Lika stor som skärmen, med knapparna över den nedre delen."
+
+#: ui/globals/prefs.slint
+msgid "Nothing covers it. The buttons are under it, in one row."
+msgstr "Inget täcker den. Knapparna finns under den, på en rad."
+
+#: ui/globals/prefs.slint
+msgid "The buttons come when you touch it, and go after some seconds."
+msgstr "Knapparna kommer när du rör vid den och försvinner efter några sekunder."
 
 #: ui/globals/statistics.slint
 msgid "If enabled, your remote sends a heartbeat once a day while it's on, with {0}'s version and a random ID. This helps me gauge how many people are using {0}."
@@ -651,6 +679,18 @@ msgstr "Inställningar"
 msgid "Band"
 msgstr "Band"
 
+#: ui/stage/apps-page.slint
+msgid "Add"
+msgstr "Lägg till"
+
+#: ui/stage/apps-page.slint src/app/integrations.rs
+msgid "Apps"
+msgstr "Appar"
+
+#: ui/stage/apps-page.slint
+msgid "Pin the apps you open most, for one touch from here."
+msgstr "Fäst apparna du öppnar mest, så är de ett tryck bort här."
+
 #: ui/stage/library.slint
 msgid "Now playing"
 msgstr "Spelas nu"
@@ -666,6 +706,10 @@ msgstr "{}  ·  pausad"
 #: ui/stage/playing-screen.slint
 msgid "{}  ·  {}"
 msgstr "{}  ·  {}"
+
+#: ui/stage/playing-screen.slint
+msgid "Library"
+msgstr "Bibliotek"
 
 #: ui/widgets/hold-page.slint
 msgid "Back cancels"
@@ -876,6 +920,10 @@ msgid "None"
 msgstr "Inget"
 
 #: src/app/integrations.rs
+msgid "Add apps"
+msgstr "Lägg till appar"
+
+#: src/app/integrations.rs
 msgid "Icon"
 msgstr "Ikon"
 
@@ -980,6 +1028,10 @@ msgid "Add a device for it first"
 msgstr "Lägg först till en enhet för det"
 
 #: src/app/integrations.rs
+msgid "These are the usual ones. For those it has, turn on {} under Integrations, {}."
+msgstr "Det här är de vanliga. Slå på {} under Integrationer, {} för att se dem den har."
+
+#: src/app/integrations.rs
 msgid "Unknown type"
 msgstr "Okänd typ"
 
@@ -1036,12 +1088,36 @@ msgid "Learned from another remote"
 msgstr "Inlärda från en annan fjärrkontroll"
 
 #: src/app/integrations.rs
+msgid "A swipe away from its input"
+msgstr "Ett svep från dess ingång"
+
+#: src/app/integrations.rs
 msgid "Pick it there for the inputs and power"
 msgstr "Välj den där för ingångar och ström"
 
 #: src/app/integrations.rs
 msgid "Remove {}"
 msgstr "Ta bort {}"
+
+#: src/app/integrations.rs
+msgid "{} of {}"
+msgstr "{} av {}"
+
+#: src/app/integrations.rs
+msgid "Move up"
+msgstr "Flytta upp"
+
+#: src/app/integrations.rs
+msgid "Move down"
+msgstr "Flytta ned"
+
+#: src/app/integrations.rs
+msgid "Remove"
+msgstr "Ta bort"
+
+#: src/app/integrations.rs
+msgid "Nothing found"
+msgstr "Inget hittades"
 
 #: src/app/integrations.rs
 msgid "Contacting {}…"
@@ -1086,14 +1162,6 @@ msgstr "Dold"
 #: src/app/integrations.rs
 msgid "Show in the list"
 msgstr "Visa i listan"
-
-#: src/app/integrations.rs
-msgid "Move up"
-msgstr "Flytta upp"
-
-#: src/app/integrations.rs
-msgid "Move down"
-msgstr "Flytta ned"
 
 #: src/app/integrations.rs
 msgid "Where the buttons go"
@@ -1148,10 +1216,6 @@ msgid "No action"
 msgstr ""
 
 #: src/app/integrations.rs
-msgid "Remove"
-msgstr ""
-
-#: src/app/integrations.rs
 msgid "When held"
 msgstr ""
 
@@ -1162,10 +1226,6 @@ msgstr "Ladda upp en logotyp"
 #: src/app/integrations.rs
 msgid "{} · offline"
 msgstr "{} · offline"
-
-#: src/app/integrations.rs
-msgid "Nothing found"
-msgstr "Inget hittades"
 
 #: src/app/integrations.rs
 msgid "Wrong code"

@@ -437,13 +437,158 @@ async fn the_setup_can_say_whose_playback_is_shown() {
 #[tokio::test]
 async fn the_tv_looked_at_is_shown_also_where_titles_go_to_another() {
     let boxes = FakeBox::default();
-    let a_box = |id: &str, name: &str, address: &str, watched| LinkBox { id: id.into(), name: name.into(), address: address.into(), watched, viewer: None };
+    let a_box = |id: &str, name: &str, address: &str, watched| LinkBox { id: id.into(), name: name.into(), address: address.into(), watched, ..Default::default() };
     boxes.set(vec![a_box("shield", "Nvidia Shield", "192.0.2.28", false), a_box("appletv", "Apple TV", "192.0.2.29", true)]);
     boxes.shows("org.example.films", None);
     let at = |name: &str, address: &str, i| Player { address: address.into(), mine: true, ..of("Ann", name, i) };
     let mut on = on_with(&[(PLAY_ON, "Nvidia Shield")], vec![at("SHIELD", "192.0.2.28", 1), at("Den", "192.0.2.29", 2)], boxes).await;
     let media = on.media(|_| true).await;
     assert_eq!((media.title.as_str(), media.on.unwrap().name.as_str()), ("A film 002", "Apple TV"));
+}
+
+#[tokio::test]
+async fn a_library_looked_at_over_a_tvs_own_screen_stays_up_and_is_for_that_tv() {
+    let boxes = FakeBox::default();
+    let a_box = |id: &str, name: &str, address: &str, here| LinkBox { id: id.into(), name: name.into(), address: address.into(), watched: here, here, ..Default::default() };
+    boxes.set(vec![a_box("shield", "Nvidia Shield", "192.0.2.28", true), a_box("appletv", "Apple TV", "192.0.2.29", false)]);
+    boxes.shows("org.example.films", None);
+    let at = |name: &str, address: &str, i| Player { address: address.into(), mine: true, ..of("Ann", name, i) };
+    // The setup names the other TV.
+    let mut on = on_with(&[(PLAY_ON, "Apple TV")], vec![at("SHIELD", "192.0.2.28", 1), at("Den", "192.0.2.29", 2)], boxes).await;
+    on.server.state().works = true;
+    on.ui.send(UiIntent::Browse(true));
+    let first = until(&mut on.stage, |s| s.library.is_some() && s.media.is_some()).await;
+    assert_eq!((first.library.unwrap().back, first.media.unwrap().title.as_str()), (false, "A film 001"), "whatever plays, and at its top it leads nowhere by itself");
+    on.films().await;
+    on.ui.send(UiIntent::Focus(5));
+    on.ui.send(UiIntent::Select);
+    on.notice("again").await;
+    on.ui.send(UiIntent::Select);
+    let started = until(&mut on.stage, |s| s.left == 1).await;
+    let media = started.media.unwrap();
+    assert_eq!((media.title.as_str(), media.on.unwrap().name.as_str()), ("A film 005", "Nvidia Shield"));
+    assert_eq!(on.server.told(), ["SHIELD starts film-5 at 0"]);
+    assert_eq!(started.library.expect("over what plays").focus, 5);
+    on.key(RemoteKey::Right);
+    until(&mut on.stage, |s| s.library.as_ref().is_some_and(|l| l.focus == 6)).await;
+    on.key(RemoteKey::PlayPause);
+    on.media(|m| m.paused).await;
+    on.ui.send(UiIntent::Browse(false));
+    until(&mut on.stage, |s| s.library.is_none() && s.media.is_some()).await;
+}
+
+fn in_front_of(watched: &str) -> Vec<LinkBox> {
+    let a_box = |id: &str, name: &str, address: &str| LinkBox { id: id.into(), name: name.into(), address: address.into(), watched: id == watched, ..Default::default() };
+    vec![a_box("shield", "Nvidia Shield", "192.0.2.28"), a_box("appletv", "Apple TV", "192.0.2.29")]
+}
+
+#[tokio::test]
+async fn the_app_opens_on_the_tv_in_use_whichever_has_it_open() {
+    let boxes = FakeBox::default();
+    boxes.set(in_front_of("appletv"));
+    let at = |name: &str, address: &str| Player { address: address.into(), mine: true, playing: None, ..of("Ann", name, 1) };
+    // It was last used on the other one, and is still open there.
+    let mut on = on_with(&[(SEEN, "192.0.2.28 Nvidia Shield")], vec![at("SHIELD", "192.0.2.28")], boxes.clone()).await;
+    on.ui.send(UiIntent::Picked);
+    eventually("it is opened", || on.shield.opened_on() == [("appletv".to_string(), "films://home".to_string())]).await;
+    on.films().await;
+    on.ui.send(UiIntent::Select);
+    eventually("for a title too", || on.shield.opened_on().len() == 2 && on.shield.opened_on()[1].0 == "appletv").await;
+    assert!(on.server.told().is_empty(), "nothing is told to the other one");
+
+    // Where the setup names one, that is where titles go, and the user is told.
+    let mut on = on_with(&[(PLAY_ON, "Nvidia Shield")], vec![at("SHIELD", "192.0.2.28")], boxes).await;
+    on.ui.send(UiIntent::Picked);
+    assert_eq!(on.notice("Titles play").await, "Titles play on Nvidia Shield, as set under Play on");
+}
+
+#[tokio::test]
+async fn a_title_starts_on_a_tv_the_server_knows_by_another_name() {
+    let boxes = FakeBox::default();
+    // As behind a proxy: the address is of that, and the name is the TV's own.
+    let sony = LinkBox { id: "androidtv".into(), name: "Android TV".into(), address: "192.0.2.50".into(), watched: true, ..Default::default() };
+    boxes.set(vec![sony.clone(), LinkBox { id: "shield".into(), name: "Nvidia Shield".into(), address: "192.0.2.28".into(), ..Default::default() }]);
+    let idle = |name: &str| Player { address: "172.18.0.1".into(), mine: true, playing: None, ..of("Ann", name, 1) };
+    let mut on = on_with(&[], vec![idle("Bedroom")], boxes.clone()).await;
+    on.server.state().works = true;
+    on.films().await;
+    on.ui.send(UiIntent::Select);
+    eventually("the app is opened there", || on.shield.opened_on().last().is_some_and(|(id, _)| id == "androidtv")).await;
+    assert!(on.server.told().is_empty(), "nothing goes to the TV that was there before");
+    on.server.state().players.push(idle("BRAVIA 4K VH22"));
+    eventually("and the title starts", || on.server.told() == ["BRAVIA 4K VH22 starts film-0 at 0"]).await;
+    // From the library beside that box's own screen as well, while the app is in front there.
+    boxes.set(vec![LinkBox { here: true, ..sony }]);
+    boxes.shows("org.example.films", None);
+    on.server.state().players.retain(|p| p.name != "Bedroom");
+    on.ui.send(UiIntent::Browse(true));
+    let there = until(&mut on.stage, |s| s.library.is_some() && s.media.is_some()).await;
+    assert_eq!(there.media.unwrap().on.unwrap().name, "Android TV");
+}
+
+#[tokio::test]
+async fn a_tv_of_another_name_is_known_by_its_app_that_comes_back_from_under_the_screensaver() {
+    let boxes = FakeBox::default();
+    boxes.set(vec![LinkBox { id: "androidtv".into(), name: "Android TV".into(), address: "192.0.2.50".into(), watched: true, here: true, ..Default::default() }]);
+    boxes.shows("com.google.android.apps.tv.dreamx", None);
+    let idle = |name: &str| Player { address: "172.18.0.1".into(), mine: true, playing: None, heard: "12:00".into(), ..of("Ann", name, 1) };
+    let mut on = on_with(&[], vec![idle("Bedroom"), idle("BRAVIA 4K VH22")], boxes).await;
+    on.server.state().works = true;
+    on.films().await;
+    on.ui.send(UiIntent::Select);
+    eventually("the app is opened there", || !on.shield.opened().is_empty()).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(on.server.told().is_empty(), "either may be it");
+    on.server.state().players[1].heard = "12:05".into();
+    eventually("and the title starts", || on.server.told() == ["BRAVIA 4K VH22 starts film-0 at 0"]).await;
+}
+
+#[tokio::test]
+async fn what_the_children_watch_on_another_tv_is_not_on_this_one() {
+    let boxes = FakeBox::default();
+    let shield = LinkBox { id: "shield".into(), name: "Nvidia Shield".into(), address: "192.0.2.28".into(), watched: true, here: true, ..Default::default() };
+    boxes.set(vec![shield]);
+    // The app is open on the Shield and plays nothing.
+    boxes.shows("org.example.films", None);
+    let kids = Player { address: "192.0.2.77".into(), near: true, ..of("Kids", "Samsung", 2) };
+    let mut on = on_with(&[], vec![kids], boxes).await;
+    on.server.state().works = true;
+    on.ui.send(UiIntent::Browse(true));
+    until(&mut on.stage, |s| s.library.is_some()).await;
+    on.ui.send(UiIntent::PlayPause);
+    on.key(RemoteKey::Stop);
+    on.films().await;
+    on.ui.send(UiIntent::Focus(5));
+    on.ui.send(UiIntent::Select);
+    eventually("the title is opened here", || on.shield.opened_on().last().is_some_and(|(id, _)| id == "shield")).await;
+    assert_eq!((on.server.told(), on.stage.borrow().media.is_none()), (vec![], true), "and that TV is left alone");
+}
+
+#[tokio::test]
+async fn a_server_tells_whether_its_app_is_open_on_the_tv_in_use() {
+    let boxes = FakeBox::default();
+    boxes.set(in_front_of("appletv"));
+    let server = FakeServer::default();
+    let driver = Shelf::start(server.clone(), &DriverEntry::new("fake-server"));
+    driver.links(Arc::new(boxes.clone()));
+    let (ui, mut status) = (driver.ui().unwrap(), driver.status());
+    let mut stage = ui.view.clone();
+    // Asked for before the server has answered.
+    ui.send(UiIntent::Look(true));
+    until(&mut status, |s| s.health == Health::Up).await;
+    let idle = |who: &str, name: &str, address: &str| Player { address: address.into(), playing: None, ..of(who, name, 1) };
+    server.state().players = vec![idle("Bob", "Apple TV", "203.0.113.7"), idle("Ann", "SHIELD", "192.0.2.28")];
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!stage.borrow().open, "somebody else's TV of that name, and one's own other one");
+    server.state().players.push(idle("Bob", "Living room", "192.0.2.29"));
+    until(&mut stage, |s| s.open).await;
+    ui.send(UiIntent::Look(false));
+    server.state().players.clear();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(stage.borrow().open, "as it was when it was last looked for");
+    ui.send(UiIntent::Look(true));
+    until(&mut stage, |s| !s.open).await;
+    assert!(stage.borrow().library.is_none() && stage.borrow().media.is_none(), "none of it is on the screen");
 }
 
 #[tokio::test]

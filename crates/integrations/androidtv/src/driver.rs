@@ -23,7 +23,7 @@ pub mod field {
     pub const HOST: &str = "host";
     pub const CERT_PEM: &str = "cert_pem";
     pub const KEY_PEM: &str = "key_pem";
-    pub const ADB: &str = "adb";
+    pub const ADB: &str = r3cui_sdk::api::TELLS_APPS;
 }
 
 /// What the box lists the paired remote as.
@@ -46,7 +46,7 @@ pub static SPEC: Spec = Spec {
     // A television outline on a stand.
     icon: "M18.4395 5.5586c-.675 1.1664-1.352 2.3318-2.0274 3.498-.0366-.0155-.0742-.0286-.1113-.043-1.8249-.6957-3.484-.8-4.42-.787-1.8551.0185-3.3544.4643-4.2597.8203-.084-.1494-1.7526-3.021-2.0215-3.4864a1.1451 1.1451 0 0 0-.1406-.1914c-.3312-.364-.9054-.4859-1.379-.203-.475.282-.7136.9361-.3886 1.5019 1.9466 3.3696-.0966-.2158 1.9473 3.3593.0172.031-.4946.2642-1.3926 1.0177C2.8987 12.176.452 14.772 0 18.9902h24c-.119-1.1108-.3686-2.099-.7461-3.0683-.7438-1.9118-1.8435-3.2928-2.7402-4.1836a12.1048 12.1048 0 0 0-2.1309-1.6875c.6594-1.122 1.312-2.2559 1.9649-3.3848.2077-.3615.1886-.7956-.0079-1.1191a1.1001 1.1001 0 0 0-.8515-.5332c-.5225-.0536-.9392.3128-1.0488.5449zm-.0391 8.461c.3944.5926.324 1.3306-.1563 1.6503-.4799.3197-1.188.0985-1.582-.4941-.3944-.5927-.324-1.3307.1563-1.6504.4727-.315 1.1812-.1086 1.582.4941zM7.207 13.5273c.4803.3197.5506 1.0577.1563 1.6504-.394.5926-1.1038.8138-1.584.4941-.48-.3197-.5503-1.0577-.1563-1.6504.4008-.6021 1.1087-.8106 1.584-.4941z",
     fields: FIELDS,
-    provides: Provides { remote: true, ui: true, power: true, links: true, actions: &[TargetKind::App], ..Provides::NOTHING },
+    provides: Provides { remote: true, ui: true, power: true, links: true, names_front: true, actions: &[TargetKind::App], ..Provides::NOTHING },
     address: Some(field::HOST),
     pairing: Some(r3cui_sdk::api::Pairing::Typed { code_len: CODE_LEN }),
     many: false,
@@ -62,7 +62,7 @@ pub static SHIELD: Spec = Spec {
     // Simple Icons (CC0); the mark is Nvidia's.
     icon: "M8.948 8.798v-1.43a6.7 6.7 0 0 1 .424-.018c3.922-.124 6.493 3.374 6.493 3.374s-2.774 3.851-5.75 3.851c-.398 0-.787-.062-1.158-.185v-4.346c1.528.185 1.837.857 2.747 2.385l2.04-1.714s-1.492-1.952-4-1.952a6.016 6.016 0 0 0-.796.035m0-4.735v2.138l.424-.027c5.45-.185 9.01 4.47 9.01 4.47s-4.08 4.964-8.33 4.964c-.37 0-.733-.035-1.095-.097v1.325c.3.035.61.062.91.062 3.957 0 6.82-2.023 9.593-4.408.459.371 2.34 1.263 2.73 1.652-2.633 2.208-8.772 3.984-12.253 3.984-.335 0-.653-.018-.971-.053v1.864H24V4.063zm0 10.326v1.131c-3.657-.654-4.673-4.46-4.673-4.46s1.758-1.944 4.673-2.262v1.237H8.94c-1.528-.186-2.73 1.245-2.73 1.245s.68 2.412 2.739 3.11M2.456 10.9s2.164-3.197 6.5-3.533V6.201C4.153 6.59 0 10.653 0 10.653s2.35 6.802 8.948 7.42v-1.237c-4.84-.6-6.492-5.936-6.492-5.936z",
     fields: FIELDS,
-    provides: Provides { remote: true, ui: true, power: true, links: true, actions: &[TargetKind::App, TargetKind::Command], ..Provides::NOTHING },
+    provides: Provides { remote: true, ui: true, power: true, links: true, names_front: true, actions: &[TargetKind::App, TargetKind::Command], ..Provides::NOTHING },
     address: Some(field::HOST),
     pairing: Some(r3cui_sdk::api::Pairing::Typed { code_len: CODE_LEN }),
     many: false,
@@ -102,7 +102,7 @@ const EXTRAS: [Extra; 4] = [
 const LONG_PRESS: Duration = Duration::from_millis(800);
 
 /// How long the box gets to wake up for a link, and how long its screen needs from there until it opens one.
-const WAKE_WITHIN: Duration = Duration::from_secs(8);
+const WAKE_WITHIN: Duration = Duration::from_millis(if cfg!(test) { 1500 } else { 8000 });
 const WAKE_SETTLE: Duration = Duration::from_millis(1200);
 /// How long all of it may take, with the box asleep and the way to it lost.
 const OPEN_WITHIN: Duration = Duration::from_secs(30);
@@ -110,6 +110,12 @@ const OPEN_WITHIN: Duration = Duration::from_secs(30);
 const HURRY: Duration = Duration::from_secs(1);
 /// One that has said nothing for so long after a link was sent has not got it: it pings every five seconds.
 const TAKEN_WITHIN: Duration = Duration::from_secs(7);
+/// How long ADB gets to open an app: as the remote wakes, it may first have to find out that its connection is dead.
+const ADB_WITHIN: Duration = Duration::from_secs(10);
+/// How long an app gets to be in front after a link that may not open it.
+const COMES_WITHIN: Duration = Duration::from_millis(if cfg!(test) { 400 } else { 6000 });
+/// The same after a link of its own: only that it did not come is told, so this delays nothing.
+const OWN_WITHIN: Duration = Duration::from_millis(if cfg!(test) { 400 } else { 12_000 });
 
 /// The box, once it can be spoken to.
 #[derive(Clone)]
@@ -209,13 +215,21 @@ async fn tell_status(mut state: watch::Receiver<TvState>, mut access: Option<wat
 async fn show(tv: AndroidTvHandle, casting: cast::CastHandle, adb: Option<AdbHandle>, mut intents: mpsc::UnboundedReceiver<UiIntent>, stage: watch::Sender<Stage>) {
     let (mut state, mut cast, mut told) = (tv.watch(), casting.watch(), adb.as_ref().map(AdbHandle::playing));
     let mut shown = false;
+    // The app in front, or under the screensaver.
+    let mut front = None;
     loop {
         let cast_media = cast.borrow_and_update().clone();
         if let Some(adb) = &adb {
             adb.set_wanted(shown && cast_media.is_none());
         }
         let playing = cast_media.or_else(|| told.as_mut().and_then(|t| t.borrow_and_update().clone()));
-        let now = stage_of(&state.borrow_and_update(), playing.as_ref());
+        let now = {
+            let state = state.borrow_and_update();
+            if !state.on || state.current_app.as_deref().is_none_or(|app| !apps::is_screensaver(app)) {
+                front.clone_from(&state.current_app);
+            }
+            stage_of(&state, front.as_deref(), playing.as_ref())
+        };
         stage.send_if_modified(|s| std::mem::replace(s, now.clone()) != now);
         let more = tokio::select! {
             r = state.changed() => r.is_ok(),
@@ -230,7 +244,7 @@ async fn show(tv: AndroidTvHandle, casting: cast::CastHandle, adb: Option<AdbHan
                     }
                     Some(UiIntent::PlayPause) => press(&tv, KeyCode::MediaPlayPause),
                     Some(UiIntent::Seek(by)) => casting.seek_by(by),
-                    Some(UiIntent::Audio(_) | UiIntent::Subtitle(_) | UiIntent::Focus(_) | UiIntent::Select | UiIntent::Back | UiIntent::NowPlaying | UiIntent::Picked) => {}
+                    Some(UiIntent::Audio(_) | UiIntent::Subtitle(_) | UiIntent::Focus(_) | UiIntent::Select | UiIntent::Back | UiIntent::NowPlaying | UiIntent::Picked | UiIntent::Browse(_) | UiIntent::Look(_)) => {}
                     None => return,
                 }
                 true
@@ -242,17 +256,69 @@ async fn show(tv: AndroidTvHandle, casting: cast::CastHandle, adb: Option<AdbHan
     }
 }
 
+/// What became of an app that was to be opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Went {
+    Well,
+    /// The box was told and did not open it.
+    Nothing,
+    /// The one link there is for it may well do nothing, and over ADB the box could not be told.
+    Untold,
+    /// The box is not there, or wants pairing.
+    Nowhere,
+}
+
 impl Reached {
-    /// Opens an app over ADB, which starts any there is; else by its link.
-    async fn open(&self, package: &str) {
-        if let Some(adb) = &self.adb {
-            if adb.open(package).await {
-                return;
+    /// Opens an app, or gives the reason why not, for the user. `on` is what the box is called.
+    async fn open_app(&self, package: &str, on: &str) -> Result<(), String> {
+        let went = tokio::time::timeout(OPEN_WITHIN, self.opens(package)).await.unwrap_or(Went::Nowhere);
+        tracing::info!("androidtv {package}: opening it went {went:?}");
+        let waits_for = match &self.adb {
+            None => Some("Turn that on under Integrations"),
+            Some(adb) => waits_for(*adb.access().borrow()),
+        };
+        match (went, waits_for) {
+            (Went::Well, _) => Ok(()),
+            (Went::Nothing, _) => Err(format!("{on} cannot open it. Is the app installed there?")),
+            (Went::Untold, Some(what)) => Err(format!("{on} opens this app only with Developer access. {what}.")),
+            (Went::Untold, None) | (Went::Nowhere, _) => Err(format!("{on} does not answer")),
+        }
+    }
+
+    /// Over ADB, which starts any app there is; else by its links.
+    async fn opens(&self, package: &str) -> Went {
+        let mut woken = None;
+        if !ready(&self.tv, &mut woken).await {
+            return Went::Nowhere;
+        }
+        let told = match &self.adb {
+            Some(adb) => tokio::time::timeout(ADB_WITHIN, adb.open(package)).await.ok().flatten(),
+            None => None,
+        };
+        if told == Some(true) {
+            return Went::Well;
+        }
+        let ways = apps::ways(package);
+        for way in &ways {
+            let before = self.tv.state().current_app;
+            if !open(&self.tv, &way.link, &mut woken).await {
+                return Went::Nowhere;
+            }
+            if self.comes(package, before.as_deref().filter(|_| way.is_own), way.is_own).await {
+                return Went::Well;
             }
         }
-        if let Err(e) = self.tv.launch(&apps::link(package)) {
-            tracing::warn!("androidtv {package}: {e}");
-        }
+        // By either of these it would have opened if it were there.
+        if told.is_some() || ways.iter().any(|way| way.is_own) { Went::Nothing } else { Went::Untold }
+    }
+
+    /// Whether the app gets in front, as far as the box says what is. After a link of the app's own, any other app than the
+    /// one `before` will do: it may go by a package that is not known here.
+    async fn comes(&self, package: &str, before: Option<&str>, is_own: bool) -> bool {
+        let mut state = self.tv.watch();
+        let is_there = |now: &str| apps::is_same(now, package) || is_own && before != Some(now);
+        let there = state.wait_for(|s| s.current_app.as_deref().map_or(is_own, is_there));
+        tokio::time::timeout(if is_own { OWN_WITHIN } else { COMES_WITHIN }, there).await.is_ok_and(|s| s.is_ok())
     }
 
     async fn run(&self, extra: Extra) {
@@ -283,12 +349,11 @@ fn id_of(kind: TargetKind, name: &str) -> String {
 }
 
 fn action_of(target: &str) -> Option<Action> {
-    let (domain, name) = target.split_once('.')?;
-    match domain {
-        d if d == TargetKind::App.domain() && !name.is_empty() => Some(Action::Open(name.to_string())),
-        d if d == TargetKind::Command.domain() => EXTRAS.into_iter().find(|e| e.id == name).map(Action::Run),
-        _ => None,
+    if let Some(package) = TargetKind::App.name_in(target) {
+        return Some(Action::Open(package.to_string()));
     }
+    let name = TargetKind::Command.name_in(target)?;
+    EXTRAS.into_iter().find(|e| e.id == name).map(Action::Run)
 }
 
 impl Driver for AndroidTv {
@@ -313,12 +378,13 @@ impl Driver for AndroidTv {
     }
 
     fn activate(&self, target: &str) -> Option<ActivatePort> {
-        let (reached, action) = (self.reached.clone()?, action_of(target)?);
+        let (reached, action, on) = (self.reached.clone()?, action_of(target)?, self.spec.name);
         let (tx, mut activations) = mpsc::unbounded_channel();
         tokio::spawn(async move {
             while let Some(Activate) = activations.recv().await {
                 match &action {
-                    Action::Open(package) => reached.open(package).await,
+                    // What went wrong is in the log.
+                    Action::Open(package) => drop(reached.open_app(package, on).await),
                     Action::Run(extra) => reached.run(*extra).await,
                 }
             }
@@ -326,15 +392,29 @@ impl Driver for AndroidTv {
         Some(tx)
     }
 
+    fn open_app(&self, target: &str) -> Option<Answer<()>> {
+        let (reached, on) = (self.reached.clone()?, self.spec.name);
+        let Some(Action::Open(package)) = action_of(target) else { return None };
+        Some(Box::pin(async move { reached.open_app(&package, on).await }))
+    }
+
     fn open_link(&self, link: &str) -> Option<Answer<()>> {
+        if let Some(package) = link.strip_prefix(apps::STORE) {
+            return self.open_app(&id_of(TargetKind::App, package));
+        }
         let (tv, link, name) = (self.reached.clone()?.tv, link.to_string(), self.spec.name);
         Some(Box::pin(async move {
-            let opened = tokio::time::timeout(OPEN_WITHIN, open(&tv, &link)).await.unwrap_or(false);
+            let opened = tokio::time::timeout(OPEN_WITHIN, open(&tv, &link, &mut None)).await.unwrap_or(false);
             opened.then_some(()).ok_or_else(|| {
                 tracing::warn!("androidtv {link}: not opened");
                 format!("{name} does not answer")
             })
         }))
+    }
+
+    fn app_icon(&self, target: &str) -> Option<Picture> {
+        let Some(Action::Open(package)) = action_of(target) else { return None };
+        Some(Box::pin(async move { tokio::task::spawn_blocking(move || apps::icon(&package)).await.unwrap_or(Err(NoAnswer)) }))
     }
 
     fn targets(&self, kind: TargetKind) -> Targets<'_> {
@@ -346,7 +426,7 @@ impl Driver for AndroidTv {
                 return EXTRAS.iter().map(|e| Target { id: id_of(kind, e.id), name: e.name.into() }).collect();
             }
             let has = match self.reached.as_ref().and_then(|r| r.adb.as_ref()) {
-                Some(adb) => adb.apps().await,
+                Some(adb) => tokio::time::timeout(ADB_WITHIN, adb.apps()).await.ok().flatten(),
                 None => None,
             };
             let target = |package: &str, name: String| Target { id: id_of(kind, package), name };
@@ -375,11 +455,10 @@ impl Driver for AndroidTv {
     }
 }
 
-/// Opens a link, and returns once the box was there to take it. Links are asked for as the remote is picked up, when it
-/// has only just woken: the box may not be connected yet, or by a connection that has died meanwhile, which shows only
-/// once something is sent. So it is sent again until the box is heard from after it. `false` when it wants pairing.
-async fn open(tv: &AndroidTvHandle, link: &str) -> bool {
-    let (mut state, mut heard) = (tv.watch(), tv.heard());
+/// Returns once the box is there and awake, and wakes it if it sleeps. That takes the key which also switches it off, so
+/// it is pressed once: `woken` is the connection it went over. `false` when it wants pairing.
+async fn ready(tv: &AndroidTvHandle, woken: &mut Option<u32>) -> bool {
+    let mut state = tv.watch();
     loop {
         tv.hurry();
         match tokio::time::timeout(HURRY, state.wait_for(|s| matches!(s.link, Link::Up | Link::NotPaired))).await {
@@ -387,17 +466,31 @@ async fn open(tv: &AndroidTvHandle, link: &str) -> bool {
             Ok(_) => return false,
             Err(_) => continue,
         }
-        if !tv.state().on {
-            if tv.press(KeyCode::Power).is_err() {
-                continue;
-            }
-            // One that does not say it is awake may be all the same.
-            let awake = tokio::time::timeout(WAKE_WITHIN, state.wait_for(|s| s.on || s.link != Link::Up)).await;
-            if awake.is_ok_and(|s| s.is_ok_and(|s| s.link != Link::Up)) {
-                continue;
-            }
-            tokio::time::sleep(WAKE_SETTLE).await;
+        // One that does not say it is awake may be all the same.
+        let now = tv.connection();
+        if tv.state().on || *woken == Some(now) {
+            return true;
         }
+        if tv.press(KeyCode::Power).is_err() {
+            continue;
+        }
+        *woken = Some(now);
+        let awake = tokio::time::timeout(WAKE_WITHIN, state.wait_for(|s| s.on || s.link != Link::Up)).await;
+        if awake.is_ok_and(|s| s.is_ok_and(|s| s.link != Link::Up)) {
+            continue;
+        }
+        tokio::time::sleep(WAKE_SETTLE).await;
+        return true;
+    }
+}
+
+/// Opens a link, and returns once the box was there to take it. Links are asked for as the remote is picked up, when it
+/// has only just woken: the box may not be connected yet, or by a connection that has died meanwhile, which shows only
+/// once something is sent. So it is sent again until the box is heard from after it. `woken` as for `ready`. `false` when
+/// it wants pairing.
+async fn open(tv: &AndroidTvHandle, link: &str, woken: &mut Option<u32>) -> bool {
+    let (mut state, mut heard) = (tv.watch(), tv.heard());
+    while ready(tv, woken).await {
         heard.borrow_and_update();
         if tv.launch(link).is_err() {
             continue;
@@ -408,6 +501,7 @@ async fn open(tv: &AndroidTvHandle, link: &str) -> bool {
             () = tokio::time::sleep(TAKEN_WITHIN) => tracing::info!("androidtv {link}: no sign of the box; again"),
         }
     }
+    false
 }
 
 struct Pairing {
@@ -437,22 +531,30 @@ fn press(tv: &AndroidTvHandle, key: KeyCode) {
     }
 }
 
-/// The box is up without developer access too, so what that waits for is only a word on it.
-fn status_of(link: Link, access: Option<Access>) -> Status {
-    match (link, access) {
-        (Link::Connecting, _) => Status::new(Health::Connecting),
-        (Link::NotPaired, _) => Status::new(Health::NotPaired),
-        (Link::Down, _) => Status::new(Health::Down),
-        (Link::Up, Some(Access::Asking)) => Status::with(Health::Up, "Allow debugging on the TV"),
-        (Link::Up, Some(Access::Denied)) => Status::with(Health::Up, "Debugging was not allowed on the TV"),
-        (Link::Up, Some(Access::Unreachable)) => Status::with(Health::Up, "Turn on network debugging on the TV"),
-        (Link::Up, Some(Access::Connecting | Access::Allowed) | None) => Status::new(Health::Up),
+/// What developer access waits for, while it is turned on here.
+fn waits_for(access: Access) -> Option<&'static str> {
+    match access {
+        Access::Asking => Some("Allow debugging on the TV"),
+        Access::Denied => Some("Debugging was not allowed on the TV"),
+        Access::Unreachable => Some("Turn on network debugging on the TV"),
+        Access::Connecting | Access::Allowed => None,
     }
 }
 
-/// The app in front while the box is on, or the one that is known to play, and over it what plays.
-fn stage_of(s: &TvState, playing: Option<&CastMedia>) -> Stage {
-    if !s.on {
+/// The box is up without developer access too, so what that waits for is only a word on it.
+fn status_of(link: Link, access: Option<Access>) -> Status {
+    match link {
+        Link::Connecting => Status::new(Health::Connecting),
+        Link::NotPaired => Status::new(Health::NotPaired),
+        Link::Down => Status::new(Health::Down),
+        Link::Up => access.and_then(waits_for).map_or_else(|| Status::new(Health::Up), |what| Status::with(Health::Up, what)),
+    }
+}
+
+/// The app in front while the box is on, or the one that is known to play, and over it what plays. `front` is the one
+/// under the screensaver while that is on.
+fn stage_of(state: &TvState, front: Option<&str>, playing: Option<&CastMedia>) -> Stage {
+    if !state.on {
         return Stage::default();
     }
     let media = playing.map(|playing| Media {
@@ -464,10 +566,12 @@ fn stage_of(s: &TvState, playing: Option<&CastMedia>) -> Stage {
         // Over Cast, which is also where a length comes from.
         seekable: !playing.total.is_zero(),
         poster: playing.image.clone(),
+        song: playing.song.clone(),
         ..Media::titled(&playing.title)
     });
-    let app = playing.and_then(|p| p.package.as_deref()).or(s.current_app.as_deref());
-    Stage { media, app: app.map(|package| App { id: package.into(), name: apps::name(package) }), ..Stage::default() }
+    let app = playing.and_then(|p| p.package.as_deref()).or(state.current_app.as_deref());
+    let front = front.filter(|front| app != Some(*front)).map(str::to_string);
+    Stage { media, app: app.map(|package| App { id: package.into(), name: apps::name(package) }), front, ..Stage::default() }
 }
 
 fn key_code(key: RemoteKey) -> KeyCode {
@@ -824,6 +928,145 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn under_the_screensaver_the_app_is_still_the_one_in_front() {
+        let (tv, credentials) = paired().await;
+        let d = driver(&tv, &credentials).await;
+        let mut stage = d.ui().unwrap().view.clone();
+        tv.set_app("com.plexapp.android");
+        assert_eq!(until(&mut stage, |s| s.app.as_ref().is_some_and(|a| a.name == "Plex")).await.front, None);
+        // The TV's own keyboard, for a search in it.
+        tv.set_app("com.google.android.tv.remote.service");
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert_eq!(stage.borrow().app.as_ref().unwrap().name, "Plex");
+        tv.set_app("com.google.android.apps.tv.dreamx");
+        let over = until(&mut stage, |s| s.front.is_some()).await;
+        // The TV does not show it: so going to that app opens it, which ends the screensaver.
+        assert_eq!((over.app.unwrap().name.as_str(), over.front.as_deref()), ("Screensaver", Some("com.plexapp.android")));
+        tv.set_app("com.netflix.ninja");
+        assert_eq!(until(&mut stage, |s| s.front.is_none()).await.app.unwrap().name, "Netflix");
+    }
+
+    #[tokio::test]
+    async fn a_sleeping_box_is_woken_for_an_app() {
+        let (tv, adb, d) = debugging(&SHIELD, FakeUser::Allows).await;
+        let_in(&d, &adb).await;
+        tv.set_on(false);
+        until(&mut d.power("").unwrap().view.clone(), |p| *p == Some(Power { on: false })).await;
+        let opened = tokio::spawn(d.open_app("app.com.netflix.ninja").unwrap());
+        keys_reach(&tv, &[(KeyCode::Power, Direction::Short)]).await;
+        assert_eq!(adb.opened(), Vec::<String>::new(), "not before it is awake");
+        tv.set_on(true);
+        assert_eq!(opened.await.unwrap(), Ok(()));
+        assert_eq!((adb.opened(), tv.launches()), (vec!["com.netflix.ninja".to_string()], vec![]));
+        // The connection the remote had before it slept.
+        tv.kick();
+        assert_eq!(d.open_app("app.org.siloserver.silo").unwrap().await, Ok(()));
+        assert_eq!(adb.opened().len(), 2);
+    }
+
+    const JELLYFIN: &str = "org.jellyfin.androidtv";
+
+    /// The driver, let in by a box that has Jellyfin, which opens in no other way.
+    async fn with_jellyfin() -> (FakeTv, FakeAdb, AndroidTv) {
+        let (tv, adb, d) = debugging(&SHIELD, FakeUser::Allows).await;
+        adb.set_apps(&["org.jellyfin.androidtv/.ui.startup.StartupActivity"]);
+        let_in(&d, &adb).await;
+        (tv, adb, d)
+    }
+
+    #[tokio::test]
+    async fn an_app_opens_also_while_the_way_over_adb_is_being_made() {
+        let (tv, mut adb, d) = with_jellyfin().await;
+        let jellyfin = id_of(TargetKind::App, JELLYFIN);
+        // At once, with the box itself not even connected.
+        let again = AndroidTv::at(&SHIELD, Some(tv.endpoint().with_adb_port(adb.port())), d.credentials.clone(), true);
+        assert_eq!(again.open_app(&jellyfin).unwrap().await, Ok(()));
+        drop(again);
+        // After an attempt that failed, there is a pause before the next: that is not waited for.
+        adb.turn_off().await;
+        let why = "Nvidia Shield opens this app only with Developer access. Turn on network debugging on the TV.";
+        assert_eq!(d.open_app(&jellyfin).unwrap().await, Err(why.into()));
+        adb.turn_on().await;
+        assert_eq!(names(&d.targets(TargetKind::App).await), ["Jellyfin"], "what it has, and not the usual ones");
+        adb.turn_off().await;
+        adb.turn_on().await;
+        assert_eq!(d.open_app(&jellyfin).unwrap().await, Ok(()));
+        assert_eq!(adb.opened(), [JELLYFIN, JELLYFIN]);
+        // Whoever asked has gone: it is not to open out of the blue.
+        d.reached.as_ref().unwrap().adb.as_ref().unwrap().open_and_go(JELLYFIN);
+        assert_eq!(names(&d.targets(TargetKind::App).await), ["Jellyfin"]);
+        assert_eq!(adb.opened().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_box_that_fell_asleep_unnoticed_is_woken_over_adb() {
+        let (tv, adb, d) = with_jellyfin().await;
+        // The remote slept too: it still takes the box to be on.
+        adb.set_asleep(true);
+        assert_eq!(d.open_app(&id_of(TargetKind::App, JELLYFIN)).unwrap().await, Ok(()));
+        assert_eq!((adb.is_asleep(), adb.opened().len(), tv.keys()), (false, 1, vec![]));
+    }
+
+    #[tokio::test]
+    async fn a_box_that_does_not_say_it_is_awake_is_not_switched_off_again() {
+        let (tv, credentials) = paired().await;
+        let d = driver(&tv, &credentials).await;
+        tv.set_on(false);
+        until(&mut d.power("").unwrap().view.clone(), |p| *p == Some(Power { on: false })).await;
+        // It has two links, and each is tried.
+        assert!(d.open_app("app.org.xbmc.kodi").unwrap().await.is_err());
+        assert_eq!((tv.launches().len(), tv.keys()), (2, vec![(KeyCode::Power, Direction::Short)]));
+    }
+
+    #[tokio::test]
+    async fn what_developer_access_waits_for_is_told_when_an_app_needs_it() {
+        for (user, waits) in [(FakeUser::Thinking, "Allow debugging on the TV"), (FakeUser::Refuses, "Debugging was not allowed on the TV")] {
+            let (_tv, _adb, d) = debugging(&SHIELD, user).await;
+            says(&d, waits).await;
+            let why = format!("Nvidia Shield opens this app only with Developer access. {waits}.");
+            assert_eq!(d.open_app(&id_of(TargetKind::App, JELLYFIN)).unwrap().await, Err(why));
+        }
+    }
+
+    #[tokio::test]
+    async fn an_app_without_a_link_of_its_own_is_seen_to_open_or_the_user_is_told() {
+        let (tv, credentials) = paired().await;
+        let d = driver(&tv, &credentials).await;
+        let why = Err("Android TV opens this app only with Developer access. Turn that on under Integrations.".to_string());
+        assert_eq!(d.open_app("app.org.jellyfin.androidtv").unwrap().await, why);
+        assert_eq!(d.open_link("market://launch?id=org.jellyfin.androidtv").unwrap().await, why, "as its server's integration asks for it");
+        assert_eq!(tv.launches().len(), 2, "an older Play Store would have taken it");
+        tv.set_app("org.jellyfin.androidtv");
+        assert_eq!(d.open_app("app.org.jellyfin.androidtv").unwrap().await, Ok(()));
+        // Its newest version has a link, and an older one goes by the Play Store's.
+        // One that has a link: it is not there, or it goes by another package.
+        assert_eq!(d.open_app("app.com.wbd.stream").unwrap().await, Err("Android TV cannot open it. Is the app installed there?".into()));
+        let opening = tokio::spawn(d.open_app("app.com.hbo.hbonow").unwrap());
+        eventually("its link", || tv.launches().iter().filter(|l| *l == "https://play.hbomax.com").count() == 2).await;
+        tv.set_app("com.wbd.stream");
+        assert_eq!(opening.await.unwrap(), Ok(()));
+        assert_eq!(d.open_app("app.com.hbo.hbonow").unwrap().await, Ok(()), "it is there already");
+        let opening = tokio::spawn(d.open_app("app.org.xbmc.kodi").unwrap());
+        eventually("both links", || tv.launches().ends_with(&["kodi://launch".to_string(), "market://launch?id=org.xbmc.kodi".to_string()])).await;
+        tv.set_app("org.xbmc.kodi");
+        assert_eq!(opening.await.unwrap(), Ok(()));
+        assert!(d.open_app("command.home_long").is_none() && d.open_app("app.").is_none());
+        tv.forget_clients();
+        until(&mut d.status(), |s| s.health == Health::NotPaired).await;
+        assert_eq!(d.open_app("app.com.netflix.ninja").unwrap().await, Err("Android TV does not answer".into()));
+    }
+
+    #[tokio::test]
+    async fn with_developer_access_the_plays_stores_link_is_not_needed() {
+        let (tv, adb, d) = debugging(&SHIELD, FakeUser::Allows).await;
+        adb.set_apps(&["org.jellyfin.androidtv/.ui.startup.StartupActivity"]);
+        let_in(&d, &adb).await;
+        assert_eq!(d.open_link("market://launch?id=org.jellyfin.androidtv").unwrap().await, Ok(()));
+        assert_eq!((adb.opened(), tv.launches()), (vec!["org.jellyfin.androidtv".to_string()], vec![]));
+        assert_eq!(d.open_app("app.com.example.gone").unwrap().await, Err("Nvidia Shield cannot open it. Is the app installed there?".into()));
+    }
+
+    #[tokio::test]
     async fn an_app_adb_cannot_open_opens_by_its_link() {
         let (tv, adb, d) = debugging(&SPEC, FakeUser::Allows).await;
         let_in(&d, &adb).await;
@@ -864,7 +1107,7 @@ mod tests {
     #[tokio::test]
     async fn what_plays_in_any_app_shows_while_cast_says_nothing() {
         let (tv, adb, d) = debugging(&SHIELD, FakeUser::Allows).await;
-        let session = FakeSession { package: "org.siloserver.silo".into(), title: "Hello, Dolly!".into(), subtitle: String::new(), paused: false, position_seconds: 60 };
+        let session = FakeSession { package: "org.siloserver.silo".into(), title: "Hello, Dolly!".into(), position_seconds: 60, ..Default::default() };
         tv.set_app("org.siloserver.silo");
         adb.play(Some(session.clone()));
         let_in(&d, &adb).await;
@@ -889,10 +1132,23 @@ mod tests {
 
         // One that does not say what it plays is there by its name, with how far it is.
         tv.set_app("com.netflix.ninja");
-        adb.play(Some(FakeSession { package: "com.netflix.ninja".into(), title: String::new(), subtitle: String::new(), paused: false, position_seconds: 754 }));
+        adb.play(Some(FakeSession { package: "com.netflix.ninja".into(), position_seconds: 754, ..Default::default() }));
         let on = until(&mut stage, |s| s.media.is_some()).await;
         let media = on.media.unwrap();
         assert_eq!((media.title.as_str(), media.subtitle.as_str(), media.position.as_secs(), media.seekable, on.app.unwrap().id.as_str()), ("Netflix", "", 754, false, "com.netflix.ninja"));
+
+        // A song has no picture either, but whose it is, to find one by.
+        tv.set_app("com.spotify.tv.android");
+        adb.play(Some(FakeSession { package: "com.spotify.tv.android".into(), title: "Oye Como Va".into(), subtitle: "Santana".into(), album: "Abraxas".into(), ..Default::default() }));
+        let song = until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.title == "Oye Como Va")).await.media.unwrap();
+        assert_eq!((song.subtitle.as_str(), song.song, song.poster.as_str()), ("Santana · Abraxas", Some(Song { artist: "Santana".into(), album: "Abraxas".into() }), ""));
+        // It plays on behind another app, which is in front also under the screensaver.
+        for app in ["org.siloserver.silo", "com.google.android.apps.tv.dreamx"] {
+            tv.set_app(app);
+            let on = until(&mut stage, |s| s.front.is_some()).await;
+            assert_eq!((on.app.unwrap().name.as_str(), on.front.as_deref(), on.media.is_some()), ("Spotify", Some("org.siloserver.silo"), true), "{app}");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
 
         ui.send(UiIntent::Shown(false));
         tokio::time::sleep(Duration::from_millis(100)).await;

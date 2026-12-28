@@ -6,7 +6,7 @@ use super::shell;
 use super::wire::{read, write, Kind, Message, AUTH_PUBLIC_KEY, AUTH_SIGNATURE, AUTH_TOKEN};
 use std::collections::HashSet;
 use std::io;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::net::{TcpListener, TcpStream};
@@ -24,12 +24,13 @@ pub enum FakeUser {
 }
 
 /// An app's media session.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct FakeSession {
     pub package: String,
     pub title: String,
-    /// Empty for none.
+    /// Of a song its artists. Empty for none, as is the album.
     pub subtitle: String,
+    pub album: String,
     pub paused: bool,
     pub position_seconds: u64,
 }
@@ -45,6 +46,7 @@ struct Shared {
     opened: Mutex<Vec<String>>,
     session: Mutex<Option<FakeSession>>,
     looks: AtomicUsize,
+    asleep: AtomicBool,
     kick: broadcast::Sender<()>,
     started: Instant,
 }
@@ -77,6 +79,7 @@ impl FakeAdb {
             opened: Mutex::default(),
             session: Mutex::default(),
             looks: AtomicUsize::new(0),
+            asleep: AtomicBool::new(false),
             kick: broadcast::channel(1).0,
             started: Instant::now(),
         });
@@ -124,6 +127,28 @@ impl FakeAdb {
     /// How often it was asked what plays.
     pub fn looks(&self) -> usize {
         self.shared.looks.load(Ordering::SeqCst)
+    }
+
+    /// Asleep, a box is still there for its debugging bridge.
+    pub fn set_asleep(&self, asleep: bool) {
+        self.shared.asleep.store(asleep, Ordering::SeqCst);
+    }
+
+    pub fn is_asleep(&self) -> bool {
+        self.shared.asleep.load(Ordering::SeqCst)
+    }
+
+    /// Debugging is turned off until `turn_on`: nothing answers, and whoever is connected is hung up on.
+    pub async fn turn_off(&mut self) {
+        self.task.abort();
+        let _ = (&mut self.task).await;
+        let _ = self.shared.kick.send(());
+    }
+
+    /// Whom its user allowed before is still let in.
+    pub async fn turn_on(&mut self) {
+        let listener = TcpListener::bind(("127.0.0.1", self.port)).await.expect("bind the fake's debugging port again");
+        self.task = tokio::spawn(accept(listener, self.shared.clone()));
     }
 }
 
@@ -230,14 +255,18 @@ fn run(command: &str, shared: &Shared) -> String {
             shared.looks.fetch_add(1, Ordering::SeqCst);
             sessions(shared.session.lock().unwrap().as_ref(), UPTIME + shared.started.elapsed())
         }
-        _ => match command.strip_prefix("monkey ").and_then(|rest| rest.split(' ').skip_while(|word| *word != "-p").nth(1)) {
-            Some(package) if shared.apps.lock().unwrap().iter().any(|app| app.split('/').next() == Some(package)) => {
-                shared.opened.lock().unwrap().push(package.to_string());
-                "Events injected: 1\n## Network stats: elapsed time=12ms (0ms mobile, 0ms wifi, 12ms not connected)\n".into()
+        _ => {
+            let (first, then) = command.split_once("; monkey ").unwrap_or(("", command));
+            let woken = if first == shell::WAKE && shared.asleep.swap(false, Ordering::SeqCst) { "woken\n" } else { "" };
+            match then.split(' ').skip_while(|word| *word != "-p").nth(1) {
+                Some(package) if shared.apps.lock().unwrap().iter().any(|app| app.split('/').next() == Some(package)) => {
+                    shared.opened.lock().unwrap().push(package.to_string());
+                    format!("{woken}Events injected: 1\n## Network stats: elapsed time=12ms (0ms mobile, 0ms wifi, 12ms not connected)\n")
+                }
+                Some(_) => format!("{woken}** No activities found to run, monkey aborted.\n"),
+                None => format!("/system/bin/sh: {command}: not found\n"),
             }
-            Some(_) => "** No activities found to run, monkey aborted.\n".into(),
-            None => format!("/system/bin/sh: {command}: not found\n"),
-        },
+        }
     }
 }
 
@@ -246,12 +275,13 @@ fn sessions(session: Option<&FakeSession>, up: Duration) -> String {
         let or_null = |text: &str| if text.is_empty() { "null".to_string() } else { text.to_string() };
         let (state, speed) = if s.paused { (2, "0.0") } else { (3, "1.0") };
         format!(
-            "    {0} {0}/media (userId=0)\n      ownerPid=2817, ownerUid=10088, userId=0\n      package={0}\n      launchIntent=null\n      mediaButtonReceiver=null\n      active=true\n      flags=3\n      rating type=0\n      controllers: 4\n      state=PlaybackState {{state={state}, position={1}, buffered position=0, speed={speed}, updated={2}, actions=1078, custom actions=[], active item id=-1, error=null}}\n      audioAttrs=AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_MOVIE flags=0x0 tags= bundle=null\n      volumeType=1, controlType=2, max=0, current=0\n      metadata: size=6, description={3}, {4}, null\n      queueTitle=null, size=0\n",
+            "    {0} {0}/media (userId=0)\n      ownerPid=2817, ownerUid=10088, userId=0\n      package={0}\n      launchIntent=null\n      mediaButtonReceiver=null\n      active=true\n      flags=3\n      rating type=0\n      controllers: 4\n      state=PlaybackState {{state={state}, position={1}, buffered position=0, speed={speed}, updated={2}, actions=1078, custom actions=[], active item id=-1, error=null}}\n      audioAttrs=AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_MOVIE flags=0x0 tags= bundle=null\n      volumeType=1, controlType=2, max=0, current=0\n      metadata: size=6, description={3}, {4}, {5}\n      queueTitle=null, size=0\n",
             s.package,
             s.position_seconds * 1000,
             up.as_millis(),
             or_null(&s.title),
             or_null(&s.subtitle),
+            or_null(&s.album),
         )
     });
     format!("{:.2} 9000.50\nMEDIA SESSION SERVICE (dumpsys media_session)\n\n1 sessions listeners.\nGlobal priority session is null\nUser Records:\nRecord for full_user=0\n  Media button session is null\n  Sessions Stack - have {} sessions:\n{record}\nAudio playback (lastly played comes first)\n", up.as_secs_f64(), usize::from(session.is_some()))

@@ -4,7 +4,7 @@
 use crate::art::{Cut, LibraryPicture};
 use crate::view::library::{path, Pictures};
 use crate::view::screen::Screen;
-use crate::{AppWindow, Lib, LibMode, PageId, Sys};
+use crate::{AppWindow, Lib, LibMode, PageId, Pages, Sys};
 use r3cui_sdk::api::{LibraryList, Scene};
 use slint::ComponentHandle;
 use std::cell::RefCell;
@@ -78,7 +78,9 @@ pub(super) fn off(app: &AppWindow) {
 
 /// On to the next scene whose picture is here, while somebody can see it.
 fn next(app: &AppWindow) {
-    if !app.on_page(PageId::Home) || !app.global::<Sys>().get_lit() || app.global::<Lib>().get_mode() != LibMode::Wall {
+    let (lib, pages) = (app.global::<Lib>(), app.global::<Pages>());
+    let aside = lib.get_beside() && pages.get_page() != pages.get_of_library();
+    if aside || !app.on_page(PageId::Home) || !app.global::<Sys>().get_lit() || lib.get_mode() != LibMode::Wall {
         return;
     }
     SHOW.with_borrow_mut(|show| {

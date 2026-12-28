@@ -12,7 +12,7 @@ use crate::error::{Error, Result};
 use crate::hap::{self, derive, need, open_tlv, seal_tlv, step};
 use crate::opack::{self, Value};
 use crate::playing::{apple_time, archive};
-use crate::protocol::{button, event, failure, frame, key, kind, name, response, Attention, HidCommand, MediaCommand, PASSWORD_TYPE_PIN};
+use crate::protocol::{button, event, failure, frame, key, kind, name, no_such_app, response, Attention, HidCommand, MediaCommand, PASSWORD_TYPE_PIN};
 use crate::srp;
 use crate::tlv8::{error, tag, Tlv};
 use std::collections::{HashMap, HashSet};
@@ -24,6 +24,15 @@ use tokio::task::JoinHandle;
 
 pub const FAKE_TV_ID: &str = "FA4E0000-0000-4000-8000-00000000A77F";
 pub const FAKE_APPS: &[(&str, &str)] = &[("com.apple.TVMovies", "Movies"), ("com.fake.player", "Fake Player")];
+
+/// An app the fake TV has.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FakeApp {
+    pub id: String,
+    pub name: String,
+    /// What it hands over as its icon.
+    pub icon: Vec<u8>,
+}
 /// Sessions this crate's client never opens but pyatv's does, and closes: a TV answers each with nothing to say.
 const ACKNOWLEDGED: &[&str] = &["_touchStart", "_touchStop", "_tiStart", "_tiStop", "_sessionStop"];
 const NO_HANDLER: &str = "No request handler";
@@ -33,7 +42,8 @@ const SALT_LEN: usize = 16;
 
 pub struct FakeOptions {
     pub addr: String,
-    /// Off, it is a TV from before tvOS 26: it does not know `TVRCSessionStart` and needs no such session.
+    /// Off, it is a TV from before tvOS 26: it does not know `TVRCSessionStart` and needs no such session, and of its
+    /// apps it tells the names alone.
     pub remote_session: bool,
 }
 
@@ -94,6 +104,9 @@ struct Shared {
     presses: Mutex<Vec<HidCommand>>,
     media: Mutex<Vec<MediaCommand>>,
     launches: Mutex<Vec<String>>,
+    /// What it has no app for.
+    lacks: Mutex<Vec<String>>,
+    apps: Mutex<Vec<FakeApp>>,
     skips: Mutex<Vec<f64>>,
     playing: Mutex<Option<FakePlaying>>,
     attention: Mutex<Attention>,
@@ -122,6 +135,8 @@ impl FakeAppleTv {
             presses: Mutex::default(),
             media: Mutex::default(),
             launches: Mutex::default(),
+            lacks: Mutex::default(),
+            apps: Mutex::new(FAKE_APPS.iter().map(|(id, name)| FakeApp { id: (*id).into(), name: (*name).into(), icon: format!("the icon of {name}").into_bytes() }).collect()),
             skips: Mutex::default(),
             playing: Mutex::default(),
             attention: Mutex::new(Attention::Awake),
@@ -154,6 +169,15 @@ impl FakeAppleTv {
 
     pub fn launches(&self) -> Vec<String> {
         self.shared.launches.lock().unwrap().clone()
+    }
+
+    /// Has no app for what begins like this, a link or a bundle identifier.
+    pub fn lacks(&self, what: &str) {
+        self.shared.lacks.lock().unwrap().push(what.into());
+    }
+
+    pub fn set_apps(&self, apps: Vec<FakeApp>) {
+        *self.shared.apps.lock().unwrap() = apps;
     }
 
     /// The skips asked for, in seconds.
@@ -441,7 +465,7 @@ impl Client<'_> {
                 }
                 return Ok(());
             }
-            name::FETCH_APPS => response(message, Value::Dict(FAKE_APPS.iter().map(|(id, app)| (Value::from(*id), Value::from(*app))).collect())),
+            name::FETCH_APPS => response(message, self.apps(body)),
             name::HID => {
                 if let (true, Some(hid), Some(state)) = (self.remote_session, number(key::HID_COMMAND).and_then(HidCommand::from_code), number(key::BUTTON_STATE)) {
                     self.button(hid, state);
@@ -463,13 +487,32 @@ impl Client<'_> {
                 response(message, empty.clone())
             }
             name::LAUNCH_APP => {
-                let target = body.get(key::BUNDLE_ID).or(body.get(key::URL)).and_then(Value::as_str);
-                self.shared.launches.lock().unwrap().extend(target.filter(|_| self.remote_session).map(String::from));
-                response(message, empty.clone())
+                let target = body.get(key::BUNDLE_ID).or(body.get(key::URL)).and_then(Value::as_str).unwrap_or_default();
+                if self.shared.lacks.lock().unwrap().iter().any(|what| target.starts_with(what)) {
+                    no_such_app(message)
+                } else {
+                    if self.remote_session {
+                        self.shared.launches.lock().unwrap().push(target.into());
+                    }
+                    response(message, empty.clone())
+                }
             }
             _ => failure(message, NO_HANDLER),
         };
         self.channel.send(frame::ENCRYPTED_OPACK, &reply).await
+    }
+
+    /// Every app by its name, or some of them with their icons.
+    fn apps(&self, asked: &Value) -> Value {
+        let mut apps = self.shared.apps.lock().unwrap().clone();
+        let number = |k: &str| asked.get(k).and_then(Value::as_str).and_then(|n| n.parse::<usize>().ok());
+        let (Some(start), Some(count), true) = (number(key::RANGE_START), number(key::RANGE_COUNT), self.shared.remote_session) else {
+            return Value::Dict(apps.into_iter().map(|app| (Value::from(app.id), Value::from(app.name))).collect());
+        };
+        apps.sort_by(|a, b| a.id.cmp(&b.id));
+        let total = apps.len() as u64;
+        let told = |app: FakeApp| (Value::from(app.id), Value::dict([(key::APP_NAME, Value::from(app.name)), (key::APP_IMAGE, Value::Data(app.icon))]));
+        Value::dict([(key::APP_INFOS, Value::Dict(apps.into_iter().skip(start).take(count).map(told).collect())), (key::APP_COUNT, Value::Int(total))])
     }
 
     /// A press counts when the button comes up after going down. Sleep and wake act on the release alone, which

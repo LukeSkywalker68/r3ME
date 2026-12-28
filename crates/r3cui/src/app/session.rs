@@ -9,6 +9,7 @@ use slint::ComponentHandle;
 use crate::Kb;
 use crate::AppWindow;
 use crate::app::global::{self, slide, Global};
+use crate::app::icons::Icons;
 use crate::app::integrations::{Effect, Integrations};
 use crate::app::logos;
 use crate::app::model::{InputEntry, Model};
@@ -16,7 +17,7 @@ use crate::app::software::{self, Software};
 use crate::app::voice::{self as voice_key, VoiceKey};
 use crate::app::webconfig;
 use crate::app::{Later, Settings, UiAction, settings};
-use crate::art::{backdrop_pixels, fetch_image, poster_pixels, vibrant};
+use crate::art::{backdrop_pixels, cover, fetch_image, poster_pixels, vibrant};
 use crate::hardware::feedback;
 use buttons::{Route, VolumeKey};
 use crate::input::slider;
@@ -31,7 +32,7 @@ use crate::{InputKind, KbPurpose, Picker};
 use crate::view::software::show as show_software;
 use crate::view::{finish_join, flash_volume, render, set_poster_accent, set_status, show_settings, show_tracks, show_volume_going, ui};
 use coreapi::{CoreEvent, SystemCommand};
-use r3cui_sdk::api::{Health, Media, PairError, Pairer, Stage, Status, UiIntent, VolumeIntent};
+use r3cui_sdk::api::{Health, Media, PairError, Pairer, Progress, Song, Stage, Status, UiIntent, VolumeIntent};
 use host::{Host, Input, KnownTargets, Modules, Role, Store};
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -60,15 +61,39 @@ pub(crate) struct Frontend {
     pairer: Option<Box<dyn Pairer>>,
     /// The pairing waiting for a verdict, or the lesson waiting for a key, to stop it when the user leaves.
     waiting: Option<tokio::task::AbortHandle>,
-    /// The artwork on show, so it is fetched once per item, and the colour that goes without any.
-    poster_url: String,
+    /// The artwork on show, so it is fetched once per item.
+    artwork: Artwork,
     poster_run: Newest,
-    tint: Option<(u8, u8, u8)>,
-    /// The activity last put away while it was under way, and whether it had failed by then: it is not shown again, but
-    /// that it failed since is.
-    put_away: Option<(u32, bool)>,
+    /// The icons of the apps pinned for TV boxes.
+    icons: Icons,
+    put_away: PutAway,
     /// r3cui's and the firmware's updates, and the web configurator.
     software: Software,
+}
+
+/// What the user has put away, by its run: that stays away. An app that did not open and an activity are counted apart, so
+/// that neither brings the other back.
+#[derive(Default)]
+struct PutAway {
+    app: Option<u32>,
+    /// With whether it had failed by then: that it failed since is shown.
+    activity: Option<(u32, bool)>,
+}
+
+impl PutAway {
+    /// What is still to be shown of these two: one at a time, the app first.
+    fn left(&self, app: Option<Progress>, activity: Option<Progress>) -> Option<Progress> {
+        let app = app.filter(|p| self.app != Some(p.run));
+        app.or_else(|| activity.filter(|p| self.activity != Some((p.run, p.failed.is_some()))))
+    }
+
+    /// The one that is shown of them goes.
+    fn put(&mut self, app: Option<Progress>, activity: Option<Progress>) {
+        match app.filter(|p| self.app != Some(p.run)) {
+            Some(app) => self.app = Some(app.run),
+            None => self.activity = activity.map(|p| (p.run, p.failed.is_some())),
+        }
+    }
 }
 
 impl Frontend {
@@ -78,7 +103,7 @@ impl Frontend {
         let modules = first_modules(&store);
         tracing::info!(drivers = ?modules.drivers.keys().collect::<Vec<_>>(), "modules from {}", store.path.display());
         let known = KnownTargets::load(&store.known_path());
-        Self { host: Host::new(crate::app::registry::registry(), modules), store: Some(store), global: Global::default(), wall: Wall::new(weak), settings: Integrations::with_known(known), pairer: None, waiting: None, poster_url: String::new(), poster_run: Newest::default(), tint: None, put_away: None, software: Software::new(crate::remote::selfupdate::current_version(), move || software::kept_pin(&data_dir())) }
+        Self { host: Host::new(crate::app::registry::registry(), modules), store: Some(store), global: Global::default(), wall: Wall::new(weak), settings: Integrations::with_known(known), pairer: None, waiting: None, artwork: Artwork::default(), poster_run: Newest::default(), icons: Icons::default(), put_away: PutAway::default(), software: Software::new(crate::remote::selfupdate::current_version(), move || software::kept_pin(&data_dir())) }
     }
 
     /// Back to a first run after the data folder was wiped: the drivers are stopped and set up again as a first launch
@@ -87,6 +112,7 @@ impl Frontend {
         let Some(store) = &self.store else { return };
         let modules = first_modules(store);
         self.settings = Integrations::with_known(KnownTargets::load(&store.known_path()));
+        self.icons.forget();
         self.give_up();
         self.host.apply(modules);
     }
@@ -100,7 +126,7 @@ impl Frontend {
             text.and_then(|t| Modules::parse(&t)).unwrap_or_else(|e| panic!("{}: {e}", path.to_string_lossy()))
         });
         let modules = own.unwrap_or_else(crate::app::demo::integration::modules);
-        Self { host: Host::new(crate::app::registry::registry(), modules), store: None, global: Global::default(), wall: Wall::new(weak), settings: Integrations::default(), pairer: None, waiting: None, poster_url: String::new(), poster_run: Newest::default(), tint: None, put_away: None, software: Software::new(crate::remote::selfupdate::current_version(), demo_pins()) }
+        Self { host: Host::new(crate::app::registry::registry(), modules), store: None, global: Global::default(), wall: Wall::new(weak), settings: Integrations::default(), pairer: None, waiting: None, artwork: Artwork::default(), poster_run: Newest::default(), icons: Icons::default(), put_away: PutAway::default(), software: Software::new(crate::remote::selfupdate::current_version(), demo_pins()) }
     }
 
     /// A browser's request to the web configurator.
@@ -167,6 +193,16 @@ impl Frontend {
         if let Some(waiting) = self.waiting.take() {
             waiting.abort();
         }
+    }
+
+    /// An app that did not open, or how far an activity has got.
+    fn progress(&self) -> Option<Progress> {
+        self.put_away.left(self.host.not_opened(), self.host.progress())
+    }
+
+    /// The user is done with the one on the screen.
+    fn put_away(&mut self) {
+        self.put_away.put(self.host.not_opened(), self.host.progress());
     }
 
     /// Changes from the Integrations pages: saved, then applied.
@@ -304,6 +340,8 @@ impl Session<'_> {
     /// Put everything on screen, and tell the UI slot whether it is showing.
     fn show(&mut self, weak: &slint::Weak<AppWindow>) {
         let current = self.front.current();
+        let lit = self.system.awake && self.front.global.view(&self.front.host).on;
+        self.front.host.follow_library(current.as_ref(), lit);
         let stage = self.front.host.stage(current.as_ref());
         for todo in self.voice.answered(self.front.host.voice().as_ref()) {
             if let (voice_key::Do::Report(msg), Some(bridge)) = (todo, &self.bridge) {
@@ -311,8 +349,11 @@ impl Session<'_> {
             }
         }
         let m = self.model(current.as_ref(), &stage);
-        self.front.host.show(current.as_ref(), m.awake && m.power_on);
+        self.front.host.show(current.as_ref(), lit);
         self.front.arrive();
+        if let Some(on) = self.front.host.box_of(current.as_ref()).filter(|_| lit) {
+            self.front.icons.want(weak, &self.front.host, &on);
+        }
         self.sync_poster(weak, stage.media.as_ref(), m.app_mark);
         show_settings(weak, self.front.settings.page(&self.front.host));
         show_software(weak, self.front.software.view(Instant::now(), self.system.battery));
@@ -321,7 +362,11 @@ impl Session<'_> {
         crate::remote::power_saving::show(weak, self.system.power_saving);
         render(weak, &m);
         // After the rest, so that what plays is there as the wall goes, and one gives way to the other.
-        self.front.wall.show(stage.library.as_ref());
+        let beside = self.front.host.library(current.as_ref()).map(|(id, library)| (self.front.host.name_of(id), library));
+        self.front.wall.show(stage.library.as_ref(), beside);
+        if let Some(to) = self.front.host.leads_to() {
+            ui(weak, move |app| crate::view::pages::turn(&app, to));
+        }
     }
 
     fn voice_do(&mut self, link: &Link, later: &mpsc::UnboundedSender<Later>, todo: Vec<voice_key::Do>) {
@@ -388,6 +433,14 @@ impl Session<'_> {
                 ui(weak, move |app| app.go_to(PageId::Integrations, focus));
                 Effect::Stay
             }
+            Settings::OpenForApps(pinned) => {
+                front.give_up();
+                let Some(on) = front.host.box_of(front.current().as_ref()) else { return };
+                let effect = front.settings.open_for_apps(&front.host, &on, pinned);
+                let focus = front.settings.page(&front.host).focus as i32;
+                ui(weak, move |app| app.go_to(PageId::Integrations, focus));
+                effect
+            }
             Settings::Pick(i) => front.settings.pick(i, &front.host),
             Settings::Back => front.settings.back(),
             Settings::Step(dir, places) => {
@@ -414,6 +467,10 @@ impl Session<'_> {
         match effect {
             Effect::Stay => {}
             Effect::Apply(modules) => front.apply(modules),
+            Effect::Done(modules) => {
+                front.apply(modules);
+                ui(weak, |app| app.go_to(PageId::Home, 0));
+            }
             Effect::GiveUp => front.give_up(),
             Effect::Load { driver, kind } => {
                 front.settings.loading(&driver, kind);
@@ -502,6 +559,7 @@ impl Session<'_> {
                 }
             }
             Effect::Leave => ui(weak, |app| app.go_to(PageId::Menu, app.global::<Menu>().invoke_row(MenuItem::Integrations))),
+            Effect::Home => ui(weak, |app| app.go_to(PageId::Home, 0)),
             Effect::OpenConfigurator => ui(weak, |app| {
                 app.global::<Configurator>().set_from_integrations(true);
                 app.go_to(PageId::Configurator, 0);
@@ -550,11 +608,12 @@ impl Session<'_> {
             has_voice: host.has_voice(),
             holds: host.holds(),
             voice: self.voice.shown(host.voice().as_ref()).cloned(),
-            progress: host.progress().filter(|p| self.front.put_away != Some((p.run, p.failed.is_some()))),
+            progress: self.front.progress(),
             input,
             switching: g.switching,
             staged: current.is_some_and(|i| i.ui.is_some()),
             library: stage.library.is_some(),
+            own_library: host.has_library(current),
             title: media.map(|m| m.title.clone()).unwrap_or_default(),
             paused: media.is_none_or(|m| m.paused),
             duration,
@@ -565,6 +624,7 @@ impl Session<'_> {
             has_audio: media.is_some_and(|m| !m.audio.is_empty()),
             has_subtitles: media.is_some_and(|m| !m.subtitles.is_empty()),
             seekable: media.is_none_or(|m| m.seekable),
+            pages: global::pages(host, current),
             app: stage.app.as_ref().map(|a| a.name.clone()).unwrap_or_default(),
             app_mark: stage.app.as_ref().and_then(|a| marks::app(&a.name)),
             battery: self.system.battery,
@@ -575,20 +635,24 @@ impl Session<'_> {
     }
 
     /// Fetch the artwork whenever what's playing changes: the poster, and behind it the item's backdrop (the poster
-    /// again when it has none), blurred. Without a poster the screen takes the colour of the app that plays it.
+    /// again when it has none), blurred. A song that comes without a cover gets the one found by its name. Without either
+    /// the screen takes the colour of the app that plays it.
     fn sync_poster(&mut self, weak: &slint::Weak<AppWindow>, media: Option<&Media>, app: Option<&marks::App>) {
-        let (url, fanart) = media.map(|m| (m.poster.clone(), m.backdrop.clone())).unwrap_or_default();
-        let own = app.filter(|_| media.is_some() && url.is_empty()).map(|a| a.rgb);
-        if url == self.front.poster_url && own == self.front.tint {
+        let now = Artwork::of(media, app);
+        if now == self.front.artwork {
             return;
         }
-        (self.front.poster_url, self.front.tint) = (url.clone(), own);
+        let song = media.and_then(|m| Some((m.title.clone(), m.song.clone()?)));
+        let (url, own, fanart) = (now.url.clone(), now.tint, media.map(|m| m.backdrop.clone()).unwrap_or_default());
+        self.front.artwork = now;
         // One asked for before may take longer, and is not to end up over this one.
         let is_newest = self.front.poster_run.begin();
         let weak = weak.clone();
         tokio::task::spawn_blocking(move || {
             let fetch = |u: &str| (!u.is_empty()).then(|| fetch_image(u).map_err(|e| tracing::warn!("artwork {}: {e:#}", crate::art::shown(u))).ok()).flatten();
-            let (poster, fanart) = (fetch(&url), fetch(&fanart));
+            // Also for one whose address leads nowhere.
+            let found = || song.and_then(|(title, song)| cover::find(&title, &song)).and_then(|at| fetch(&at));
+            let (poster, fanart) = (fetch(&url).or_else(found), fetch(&fanart));
             let backdrop = fanart.as_ref().or(poster.as_ref()).map(backdrop_pixels);
             let tint = poster.as_ref().and_then(vibrant::accent).or(own);
             let poster = poster.as_ref().map(poster_pixels);
@@ -601,6 +665,27 @@ impl Session<'_> {
                 app.global::<Playback>().set_backdrop(backdrop.map(slint::Image::from_rgba8).unwrap_or_default());
             });
         });
+    }
+}
+
+/// What the picture of what plays is made from: with another of these it is another picture.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Artwork {
+    /// Where its poster is.
+    url: String,
+    /// While that is nowhere: the song to find a cover for, by its title.
+    song: Option<(String, Song)>,
+    /// And the colour that goes without any, of the app that plays it.
+    tint: Option<(u8, u8, u8)>,
+}
+
+impl Artwork {
+    fn of(media: Option<&Media>, app: Option<&marks::App>) -> Self {
+        let Some(m) = media else { return Self::default() };
+        if !m.poster.is_empty() {
+            return Self { url: m.poster.clone(), ..Self::default() };
+        }
+        Self { url: String::new(), song: m.song.clone().map(|s| (m.title.clone(), s)), tint: app.map(|a| a.rgb) }
     }
 }
 
@@ -640,8 +725,12 @@ pub(crate) async fn run(weak: &slint::Weak<AppWindow>, actions: &mut mpsc::Unbou
         tracing::warn!("telling the core which UI this is: {e}");
     }
     crate::remote::software::finish_pending_revoke(&core).await;
-    // Presses made while offline would otherwise fire in a burst on reconnect.
-    while actions.try_recv().is_ok() {}
+    // Presses made while offline would otherwise fire in a burst on reconnect. The page the user has turned to is none.
+    while let Ok(action) = actions.try_recv() {
+        if let UiAction::AtPage(page) = action {
+            front.host.at(page);
+        }
+    }
     serve(weak, actions, front, Link::Core(core), events, system, wifi).await
 }
 
@@ -881,10 +970,12 @@ pub(crate) async fn serve(
                             feedback::play(feedback::VOLUME);
                             front.host.send_volume(if key == VolumeKey::Up { VolumeIntent::Up } else { VolumeIntent::Down });
                         }
-                        Some(Route::Remote(key)) if !front.host.key(front.current().as_ref(), key) => {
-                            tracing::info!("{key:?}: nothing in this input's remote slot");
+                        Some(Route::Remote(key)) => {
+                            let current = front.current();
+                            if !front.host.key(current.as_ref(), key) {
+                                tracing::info!("{key:?}: nothing in this input's remote slot");
+                            }
                         }
-                        Some(Route::Remote(_)) => {}
                         None => {}
                     },
                     UiAction::Hold(button) => {
@@ -898,6 +989,13 @@ pub(crate) async fn serve(
                     }
                     UiAction::Library(intent) => {
                         front.host.send_ui(front.current().as_ref(), intent);
+                    }
+                    UiAction::AtPage(page) => front.host.at(page),
+                    UiAction::OpenApp(at) => {
+                        let on = front.host.box_of(front.current().as_ref()).unwrap_or_default();
+                        if let Some(pin) = front.host.modules().pins(&on).get(at).cloned() {
+                            front.host.open_app(&on, &pin.target, &pin.name);
+                        }
                     }
                     UiAction::OpenPicker(p) => {
                         let (rows, current) = tracks(front.stage().media.as_ref(), p);
@@ -933,7 +1031,7 @@ pub(crate) async fn serve(
                     }
                     UiAction::Wake => link.wake(),
                     UiAction::VoiceDismiss => session.voice.dismiss(session.front.host.voice().as_ref()),
-                    UiAction::ActivityDismiss => front.put_away = front.host.progress().map(|p| (p.run, p.failed.is_some())),
+                    UiAction::ActivityDismiss => front.put_away(),
                     UiAction::Slider(gesture) if crate::app::onboarding::strip_goes(crate::app::onboarding::on_screen(), &gesture) == crate::app::onboarding::Strip::Tour => {
                         let weak = weak.clone();
                         let _ = slint::invoke_from_event_loop(move || {
@@ -1073,6 +1171,33 @@ async fn next_bridge(bridge: &mut Option<r3cui_bridge::link::Link>) -> Option<r3
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn another_song_is_another_picture_only_while_it_brings_none() {
+        let song = |title: &str, poster: &str| Media { poster: poster.into(), song: Some(Song { artist: "Santana".into(), album: "Abraxas".into() }), ..Media::titled(title) };
+        let spotify = marks::app("Spotify");
+        let of = |m: &Media| Artwork::of(Some(m), spotify);
+        assert_ne!(of(&song("Oye Como Va", "")), of(&song("Samba Pa Ti", "")), "its cover is looked for by its name");
+        assert_eq!(of(&song("Oye Como Va", "a.jpg")), of(&song("Samba Pa Ti", "a.jpg")));
+        assert_eq!(of(&song("Oye Como Va", "a.jpg")).tint, None, "the picture has colours of its own");
+        assert_eq!((of(&Media::titled("A film")).tint, Artwork::of(None, spotify)), (spotify.map(|a| a.rgb), Artwork::default()));
+    }
+
+    #[test]
+    fn what_was_put_away_stays_away_whatever_else_is() {
+        let of = |name: &str, run: u32, why: Option<&str>| Some(Progress { name: name.into(), run, failed: why.map(str::to_string), ..Default::default() });
+        let (app, activity) = (of("Twitch", 1, Some("It did not open")), of("Watch a film", 1, None));
+        let named = |p: Option<Progress>| p.map(|p| p.name).unwrap_or_default();
+        let mut away = PutAway::default();
+        assert_eq!(named(away.left(app.clone(), activity.clone())), "Twitch", "one after the other");
+        away.put(app.clone(), activity.clone());
+        assert_eq!(named(away.left(app.clone(), activity.clone())), "Watch a film", "though both are the first of their kind");
+        away.put(app.clone(), activity.clone());
+        assert_eq!(away.left(app.clone(), activity), None);
+        assert_eq!(away.left(app.clone(), None), None, "the activity is over, and brings the app back no more than before");
+        assert_eq!(named(away.left(app, of("Watch a film", 1, Some("The TV does not answer")))), "Watch a film", "it failed since");
+        assert_eq!(named(away.left(of("Twitch", 2, Some("It did not open")), None)), "Twitch", "another try");
+    }
 
     #[test]
     fn only_the_newest_picture_asked_for_is_shown() {

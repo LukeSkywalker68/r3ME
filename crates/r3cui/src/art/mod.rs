@@ -1,19 +1,26 @@
 //! Artwork: fetching it, and turning it into the poster, backdrop and grain the screen shows.
 
+pub(crate) mod cover;
 pub(crate) mod vibrant;
 
 use std::time::Duration;
 
 const FETCH_TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_IMAGE_BYTES: u64 = 24 << 20;
-/// What plays has the height of a poster, or if it is wide, the width of the screen but for a margin.
-const POSTER_SIZE: (u32, u32) = (384, 576);
+/// What plays can be as wide as the screen, a poster as well as the cover of an album.
+const POSTER_SIZE: (u32, u32) = (480, 720);
+const COVER_SIDE: u32 = POSTER_SIZE.0;
+/// A wide one is kept wider than that, for a screen of more pixels.
 const STILL_SIZE: (u32, u32) = (816, 576);
 const WALL_POSTER_SIZE: (u32, u32) = (136, 204);
 const WALL_STILL_SIZE: (u32, u32) = (136, 77);
 const CARD_SIZE: (u32, u32) = (210, 118);
 const SCENE_SIZE: (u32, u32) = (480, 372);
 const BACKDROP_SIZE: (u32, u32) = (120, 200);
+/// Twice what it is drawn at.
+const APP_ICON_SIDE: u32 = 224;
+/// How much of a wide one's width goes on each side.
+const APP_ICON_SIDES: f32 = 0.09;
 
 /// An address without the login it may carry (`http://name:password@host/...`), and that login as the header that
 /// sends it. The login never goes out in the address, and never into a log.
@@ -93,7 +100,7 @@ pub(crate) fn poster_pixels(img: &image::DynamicImage) -> Pixels {
     let (w, h) = POSTER_SIZE;
     let cut = match img.width() as f32 / img.height().max(1) as f32 {
         ..0.85 => img.resize_to_fill(w, h, filter),
-        ..1.2 => img.resize_to_fill(h, h, filter),
+        ..1.2 => img.resize_to_fill(COVER_SIDE, COVER_SIDE, filter),
         ..2.0 => img.resize(STILL_SIZE.0, STILL_SIZE.1, filter),
         _ => img.resize_to_fill(STILL_SIZE.0, STILL_SIZE.0 / 2, filter),
     };
@@ -144,6 +151,27 @@ fn whole_on_card(img: &image::DynamicImage, filled: image::RgbImage) -> image::R
     let whole = img.resize(w, h, image::imageops::FilterType::Triangle).to_rgb8();
     image::imageops::overlay(&mut card, &whole, ((w - whole.width()) / 2).into(), ((h - whole.height()) / 2).into());
     card
+}
+/// An app's icon as the remote keeps it: square. One that is wider, as those of an Apple TV are, stands in the middle,
+/// with what is at its edges carried on over the rest. Its sides are only ground, and give way for the rest to be larger.
+pub(crate) fn app_icon(img: &image::DynamicImage) -> image::RgbaImage {
+    let (side, filter) = (APP_ICON_SIDE, image::imageops::FilterType::Triangle);
+    let shape = img.width() as f32 / img.height().max(1) as f32;
+    if NEARLY.contains(&shape) {
+        return img.resize_to_fill(side, side, filter).to_rgba8();
+    }
+    let sides = if shape > 1.0 { (img.width() as f32 * APP_ICON_SIDES) as u32 } else { 0 };
+    let whole = img.crop_imm(sides, 0, img.width() - 2 * sides, img.height()).resize(side, side, filter).to_rgba8();
+    let (left, top) = ((side - whole.width()) / 2, (side - whole.height()) / 2);
+    // A single line drawn on and on shows as streaks, so what is carried on is softened along the edge.
+    let edge = image::imageops::blur(&whole, 6.0);
+    image::RgbaImage::from_fn(side, side, |x, y| {
+        let (at_x, at_y) = (x.checked_sub(left).filter(|x| *x < whole.width()), y.checked_sub(top).filter(|y| *y < whole.height()));
+        match (at_x, at_y) {
+            (Some(x), Some(y)) => *whole.get_pixel(x, y),
+            _ => *edge.get_pixel(x.saturating_sub(left).min(whole.width() - 1), y.saturating_sub(top).min(whole.height() - 1)),
+        }
+    })
 }
 /// Monochrome film grain to lay over the backdrop: white and black specks, mostly transparent.
 /// Drawn once, a speck to a pixel of the screen; a fixed seed keeps it the same from run to run.
@@ -203,13 +231,26 @@ mod tests {
     }
 
     #[test]
+    fn a_wide_icon_stands_whole_on_its_own_ground() {
+        let icon = app_icon(&edged(500, 300));
+        assert_eq!((icon.width(), icon.height()), (224, 224));
+        // It is 164 high: from 30 to 194.
+        let at = |y: u32| icon.get_pixel(112, y).0;
+        assert_eq!((at(112), at(34), at(190)), ([255, 0, 0, 255], [0, 0, 255, 255], [0, 0, 255, 255]));
+        assert!([2, 25, 199, 221].iter().all(|y| at(*y)[2] > 200), "the edge goes on over the rest");
+        let upright = app_icon(&edged(300, 500));
+        assert_eq!((upright.get_pixel(112, 3).0, upright.get_pixel(112, 112).0), ([0, 0, 255, 255], [255, 0, 0, 255]), "nothing is taken off that");
+        assert_eq!(app_icon(&edged(512, 512)).get_pixel(112, 3).0, [0, 0, 255, 255], "a square one fills it");
+    }
+
+    #[test]
     fn what_plays_keeps_its_shape() {
         let size = |w, h| {
             let p = poster_pixels(&image::DynamicImage::new_rgb8(w, h));
             (p.width(), p.height())
         };
         assert_eq!((size(400, 600), size(300, 400)), (POSTER_SIZE, POSTER_SIZE));
-        assert_eq!((size(500, 500), size(640, 600)), ((576, 576), (576, 576)), "the cover of an album is not cut to a poster");
+        assert_eq!((size(500, 500), size(640, 600)), ((480, 480), (480, 480)), "the cover of an album is not cut to a poster");
         assert_eq!((size(1280, 720), size(480, 360), size(1920, 600)), ((816, 459), (768, 576), (816, 408)));
     }
 

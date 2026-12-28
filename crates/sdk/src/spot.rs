@@ -43,6 +43,15 @@ pub fn share_a_word(a: &str, b: &str) -> bool {
     telling(a).any(|w| b.contains(&w))
 }
 
+/// What several makes of boxes are called: a Shield is an Android TV too.
+const KINDS: &[&str] = &["android", "google"];
+
+/// Whether they share a word that is more than the kind of box they are.
+pub fn share_an_own_word(a: &str, b: &str) -> bool {
+    let b: Vec<String> = telling(b).filter(|w| !KINDS.contains(&w.as_str())).collect();
+    telling(a).any(|w| b.contains(&w))
+}
+
 /// Whether something the user named is called after `name`: "Watch SHIELD TV" after the "Nvidia Shield".
 pub fn is_called_after(called: &str, name: &str) -> bool {
     let called = called.to_lowercase();
@@ -58,6 +67,7 @@ mod tests {
         for (a, b, same) in [("Nvidia Shield", "SHIELD", true), ("Apple TV", "Living room Apple TV", true), ("Android TV", "BRAVIA 4K VH22", false), ("Apple TV", "Android TV", false), ("", "", false)] {
             assert_eq!(share_a_word(a, b), same, "{a} and {b}");
         }
+        assert!(share_a_word("Android TV", "SHIELD Android TV") && !share_an_own_word("Android TV", "SHIELD Android TV") && share_an_own_word("Nvidia Shield", "SHIELD Android TV"));
         let shield = Spot::new("192.168.1.28", "Nvidia Shield");
         assert!(shield.is(&Spot::new("192.168.1.28", "Living room")) && !shield.is(&Spot::new("192.168.1.29", "SHIELD")));
         assert!(shield.is(&Spot::new("shield.local", "SHIELD")) && shield.is(&Spot::new("", "SHIELD")), "with a name for the address, or none");

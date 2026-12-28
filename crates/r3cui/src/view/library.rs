@@ -6,9 +6,9 @@ use slint::ComponentHandle;
 use crate::art::{Cut, LibraryPicture};
 use crate::Lib;
 use crate::view::scenes;
-use crate::view::stage::{library_stage, reveal_library};
+use crate::view::stage::{library_beside, library_stage, reveal_library};
 use crate::view::ui;
-use crate::{AppWindow, LibItem, LibMode};
+use crate::{AppWindow, LibItem, LibMode, Pages};
 use r3cui_sdk::api::{Library, LibraryItem, LibraryList, Look};
 use slint::{Model as _, VecModel};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -28,18 +28,30 @@ const KEPT: usize = 20 << 20;
 pub(crate) struct Wall {
     weak: slint::Weak<AppWindow>,
     shown: Option<Library>,
+    /// Whose it is, when it is beside the input's own screen.
+    of: Option<String>,
     pictures: Pictures,
 }
 
 impl Wall {
     pub(crate) fn new(weak: slint::Weak<AppWindow>) -> Self {
-        Self { weak, shown: None, pictures: Pictures::default() }
+        Self { weak, shown: None, of: None, pictures: Pictures::default() }
     }
 
-    pub(crate) fn show(&mut self, next: Option<&Library>) {
-        if self.shown.as_ref() == next {
+    /// Shows the input's `own` library, or else the one `beside` its screen: whose that is, and what it has once it is there.
+    pub(crate) fn show(&mut self, own: Option<&Library>, beside: Option<(String, Option<Library>)>) {
+        let (next, of) = match (own, beside) {
+            (Some(own), _) => (Some(own.clone()), None),
+            // There may be none for a moment, as while the remote wakes: what was there stands.
+            (None, Some((of, None))) if self.of.as_ref() == Some(&of) => return,
+            (None, Some((of, library))) => (library, Some(of)),
+            (None, None) => (None, None),
+        };
+        if (&self.shown, &self.of) == (&next, &of) {
             return;
         }
+        let same_owner = self.of == of;
+        self.of = of.clone();
         let Some(lib) = next else {
             self.shown = None;
             self.pictures.want(0, VecDeque::new());
@@ -49,7 +61,7 @@ impl Wall {
             });
             return;
         };
-        let same_list = self.shown.as_ref().is_some_and(|s| s.list.id == lib.list.id);
+        let same_list = same_owner && self.shown.as_ref().is_some_and(|s| s.list.id == lib.list.id);
         let same_titles = same_list && self.shown.as_ref().is_some_and(|s| s.list == lib.list);
         let window = window(lib.focus, lib.list.items.len(), lib.list.look.columns());
         let (list, pictures) = (lib.list.clone(), self.pictures.clone());
@@ -57,6 +69,10 @@ impl Wall {
         ui(&self.weak, move |app| {
             put(&app, &list, titles, &pictures, same_list, same_titles);
             let g = app.global::<Lib>();
+            // Its first list says no more than that it is a library.
+            if let Some(name) = of.as_ref().filter(|_| !same_list && list.look == Look::Cards) {
+                g.set_heading(name.to_uppercase().into());
+            }
             g.set_focus(at as i32);
             g.set_notice(notice.into());
             g.set_can_go_back(back);
@@ -64,11 +80,14 @@ impl Wall {
                 Look::Posters => scenes::off(&app),
                 Look::Cards => scenes::highlight(&app, &list, at, &pictures),
             }
-            library_stage(&app, LibMode::Wall);
+            match of {
+                Some(_) => library_beside(&app, true),
+                None => library_stage(&app, LibMode::Wall),
+            }
         });
         self.pictures.want(lib.list.id, wanted(&lib.list, window, at));
         self.pictures.fetch(&self.weak);
-        self.shown = Some(lib.clone());
+        self.shown = Some(lib);
     }
 }
 
@@ -159,6 +178,10 @@ fn put(app: &AppWindow, list: &LibraryList, window: Range<usize>, pictures: &Pic
         g.set_wall_style(crate::app::settings::wall_style(crate::app::settings::get().wall_style));
         g.set_heading(list.heading.as_str().into());
         g.set_count(list.count.as_str().into());
+        if g.get_cards() != (list.look == Look::Cards) {
+            // What a finger is on goes, and is not told when that is let go.
+            app.global::<Pages>().set_carried(false);
+        }
         g.set_cards(list.look == Look::Cards);
         // A different list while the wall is up comes in the same way.
         if g.get_mode() == LibMode::Wall {
@@ -322,7 +345,7 @@ fn arrived(app: &AppWindow, spot: Spot, poster: Option<LibraryPicture>) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     #[test]
@@ -336,12 +359,15 @@ mod tests {
     }
 
     /// A finger on the window: where it goes down, how long it rests, and where it is let go.
-    fn finger(app: &AppWindow, from: (f32, f32), rests: u64, to: (f32, f32)) {
+    pub(in crate::view) fn finger(app: &AppWindow, from: (f32, f32), rests: u64, to: (f32, f32)) {
         use slint::platform::{PointerEventButton, WindowEvent};
         let at = |(x, y)| slint::LogicalPosition::new(x, y);
         let button = PointerEventButton::Left;
         app.window().dispatch_event(WindowEvent::PointerPressed { position: at(from), button });
-        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(rests));
+        // Step by step: what waits before it takes a touch does so while the finger is down.
+        for step in (0..rests).step_by(20) {
+            i_slint_backend_testing::mock_elapsed_time(Duration::from_millis((rests - step).min(20)));
+        }
         if from != to {
             app.window().dispatch_event(WindowEvent::PointerMoved { position: at(to) });
         }
@@ -394,6 +420,16 @@ mod tests {
         finger(&app, (240.0, 90.0), 60, (240.0, 90.0));
         assert_eq!(did(), Vec::<String>::new(), "nor does the heading play what is behind it");
 
+        finger(&app, (400.0, 434.0), 60, (100.0, 434.0));
+        finger(&app, (100.0, 434.0), 60, (400.0, 434.0));
+        assert_eq!(did(), Vec::<String>::new(), "nor does a finger to the side open what is under it");
+        wall.on_touch_back(note("back"));
+        wall.set_can_go_back(true);
+        finger(&app, (100.0, 434.0), 60, (400.0, 434.0));
+        finger(&app, (400.0, 434.0), 60, (100.0, 434.0));
+        assert_eq!(did(), ["back"], "to the right it leads back");
+        wall.set_can_go_back(false);
+
         wall.set_playing(true);
         finger(&app, (200.0, 750.0), 60, (200.0, 750.0));
         finger(&app, (430.0, 750.0), 60, (430.0, 750.0));
@@ -402,7 +438,7 @@ mod tests {
         assert_eq!(did(), ["open"], "the words have moved up for it");
     }
 
-    fn a_window() -> AppWindow {
+    pub(in crate::view) fn a_window() -> AppWindow {
         i_slint_backend_testing::init_no_event_loop();
         let app = AppWindow::new().unwrap();
         app.window().set_size(slint::PhysicalSize::new(480, 800));
@@ -455,6 +491,16 @@ mod tests {
         assert_eq!(std::mem::take(&mut *done.borrow_mut()), ["card 2"], "held, it is only highlighted");
         finger(&app, (120.0, 700.0), 60, (120.0, 610.0));
         assert_eq!(std::mem::take(&mut *done.borrow_mut()), ["card 4"], "a drag goes on by a row");
+        lib.on_touch_back({
+            let done = done.clone();
+            move || done.borrow_mut().push("back".into())
+        });
+        for back in [false, true] {
+            lib.set_can_go_back(back);
+            finger(&app, (400.0, 440.0), 60, (100.0, 440.0));
+            finger(&app, (100.0, 440.0), 60, (400.0, 440.0));
+        }
+        assert_eq!(std::mem::take(&mut *done.borrow_mut()), ["back"], "to the side it opens nothing, and to the right it leads back");
 
         // What plays takes the foot, and there is room for two rows over it.
         lib.set_playing(true);

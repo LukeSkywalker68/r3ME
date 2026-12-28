@@ -4,7 +4,7 @@ use crate::browser::Run;
 use crate::http::Result;
 use crate::title::{Card, Contents, Place, Title};
 use r3cui_sdk::api::{Links, Paired, Spec, Target, TargetKind, Track};
-use r3cui_sdk::spot::{share_a_word, Spot};
+use r3cui_sdk::spot::{share_a_word, share_an_own_word, Spot};
 use std::future::Future;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -34,6 +34,8 @@ pub struct Player {
     pub mine: bool,
     /// The server says that it is in the same house.
     pub near: bool,
+    /// When the server last heard from it, in its own words; empty when it does not say.
+    pub heard: String,
     pub playing: Option<Playing>,
 }
 
@@ -44,6 +46,11 @@ impl Player {
 
     pub(crate) fn is_called_like(&self, spot: &Spot) -> bool {
         share_a_word(&self.name, &spot.name)
+    }
+
+    /// The same, by more than the kind of box it is.
+    pub(crate) fn is_named_like(&self, spot: &Spot) -> bool {
+        share_an_own_word(&self.name, &spot.name)
     }
 
     pub(crate) fn is_called(&self, name: &str) -> bool {

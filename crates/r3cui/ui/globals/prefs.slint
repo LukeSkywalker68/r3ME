@@ -1,3 +1,5 @@
+import { NowLook } from "../types.slint";
+
 export global Prefs {
     // The Display & Lighting page's rows.
     out property <int> brightness-row: 0;
@@ -20,6 +22,25 @@ export global Prefs {
     in property <bool> haptics-blocked;
     // The user changed brightness or auto brightness on the Display & Lighting page.
     callback changed();
-    // The user flipped the sound or haptics switch.
+    // The user flipped the sound or haptics switch, or picked a look.
     callback toggled();
+
+    // How Now Playing looks, and the names of the looks in the order they are offered.
+    in-out property <NowLook> look;
+    out property <[NowLook]> looks: [NowLook.edge, NowLook.whole, NowLook.picture];
+    out property <int> look-row: self.look == NowLook.edge ? 0 : self.look == NowLook.whole ? 1 : 2;
+    // The page with them was opened by a long touch on Now Playing, not from the menu.
+    in-out property <bool> looks-from-stage;
+    pure public function look-name(look: NowLook) -> string {
+        look == NowLook.edge ? @tr("Edge to edge") : look == NowLook.whole ? @tr("Whole picture") : @tr("Only the picture")
+    }
+    pure public function look-about(look: NowLook) -> string {
+        look == NowLook.edge ? @tr("As large as the screen, with the buttons over its lower part.")
+            : look == NowLook.whole ? @tr("Nothing covers it. The buttons are under it, in one row.")
+            : @tr("The buttons come when you touch it, and go after some seconds.")
+    }
+    public function pick-look(row: int) {
+        Prefs.look = Prefs.looks[row];
+        Prefs.toggled();
+    }
 }

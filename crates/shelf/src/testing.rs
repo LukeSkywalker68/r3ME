@@ -152,14 +152,15 @@ pub struct FakeBox(Arc<Inner>);
 struct Inner {
     boxes: Mutex<Vec<LinkBox>>,
     stage: watch::Sender<Stage>,
-    opened: Mutex<Vec<String>>,
+    /// The box and the link.
+    opened: Mutex<Vec<(String, String)>>,
     keys: Mutex<Vec<RemoteKey>>,
     refuses: Mutex<Option<String>>,
 }
 
 impl Default for FakeBox {
     fn default() -> Self {
-        let shield = LinkBox { id: "shield".into(), name: "Nvidia Shield".into(), address: "192.0.2.28".into(), watched: true, viewer: None };
+        let shield = LinkBox { id: "shield".into(), name: "Nvidia Shield".into(), address: "192.0.2.28".into(), watched: true, ..Default::default() };
         Self(Arc::new(Inner { boxes: Mutex::new(vec![shield]), stage: watch::channel(Stage::default()).0, opened: Mutex::default(), keys: Mutex::default(), refuses: Mutex::default() }))
     }
 }
@@ -180,6 +181,11 @@ impl FakeBox {
     }
 
     pub fn opened(&self) -> Vec<String> {
+        self.opened_on().into_iter().map(|(_, link)| link).collect()
+    }
+
+    /// The links opened, each with its box.
+    pub fn opened_on(&self) -> Vec<(String, String)> {
         self.0.opened.lock().unwrap().clone()
     }
 
@@ -201,7 +207,7 @@ impl Links for FakeBox {
         if !self.has(id) {
             return None;
         }
-        self.0.opened.lock().unwrap().push(link.into());
+        self.0.opened.lock().unwrap().push((id.into(), link.into()));
         let refuses = self.0.refuses.lock().unwrap().clone();
         Some(Box::pin(async move { refuses.map_or(Ok(()), Err) }))
     }
@@ -230,7 +236,7 @@ pub static FAKE: Spec = Spec {
     icon: "",
     fields: &[crate::driver::PLAY_ON_FIELD, VIEWER_FIELD, crate::driver::SEEN_FIELD],
     address: None,
-    provides: Provides { remote: true, ui: true, ..Provides::NOTHING },
+    provides: Provides { remote: true, ui: true, library: true, ..Provides::NOTHING },
     pairing: None,
     many: false,
     taught: None,

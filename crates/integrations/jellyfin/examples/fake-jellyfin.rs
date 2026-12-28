@@ -1,5 +1,5 @@
 //! A made-up Jellyfin or Emby to try r3cui against: `fake-jellyfin <address> <jellyfin|emby> [folder] [TV's address]
-//! [film it plays, by its number] [who watches there]`.
+//! [film it plays, by its number] [who watches there] [the TV's name]`.
 //! The folder has a `library.json` with films, and their pictures. Sign in as "luke" with the password "secret"; a code
 //! is approved after five seconds. "Leia" and "Han" use the server too: with a TV here they watch something else in their
 //! own houses, one of them on a box that is also called SHIELD.
@@ -39,11 +39,12 @@ async fn main() -> std::io::Result<()> {
     if let Some(at) = args.next() {
         let film: Option<usize> = args.next().and_then(|n| n.parse().ok());
         let here = args.next().unwrap_or_else(|| "luke".into());
+        let name = args.next().unwrap_or_else(|| "SHIELD".into());
         for (i, (who, name, address)) in [("Leia", "SHIELD", "198.51.100.7"), ("Han", "Living room", "198.51.100.8")].into_iter().filter(|(who, ..)| *who != here).enumerate() {
             fake.tv_of(who, name, address);
             fake.plays_for(who, i, 700.0);
         }
-        fake.tv_of(&here, "SHIELD", &at);
+        fake.tv_of(&here, &name, &at);
         if let Some(film) = film {
             fake.plays_for(&here, film, 1500.0);
         }

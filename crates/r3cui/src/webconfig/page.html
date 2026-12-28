@@ -87,6 +87,9 @@ img.brand.own { object-fit: contain; }
 .logo .home { width: 300px; max-width: 62vw; height: 164px; } .logo .list { width: 76px; }
 .logo .opts { flex: 1; min-width: 210px; display: flex; flex-direction: column; gap: 14px; }
 .logo .opt { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.apps ul { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 6px; } .apps ul:empty { margin: 0; }
+.apps li { display: flex; align-items: center; gap: 6px; } .apps li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.apps li .btn { padding: 6px 11px; } .apps select { width: 100%; }
 .foot { display: flex; gap: 10px; justify-content: flex-end; align-items: center; flex-wrap: wrap; padding: 14px 20px; border-top: 1px solid var(--hair); }
 .foot .ask { margin-right: auto; color: var(--t2); font-size: 14px; }
 .note { display: flex; gap: 10px; align-items: flex-start; padding: 12px 20px; border-top: 1px solid var(--hair); font-size: 13.5px; color: var(--t2); }
@@ -453,6 +456,35 @@ function approveRow(card) {
     errBox(errKey));
 }
 
+/* the apps pinned for a TV box, in the order they stand on the remote */
+let appsChange = Promise.resolve();
+function appsRow(card) {
+  const key = "a:" + card.id, id = "apps-" + card.id;
+  // On the list the remote has now: apps may have been pinned there since this page was loaded. And one after the other.
+  const change = (how, said) => mutate(key, () => (appsChange = appsChange.catch(() => {}).then(async () => {
+    const now = (await api("GET", "/api/config")).integrations.find((c) => c.id === card.id);
+    return api("PUT", "/api/integrations/" + encodeURIComponent(card.id) + "/apps", { apps: how(now ? now.apps : []) });
+  })), said);
+  const without = (a) => (apps) => apps.filter((b) => b.target !== a.target);
+  const moved = (a, by) => (apps) => { const at = apps.findIndex((b) => b.target === a.target), all = without(a)(apps); if (at >= 0) all.splice(Math.max(0, at + by), 0, apps[at]); return all; };
+  const btn = (sign, what, off, onclick) => h("button", { class: "btn", type: "button", title: what, "aria-label": what, disabled: off, onclick }, sign);
+  const one = (a, i) => h("li", {}, h("span", {}, a.name),
+    btn("↑", "Move " + a.name + " up", i === 0, () => change(moved(a, -1), "Saved to the remote")),
+    btn("↓", "Move " + a.name + " down", i === card.apps.length - 1, () => change(moved(a, 1), "Saved to the remote")),
+    btn("✕", "Take " + a.name + " off", false, () => change(without(a), "Taken off")));
+  const sel = h("select", { id, "data-cur": NONE });
+  const build = (list) => [{ value: NONE, label: "Add an app…" }].concat(list.filter((t) => !card.apps.some((a) => a.target === t.id)).map((t) => ({ value: "t:" + t.id, label: targetLabel("app", t) })));
+  fillSelect(sel, build([]), NONE);
+  lazySelect(sel, card.id, "app", build, NONE, (m) => setErr(key, m));
+  sel.addEventListener("change", () => {
+    const o = sel.selectedOptions[0];
+    if (!o || !o.value.startsWith("t:")) return;
+    const added = { target: o.value.slice(2), name: o.textContent };
+    change((apps) => without(added)(apps).concat([added]), added.name + " pinned");
+  });
+  return h("div", {}, h("div", { class: "row" }, h("label", { for: id }, "Apps", h("span", { class: "hint" }, "For one touch on the remote: swipe to the last page beside the input of " + card.name)), h("div", { class: "apps" }, h("ul", {}, card.apps.map(one)), sel)), errBox(key));
+}
+
 function integrationCard(card) {
   const key = "i:" + card.id;
   const foot = confirmRemove.has(card.id)
@@ -476,6 +508,7 @@ function integrationCard(card) {
     card.fields.map((f) => fieldRow(card, f)),
     card.fields.length || card.pairing || card.learned != null ? null : h("div", { class: "row" }, h("span", { class: "label" }, "Nothing to set up", h("span", { class: "hint" }, "Pick it under Global control, for Inputs. Power goes along unless you pick something else."))),
     card.pairing ? pairRow(card) : null,
+    card.apps ? appsRow(card) : null,
     card.learned == null ? null : h("div", { class: "row" }, h("span", { class: "label" }, "Keys", h("span", { class: "hint" }, "Learned from another remote, on the remote itself: Settings, Integrations, Manage integrations, " + card.name + ", Keys")), h("div", {}, card.learned ? card.learned + " learned" : "None yet")),
     errBox(key),
     foot);

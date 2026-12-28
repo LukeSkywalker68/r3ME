@@ -1,11 +1,12 @@
 //! Global control as the screen shows it: the volume and input the host reports, with what was asked here shown
 //! until the device confirms it (it can take seconds, and a minute to come on), and the volume scale.
 
-use crate::app::model::{InputEntry, NoInputs, Reach, Source};
+use crate::app::model::{InputEntry, NoInputs, Owner, Pages, PinnedApp, Reach, Source};
 use crate::app::swatch;
 use crate::app::optimistic::Optimistic;
 use r3cui_sdk::api::{Health, PowerIntent, SourceIntent, Sources, Status, Volume, VolumeIntent};
 use host::{Host, Input, Role};
+use crate::view::status_word;
 use std::time::{Duration, Instant};
 
 /// How long the slider's level wins outright, and the longest it is shown while the device hasn't reported it.
@@ -162,6 +163,22 @@ pub(crate) fn own_mark(host: &Host, input: &Input) -> &'static str {
 /// An input as the screen shows it: with the mark and colour the user gave it, or else the mark of the driver in its
 /// slots, or else one found from its name. `on` is the one r3cui is on, while that is on: a device that can have several
 /// on at once says which.
+/// The pages beside the screen of `input`: what there is for the TV box that has it.
+pub(crate) fn pages(host: &Host, input: Option<&Input>) -> Pages {
+    let Some(on) = host.box_of(input) else { return Pages::default() };
+    let owner = |id: &str| {
+        let driver = host.driver(id);
+        let status = driver.as_ref().map(|d| d.status().borrow().clone()).filter(|s| s.health != Health::Up);
+        Owner { name: host.name_of(id), icon: driver.map_or("", |d| d.spec().icon), trouble: status.as_ref().map(status_word).unwrap_or_default() }
+    };
+    let pinned = |p: &host::Pin| PinnedApp { target: p.target.clone(), name: p.name.clone() };
+    Pages {
+        library: host.library(input).map(|(id, _)| owner(id)),
+        apps: host.has_apps(&on).then(|| host.modules().pins(&on).iter().map(pinned).collect()),
+        on: host.name_of(&on),
+    }
+}
+
 pub(crate) fn entry(host: &Host, input: Input, on: Option<&str>) -> InputEntry {
     let on = host.is_on(&input).unwrap_or(on == Some(input.id.as_str()));
     let icon = input.icon.as_deref().and_then(|i| host.modules().mark(i)).map_or_else(|| own_mark(host, &input), |m| m.path);

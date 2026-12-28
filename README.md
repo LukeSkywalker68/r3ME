@@ -20,7 +20,7 @@
 <p align="center">
   <img alt="Your libraries as cards with their pictures, under a big picture of what is new in the highlighted one" src="docs/images/silo/library.png" width="23%">
   <img alt="A film library: a wall of posters, with what the highlighted film is about" src="docs/images/silo/movies.png" width="23%">
-  <img alt="Now playing: the poster, the time left and the controls" src="docs/images/silo/now-playing.png" width="23%">
+  <img alt="Now playing: the poster as wide as the screen, with the time left and the controls" src="docs/images/silo/now-playing.png" width="23%">
   <img alt="The library while something plays: what it is stands at the foot, with a pause button" src="docs/images/silo/while-playing.png" width="23%">
 </p>
 
@@ -35,6 +35,8 @@ Eversolo streamers, the Nvidia Shield and infrared were added. On the remote it 
 - Tap a title, or press OK on it, and it plays on your TV, even with the app still closed there
 - [Now playing](#now-playing), whatever the TV has on: the poster or the album's cover, the time left, pause, skip, audio tracks
   and subtitles. Netflix, YouTube and others show their logo and how far you are
+- On a Shield or an Apple TV, swipe on to [the library of the app that is open there](#the-library-and-your-apps-a-swipe-away),
+  and to the apps you pinned
 - Runs the activities you made for the original UI, with their buttons, and shows how far each one is
 - Takes your own logos for inputs and activities
 - Learns the keys of any infrared remote, and learns them again when one does not take
@@ -56,7 +58,7 @@ Eversolo streamers, the Nvidia Shield and infrared were added. On the remote it 
 | [**Denon AVR**](#denon-avr) (and Marantz) | Volume, inputs, power, its menus, what its network player plays | The receiver on your network |
 | [**Eversolo**](#eversolo) | Volume, inputs, outputs, power, now playing with its cover | The streamer on your network |
 | [**Nvidia Shield**](#nvidia-shield), Android TV | The keys, power, apps, now playing | Pairing once with a code |
-| **Apple TV** | The keys, power, now playing | Pairing once with a code |
+| **Apple TV** | The keys, power, apps, now playing | Pairing once with a code |
 | [**Infrared**](#infrared) | Any device with a remote of its own | A dock, or a Global Caché blaster |
 | **Home Assistant** | Volume, inputs, power, voice, scripts and scenes | An access token |
 
@@ -98,6 +100,28 @@ What a TV box shows depends on the app in front of it:
 
 A Shield or Android TV does not say how long a title in Netflix or YouTube is, so there is no bar for those.
 
+Some songs come without a cover: those in Spotify, TIDAL and other music apps on a Shield or Android TV, and some on an Eversolo
+or a Denon. The remote then looks one up by the artist and the title, at Deezer, and sends nothing else there.
+
+### Three looks to choose from
+
+Hold the picture, or open **Now Playing** in the menu, and pick one. Each is shown with what plays at that moment.
+
+<p align="center">
+  <img alt="Picking a look: three small previews of the film that plays" src="docs/images/now-playing/looks.png" width="23%">
+  <img alt="Whole picture: the poster with everything under it" src="docs/images/now-playing/whole.png" width="23%">
+  <img alt="Only the picture: the poster, with the title and the time left at its foot" src="docs/images/now-playing/picture.png" width="23%">
+  <img alt="Only the picture, once it is touched: the buttons lie over it" src="docs/images/now-playing/buttons.png" width="23%">
+</p>
+
+| Look | What it is |
+|---|---|
+| **Edge to edge** | The picture is as wide as the screen, with the title and the buttons over its lower part. The remote comes with this one |
+| **Whole picture** | Nothing covers the picture. The buttons are under it, in one row |
+| **Only the picture** | The picture alone, with the title and how far it is at its foot. A touch brings the buttons, and they go after some seconds |
+
+A tap on the picture opens the library, where there is one. In the last look it brings the buttons, and **Library** is one of them.
+
 ### Several people on one server
 
 A media server tells its administrator what everybody plays, in your house and in any other. The remote only shows what plays on
@@ -122,6 +146,37 @@ You can also say whom it is about, under **Integrations**, **Manage integrations
 
 A profile can be any of your account in Silo, anybody in your Plex Home, or any user of a Jellyfin or Emby server that you are an
 administrator of.
+
+## The library and your apps, a swipe away
+
+The input of a Shield, another Android TV or an Apple TV has more than one page. Swipe to the left to turn them; the dots at the
+foot show which one you are on.
+
+<p align="center">
+  <img alt="The first page: Silo is open on the Shield" src="docs/images/pages/first.png" width="23%">
+  <img alt="The next page: Silo's library" src="docs/images/pages/library.png" width="23%">
+  <img alt="The last page: the apps pinned for the Shield, with their icons" src="docs/images/pages/apps.png" width="23%">
+  <img alt="Picking the apps to pin" src="docs/images/pages/add.png" width="23%">
+</p>
+
+| Page | What is there |
+|---|---|
+| **First** | What plays, or the app that is open. The keys go to the TV |
+| **Library** | That of the app that is open on the TV: Silo's while it is Silo, Plex's while it is Plex. The keys move about in it, and what you pick starts on this TV |
+| **Last** | The apps you pinned. A tap opens one on the TV, waking it if it sleeps, and leads on to its library if it has one. If one does not open, the remote says why |
+
+**Back** leads to the first page again, from the library once you are at its beginning. While an app is open that has no library on
+the remote, such as Netflix, your apps are the second page.
+
+- **To pin an app**, tap **Add** and pick it. Hold a pinned one to move it or take it off. In a browser it is the row **Apps** of
+  the Shield or Apple TV: open **System**, **Configure** on the remote.
+- A Shield or Android TV lists the apps it really has once [Developer access](#nvidia-shield) is on, and the usual ones until then.
+- **Some apps only open with Developer access** on a Shield or Android TV: those without a link of their own, such as Jellyfin,
+  Twitch, and Kodi before its version 22. The Play Store opened these for other devices until an update of August 2026.
+- **An Apple TV does not say which app is open**, only which one plays. The remote knows of the apps it opened itself, and asks your
+  Silo, Plex, Jellyfin and Emby servers whether theirs is open there, which takes some seconds. Plex only tells if its app there
+  is set to be found by others ("Advertise as player").
+- The icons come from the Apple TV itself, or else once from Google Play or the App Store.
 
 ## Silo
 
@@ -158,7 +213,7 @@ Four settings can stay as they are:
 |---|---|
 | **Profile** | The household's main profile |
 | **Profile PIN** | Only a profile with a PIN needs it |
-| **Play on** | The TV of the input you are on, or else the one used last |
+| **Play on** | The TV you are in front of: that of the input you are on, or of the one before. Else the one used last |
 | **Now Playing shows** | [Whoever watches on that TV](#several-people-on-one-server), or else the profile of the remote |
 
 With the keys on Silo:
@@ -190,8 +245,8 @@ Good to know:
 - **Any profile will do** on such a TV. One that is on another profile than the remote borrows the remote's for the title, so
   that it goes on where you left it, and gives it back afterwards.
 - **Silo can be closed on the TV** if the remote also has its box. Picking the input then wakes the box and opens Silo, and a tap
-  on a title opens it right there. With more than one box it takes the one named under **Play on**, or else the input's
-  **Remote**, the one the input is named after, or the one Silo was last open on. When Silo on the TV asks who is watching,
+  on a title opens it right there. With more than one box it takes the one named under **Play on**, or else the one you are in
+  front of: go from the Apple TV's input to Silo's, and it opens on the Apple TV. When Silo on the TV asks who is watching,
   choose there.
 - **A TV on another network**, or a Roku, is reached through the server. That takes the same account and profile on both, a
   server with Redis, and on Android TV Silo 1.2.0-beta.35 or later. Another track then restarts the title at the same spot.
@@ -204,7 +259,7 @@ Good to know:
 2. With several servers on your account, pick one under **Server**. Left empty, it is your own. For the library of somebody else in
    your Plex Home, pick them under **Profile**, and enter their PIN under **Profile PIN** if they have one.
 3. Add the TV's box, an [Nvidia Shield](#nvidia-shield), another Android TV or an Apple TV, so that the remote can open titles in
-   Plex there. With more than one box, pick it under **Play on**.
+   Plex there. With more than one box it is the one whose input you were on last, unless you pick one under **Play on**.
 
 The keys, touch and the first list are as described for [Silo](#silo). Good to know:
 
@@ -220,7 +275,9 @@ The keys, touch and the first list are as described for [Silo](#silo). Good to k
 2. Jellyfin shows a code: enter it under **Quick Connect** in your user menu in Jellyfin. Or fill in **User name** and **Password**
    instead, as Emby needs. That is easier in a browser: open **System**, **Configure** on the remote. An administrator can have
    the library of any other user, by picking them under **Profile**.
-3. Add the TV's box, so that the remote can open the app on the TV. With more than one box, pick it under **Play on**.
+3. Add the TV's box, so that the remote can open the app on the TV. With more than one box it is the one whose input you were on
+   last, unless you pick one under **Play on**. On an Apple TV, Jellyfin's app is called Swiftfin, and Emby's Emby for TV.
+   On a Shield or Android TV, turn on [Developer access](#nvidia-shield) for Jellyfin: its app there opens in no other way.
 
 The keys, touch and the first list are as described for [Silo](#silo). A title starts on the TV once its app is open and signed
 in to the same server; the remote opens the app if need be. If it asks who is watching, the arrows and OK go to the TV until you
@@ -319,8 +376,8 @@ at once.
 
 Held keys can open apps, and on a Shield also its settings, all apps, the recent apps and the context menu.
 
-**Developer access (ADB)** is optional and off. With it the remote knows which apps are installed, and shows what plays in apps
-that say nothing otherwise, such as Netflix, Stremio and Nuvio. On the TV, open **Settings**, **Device Preferences**, **About** and
+**Developer access (ADB)** is optional and off. With it the remote knows which apps are installed, opens any of them, and shows what
+plays in apps that say nothing otherwise, such as Netflix, Stremio and Nuvio. On the TV, open **Settings**, **Device Preferences**, **About** and
 press OK on **Build** seven times, then switch on **Network debugging** under **Developer options**. Switch **Developer access** on in
 the remote and allow it on the TV. ADB is not encrypted and can do anything on the box, so leave it off on a network you share with
 strangers.
@@ -464,7 +521,8 @@ What was added here learned from:
   [Apple TV](https://github.com/unfoldedcircle/integration-appletv) and
   [Global Caché](https://github.com/unfoldedcircle/integration-globalcache) by Unfolded Circle, and
   [denonavr](https://github.com/ol-iver/denonavr) by [@ol-iver](https://github.com/ol-iver)
-- [ADB and Fire TV](https://github.com/henrikwidlund/unfoldedcircle-adbtv) by [@henrikwidlund](https://github.com/henrikwidlund)
+- [ADB and Fire TV](https://github.com/henrikwidlund/unfoldedcircle-adbtv) and [ratv](https://github.com/henrikwidlund/ratv), for
+  the icons of an Apple TV's apps, by [@henrikwidlund](https://github.com/henrikwidlund)
 - [Eversolo](https://github.com/mase1981/uc-intg-eversolo) by [@mase1981](https://github.com/mase1981), and
   [Eversolo for Home Assistant](https://github.com/hchris1/Eversolo) by [@hchris1](https://github.com/hchris1)
 
