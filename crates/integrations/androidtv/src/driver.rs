@@ -178,7 +178,8 @@ impl AndroidTv {
             async move {
                 while let Some(PowerIntent::Set(on)) = power_intents.recv().await {
                     if on {
-                        if let Err(e) = tv.wake() {
+                        // Whoever asks again after a while sees that it did not wake.
+                        if let Err(e) = tv.wake(Some(WAKE_WITHIN)) {
                             tracing::warn!("androidtv: waking it: {e}");
                         }
                     } else if tv.state().on {
@@ -480,7 +481,7 @@ async fn ready(tv: &AndroidTvHandle) -> bool {
         if tv.state().on {
             return true;
         }
-        let Ok(since) = tv.wake() else { continue };
+        let Ok(since) = tv.wake(None) else { continue };
         // One that does not say it is awake may be all the same.
         let awake = tokio::time::timeout_at(since + WAKE_WITHIN, state.wait_for(|s| s.on || s.link != Link::Up)).await;
         if awake.is_ok_and(|s| s.is_ok_and(|s| s.link != Link::Up)) {
@@ -1066,6 +1067,20 @@ mod tests {
             assert_eq!(opened.await.unwrap(), Ok(()));
         }
         assert_eq!((tv.keys(), tv.launches().len()), (vec![POWER], 2));
+    }
+
+    #[tokio::test]
+    async fn the_power_key_works_again_when_the_box_missed_it() {
+        let (tv, d) = asleep().await;
+        let power = d.power("").unwrap();
+        for _ in 0..3 {
+            power.send(PowerIntent::Set(true));
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert_eq!(tv.keys(), [POWER], "it may still be waking");
+        tokio::time::sleep(WAKE_WITHIN).await;
+        power.send(PowerIntent::Set(true));
+        keys_reach(&tv, &[POWER, POWER]).await;
     }
 
     #[tokio::test]

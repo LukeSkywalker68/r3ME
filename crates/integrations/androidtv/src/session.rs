@@ -65,14 +65,15 @@ impl AndroidTvHandle {
 
     /// Wakes the box, and tells since when it has been told to. That takes the key which also switches it off, so it is
     /// pressed once, whoever asks, until the box says that it is awake; or once more over another connection, as what was
-    /// sent over one that died may never have arrived.
-    pub fn wake(&self) -> Result<Moment> {
+    /// sent over one that died may never have arrived. With `patience`, it is pressed again once that is over: a box may
+    /// have missed it.
+    pub fn wake(&self, patience: Option<Duration>) -> Result<Moment> {
         let mut waking = self.waking.lock().unwrap();
         let (now, over) = (Moment::now(), self.connection.load(Ordering::SeqCst));
         if self.state.borrow().on {
             return Ok(now);
         }
-        if let Some((_, since)) = waking.filter(|(it, _)| *it == over) {
+        if let Some((_, since)) = waking.filter(|(it, since)| *it == over && patience.is_none_or(|p| since.elapsed() < p)) {
             return Ok(since);
         }
         self.press(KeyCode::Power)?;
