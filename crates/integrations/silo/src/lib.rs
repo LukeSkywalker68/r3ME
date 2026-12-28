@@ -17,7 +17,6 @@ pub mod entry;
 mod follow;
 pub mod labels;
 pub mod lan;
-pub mod need;
 mod player;
 pub mod roster;
 mod signin;

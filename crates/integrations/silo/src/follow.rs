@@ -4,7 +4,7 @@
 
 use crate::api::{Api, Error, DEVICE_NAME, TIMEOUT};
 use crate::lan::{AtHome, Find, Lan};
-use crate::need::{Busy, Count, Need};
+use shelf::need::{Busy, Count, Need};
 use crate::roster::{Listed, Roster};
 use crate::wire::Snapshot;
 use serde_json::{json, Value};

@@ -946,6 +946,14 @@ msgid "Developer access (ADB)"
 msgstr ""
 
 #: src/app/integrations.rs
+msgid "Its own buttons"
+msgstr ""
+
+#: src/app/integrations.rs
+msgid "Nothing"
+msgstr ""
+
+#: src/app/integrations.rs
 msgid "Add Home Assistant first"
 msgstr ""
 
@@ -1062,10 +1070,6 @@ msgid "Hidden"
 msgstr ""
 
 #: src/app/integrations.rs
-msgid "Nothing"
-msgstr ""
-
-#: src/app/integrations.rs
 msgid "Show in the list"
 msgstr ""
 
@@ -1107,10 +1111,6 @@ msgstr ""
 
 #: src/app/integrations.rs
 msgid "Delete {}?"
-msgstr ""
-
-#: src/app/integrations.rs
-msgid "Its own buttons"
 msgstr ""
 
 #: src/app/integrations.rs

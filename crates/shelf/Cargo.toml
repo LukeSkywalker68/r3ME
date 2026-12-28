@@ -1,0 +1,30 @@
+[package]
+name = "shelf"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "What r3cui's clients of media servers share: where the user is in a library, and the driver that joins a server to the screen and the TV."
+
+[dependencies]
+r3cui-sdk = { path = "../sdk" }
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+thiserror = "2"
+# As the app uses it: `tls` for a server behind https.
+ureq = { version = "2", default-features = false, features = ["tls"] }
+getrandom = "0.2"
+
+[dev-dependencies]
+shelf = { path = ".", features = ["testing"] }
+r3cui-sdk = { path = "../sdk", features = ["testing"] }
+tokio = { workspace = true, features = ["test-util"] }
+
+[features]
+# A small web server and a made-up TV box, for the stand-ins of the servers that build on this.
+testing = []
+
+[[test]]
+name = "driver"
+required-features = ["testing"]

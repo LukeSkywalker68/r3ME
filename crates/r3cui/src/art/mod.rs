@@ -6,7 +6,9 @@ use std::time::Duration;
 
 const FETCH_TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_IMAGE_BYTES: u64 = 24 << 20;
+/// What plays has the height of a poster, or if it is wide, the width of the screen but for a margin.
 const POSTER_SIZE: (u32, u32) = (384, 576);
+const STILL_SIZE: (u32, u32) = (816, 576);
 const WALL_POSTER_SIZE: (u32, u32) = (136, 204);
 const WALL_STILL_SIZE: (u32, u32) = (136, 77);
 const CARD_SIZE: (u32, u32) = (210, 118);
@@ -43,12 +45,14 @@ fn unescape(s: &str) -> Vec<u8> {
 const DATA_SCHEME: &str = "data:";
 const DATA_ENCODING: &str = ";base64,";
 
-/// The address as a log may show it: without its login, and without the image if it is one.
+/// The address as a log may show it: without its login, without what comes after a `?`, where some servers have a token,
+/// and without the image if it is one.
 pub(crate) fn shown(url: &str) -> String {
     if url.starts_with(DATA_SCHEME) {
         return format!("{DATA_SCHEME}({} characters)", url.len());
     }
-    login(url).0
+    let url = login(url).0;
+    url.split_once('?').map_or_else(|| url.clone(), |(address, _)| format!("{address}?…"))
 }
 
 fn embedded(url: &str) -> Option<anyhow::Result<Vec<u8>>> {
@@ -83,8 +87,17 @@ pub(crate) type Pixels = slint::SharedPixelBuffer<slint::Rgba8Pixel>;
 pub(crate) fn pixels(img: image::RgbaImage) -> Pixels {
     Pixels::clone_from_slice(img.as_raw(), img.width(), img.height())
 }
+/// The picture of what plays, in its own shape: a poster, the square cover of an album, or a wide still.
 pub(crate) fn poster_pixels(img: &image::DynamicImage) -> Pixels {
-    pixels(img.resize_to_fill(POSTER_SIZE.0, POSTER_SIZE.1, image::imageops::FilterType::Triangle).to_rgba8())
+    let filter = image::imageops::FilterType::Triangle;
+    let (w, h) = POSTER_SIZE;
+    let cut = match img.width() as f32 / img.height().max(1) as f32 {
+        ..0.85 => img.resize_to_fill(w, h, filter),
+        ..1.2 => img.resize_to_fill(h, h, filter),
+        ..2.0 => img.resize(STILL_SIZE.0, STILL_SIZE.1, filter),
+        _ => img.resize_to_fill(STILL_SIZE.0, STILL_SIZE.0 / 2, filter),
+    };
+    pixels(cut.to_rgba8())
 }
 /// A picture of the library, at the size it is drawn. There are many, so no alpha channel.
 pub(crate) type LibraryPicture = slint::SharedPixelBuffer<slint::Rgb8Pixel>;
@@ -175,6 +188,7 @@ mod tests {
         assert_eq!(header.as_deref(), Some("Basic a29kaTpwQHNzOndvcmQ="));
         assert_eq!(login("http://10.0.0.5:8080/image/x"), ("http://10.0.0.5:8080/image/x".to_string(), None));
         assert_eq!(shown("http://kodi:secret@host/x"), "http://host/x");
+        assert_eq!(shown("http://host/photo?width=5&X-Plex-Token=secret"), "http://host/photo?…");
         assert_eq!(shown("data:image;base64,AAAA"), "data:(22 characters)");
     }
 
@@ -186,6 +200,17 @@ mod tests {
         assert_eq!((img.width(), img.height(), img.to_rgb8().get_pixel(3, 3).0), (20, 30, [200, 30, 40]));
         assert_eq!(Cut::Wall.pixels(&img).height(), 204);
         assert_eq!(Cut::Wall.pixels(&image::DynamicImage::new_rgb8(320, 180)).height(), 77, "a still stays wide");
+    }
+
+    #[test]
+    fn what_plays_keeps_its_shape() {
+        let size = |w, h| {
+            let p = poster_pixels(&image::DynamicImage::new_rgb8(w, h));
+            (p.width(), p.height())
+        };
+        assert_eq!((size(400, 600), size(300, 400)), (POSTER_SIZE, POSTER_SIZE));
+        assert_eq!((size(500, 500), size(640, 600)), ((576, 576), (576, 576)), "the cover of an album is not cut to a poster");
+        assert_eq!((size(1280, 720), size(480, 360), size(1920, 600)), ((816, 459), (768, 576), (816, 408)));
     }
 
     /// A red picture with a blue edge of a tenth all round.

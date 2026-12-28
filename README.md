@@ -25,15 +25,16 @@
 </p>
 
 This is a modified version of [r3cui](https://github.com/jackhric/r3cui) by Jack Hric, changed from December 2026 on:
-Silo takes the place of Kodi, and the activities of the original UI, Denon receivers, Eversolo streamers, the Nvidia Shield and
-infrared were added. On the remote it still calls itself r3cui.
+Silo takes the place of Kodi, and Plex, Jellyfin, Emby, Stremio, Nuvio, the activities of the original UI, Denon receivers,
+Eversolo streamers, the Nvidia Shield and infrared were added. On the remote it still calls itself r3cui.
 
 ## Features
 
-- Browse your Silo library on the remote: Continue Watching and your libraries, each with its picture, down to seasons and
-  episodes. A big picture goes through what is new in them
-- Tap a title, or press OK on it, and it plays on your TV, even with Silo still closed there
-- Now playing with posters and covers: time left, pause, skip, audio tracks and subtitles. It stays in view while you browse
+- Browse your Silo, Plex, Jellyfin or Emby library on the remote: Continue Watching and your libraries, each with its picture,
+  down to seasons and episodes. Or the lists of your Stremio and Nuvio add-ons. A big picture goes through what is new in them
+- Tap a title, or press OK on it, and it plays on your TV, even with the app still closed there
+- [Now playing](#now-playing), whatever the TV has on: the poster or the album's cover, the time left, pause, skip, audio tracks
+  and subtitles. Netflix, YouTube and others show their logo and how far you are
 - Runs the activities you made for the original UI, with their buttons, and shows how far each one is
 - Takes your own logos for inputs and activities
 - Learns the keys of any infrared remote, and learns them again when one does not take
@@ -48,6 +49,9 @@ infrared were added. On the remote it still calls itself r3cui.
 | | On the remote | You need |
 |---|---|---|
 | [**Silo**](#silo) | The library, starting titles on the TV, now playing | A Silo Server, and Silo's app on the TV |
+| [**Plex**](#plex) | The same | A Plex server on your account, and Plex on the TV |
+| [**Jellyfin**, **Emby**](#jellyfin-and-emby) | The same | The server, and its app on the TV |
+| [**Stremio**, **Nuvio**](#stremio-and-nuvio) | The lists of your add-ons, opening titles on the TV, now playing | The app on the TV |
 | [**Activities**](#activities) | The ones from the original UI: starting them, turning them off, their buttons | Activities in the remote's web configurator |
 | [**Denon AVR**](#denon-avr) (and Marantz) | Volume, inputs, power, its menus, what its network player plays | The receiver on your network |
 | [**Eversolo**](#eversolo) | Volume, inputs, outputs, power, now playing with its cover | The streamer on your network |
@@ -60,17 +64,39 @@ infrared were added. On the remote it still calls itself r3cui.
   <img alt="Adding an integration: every device the remote works with" src="docs/images/devices/integrations.png" width="23%">
   <img alt="Learning a key: press it on the other remote" src="docs/images/devices/learn.png" width="23%">
   <img alt="The keys of a TV, and which of them were learned" src="docs/images/devices/keys.png" width="23%">
-  <img alt="Music on an Eversolo: the cover, the time left and the format" src="docs/images/devices/music.png" width="23%">
 </p>
 
 Everything is added the same way: hold **Menu**, then **Integrations**, **Manage integrations**, **Add integration**. After
 that:
 
 - **Integrations**, **Global control** says which device the volume keys, the power key and the input list belong to.
-- **Integrations**, **Inputs** says, for each input, which device its **Remote** (the keys) and its **Screen** belong to.
+- **Integrations**, **Inputs** says, for each input, which device its **Remote** (the keys) and its **Screen** belong to. Left on
+  **Automatic**, the screen is that of the device the input is named after.
 - **Integrations**, **Global control**, **Key actions** gives a held key something to do.
 
 Give your devices a fixed address in your router, so they are still found after a power cut.
+
+## Now playing
+
+The screen of an input or an activity finds its device by its name: "Watch Shield" shows what the Shield plays, "Music
+on Eversolo" the track with its cover. Under **Integrations**, **Inputs**, **Screen** you can pick another one, or **Nothing**.
+
+<p align="center">
+  <img alt="A film on the Shield, with its poster, the time left and its tracks" src="docs/images/now-playing/film.png" width="23%">
+  <img alt="Netflix on the Shield: its logo, and how far it is" src="docs/images/now-playing/netflix.png" width="23%">
+  <img alt="YouTube on an Apple TV, with the picture of the video" src="docs/images/now-playing/youtube.png" width="23%">
+  <img alt="Music on an Eversolo, with the whole cover" src="docs/images/now-playing/music.png" width="23%">
+</p>
+
+What a TV box shows depends on the app in front of it:
+
+| App | On a Shield or Android TV | On an Apple TV |
+|---|---|---|
+| Silo, Plex, Jellyfin, Emby, with their integration set up | The poster, the time left, and what the app lets you change: skipping, audio tracks, subtitles | The same |
+| Stremio, Nuvio, with their integration set up | The poster and the time left. Needs [Developer access](#nvidia-shield) | The same, without anything more |
+| Netflix, YouTube, HBO Max and any other | The app's logo or name, the title if the app tells it, and how far it is. Needs [Developer access](#nvidia-shield) | The picture the app gives, or its logo, the title and the time left |
+
+A Shield or Android TV does not say how long a title in Netflix or YouTube is, so there is no bar for those.
 
 ## Silo
 
@@ -145,6 +171,44 @@ Good to know:
   server with Redis, and on Android TV Silo 1.2.0-beta.35 or later. Another track then restarts the title at the same spot.
 - In Silo's lists of devices and sessions the remote is called "r3ME remote". It cannot play anything itself.
 
+## Plex
+
+1. Add **Plex**. The remote shows a code of four letters: enter it at [plex.tv/link](https://plex.tv/link), or scan the code
+   with your phone. No password is kept on the remote.
+2. With several servers on your account, pick one under **Server**. Left empty, it is your own.
+3. Add the TV's box, an [Nvidia Shield](#nvidia-shield), another Android TV or an Apple TV, so that the remote can open titles in
+   Plex there. With more than one box, pick it under **Play on**.
+
+The keys, touch and the first list are as described for [Silo](#silo). Good to know:
+
+- **Skipping and other tracks** need Plex on the TV to listen to other apps on the network ("Advertise as player" in its
+  settings, where it has that). Otherwise pause goes through the TV's box, and left and right move about on the TV itself.
+- **What plays** is told only to the server's owner. On a friend's server titles still start.
+- The server is found at home first, and from outside if you have remote access turned on.
+
+## Jellyfin and Emby
+
+1. Add **Jellyfin** or **Emby**, and enter your server's **Address**, such as `192.168.1.20:8096`.
+2. Jellyfin shows a code: enter it under **Quick Connect** in your user menu in Jellyfin. Or fill in **User name** and **Password**
+   instead, as Emby needs. That is easier in a browser: open **System**, **Configure** on the remote.
+3. Add the TV's box, so that the remote can open the app on the TV. With more than one box, pick it under **Play on**.
+
+The keys, touch and the first list are as described for [Silo](#silo). A title starts on the TV once its app is open and signed
+in to the same server; the remote opens the app if need be. If it asks who is watching, the arrows and OK go to the TV until you
+have chosen. It needs Jellyfin 10.9 or later.
+
+## Stremio and Nuvio
+
+1. Add **Stremio** and sign in with the code it shows, at [link.stremio.com](https://link.stremio.com). Your library, what you
+   have started and the lists of your add-ons are on the remote then. **Nuvio** has no such account: it starts with the usual
+   lists of films and series, and takes the addresses of more add-ons under **Add-ons**, with spaces between them.
+2. Add the TV's box, and turn on [Developer access](#nvidia-shield) for a Shield or Android TV: these apps tell nobody on the
+   network what they play.
+
+A tap on a title opens it in the app on the TV. Stremio goes on by itself if you have played it before. Otherwise the arrows and OK
+on the remote go to the TV, for you to choose there; **Home** brings them back to the library. The remote asks add-ons only for lists
+and descriptions, never for what to play.
+
 ## Activities
 
 The activities you made for the original UI are still on the remote, and r3ME can run them: nothing has to be set up again.
@@ -164,7 +228,7 @@ Then:
   device does not answer, the screen says which one. Pick the activity again to try once more.
 - **Hold Power** to turn off everything that is on. Held again, it starts the activity you used last.
 - **The buttons** do what they do in the activity. Under **Integrations**, **Inputs** you can send them elsewhere, and give the
-  activity a **Screen**: Silo, for example, for the library and what plays.
+  activity another **Screen**: Silo, for example, for the library and what plays.
 - **Volume** can stay with your receiver, which also shows how loud it is. Pick Activities for it to use the activity's own
   volume buttons.
 - **Held keys** can start or stop an activity too.
@@ -209,7 +273,7 @@ ones you removed there are left out.
 ## Eversolo
 
 For the DMP streamers. Enter the address the streamer shows in its network settings; the port stays 9529. It can be global
-volume, inputs and power, and as an input's **Screen** it shows the track with its cover and format.
+volume, inputs and power. An input or activity named after it shows the track with its whole cover, its format and the time left.
 
 - The keys play, pause and change tracks; **Menu** switches the streamer's display between its meters.
 - The remote switches it on over the network, with an address it learns the first time the two talk. That only works on the
@@ -224,9 +288,10 @@ at once.
 Held keys can open apps, and on a Shield also its settings, all apps, the recent apps and the context menu.
 
 **Developer access (ADB)** is optional and off. With it the remote knows which apps are installed, and shows what plays in apps
-that say nothing otherwise. On the TV, open **Settings**, **Device Preferences**, **About** and press OK on **Build** seven times,
-then switch on **Network debugging** under **Developer options**. Switch **Developer access** on in the remote and allow it on the
-TV. ADB is not encrypted and can do anything on the box, so leave it off on a network you share with strangers.
+that say nothing otherwise, such as Netflix, Stremio and Nuvio. On the TV, open **Settings**, **Device Preferences**, **About** and
+press OK on **Build** seven times, then switch on **Network debugging** under **Developer options**. Switch **Developer access** on in
+the remote and allow it on the TV. ADB is not encrypted and can do anything on the box, so leave it off on a network you share with
+strangers.
 
 ## Infrared
 
@@ -253,9 +318,10 @@ You can add inputs such as "HDMI 1", which become the input list, and keys of yo
 
 This is beta software. Things may break, and things are 100% bound to change.
 
-Silo, activities, Denon AVR, Eversolo, infrared and the Shield's extras were built from the makers' and the community's documentation and
-source code, and tested against stand-ins on a computer. They have not yet run against the real devices. If something does
-not work with yours, please open an [issue](https://github.com/LukeSkywalker68/r3ME/issues).
+What was added here was built from the makers' and the community's documentation and source code, and tested against stand-ins on a
+computer. Silo has also started titles on a real Nvidia Shield, and the Jellyfin part was tried against Jellyfin's public demo
+server. The rest has not yet run against the real thing. If something does not work with yours, please open an
+[issue](https://github.com/LukeSkywalker68/r3ME/issues).
 
 ## Warranty
 
@@ -355,6 +421,13 @@ Remote 3 integrations:
 What was added here learned from:
 
 - [Silo](https://github.com/Silo-Server) by the Silo project: its API, its apps and its brand guide
+- [Jellyfin](https://jellyfin.org) and [Emby](https://emby.media): the descriptions of their APIs, and
+  [Jellyfin for Android TV](https://github.com/jellyfin/jellyfin-androidtv)
+- [Plex](https://developer.plex.tv/pms/): the description of its server, and
+  [python-plexapi](https://github.com/pushingkarmaorg/python-plexapi) for the account and the players
+- [Stremio](https://github.com/Stremio): its [add-on documentation](https://github.com/Stremio/stremio-addon-sdk) and
+  [stremio-core](https://github.com/Stremio/stremio-core), and [Nuvio](https://github.com/NuvioMedia/NuvioTV) by its TV app
+- [Simple Icons](https://simpleicons.org): the logos of the TV apps
 - [Denon AVR](https://github.com/unfoldedcircle/integration-denonavr), [Android TV](https://github.com/unfoldedcircle/integration-androidtv),
   [Apple TV](https://github.com/unfoldedcircle/integration-appletv) and
   [Global Caché](https://github.com/unfoldedcircle/integration-globalcache) by Unfolded Circle, and
@@ -379,5 +452,6 @@ countries. r3cui is not made by, affiliated with or endorsed by Google or Apple.
 Silo is a trademark of Silo Media L.L.C. This project works with Silo. It is not made by, affiliated with or endorsed by
 Silo Media.
 
-NVIDIA and SHIELD are trademarks of NVIDIA Corporation. Denon, Marantz, Eversolo and Global Caché are trademarks of their
-owners. This project is not made by, affiliated with or endorsed by any of them.
+NVIDIA and SHIELD are trademarks of NVIDIA Corporation. Denon, Marantz, Eversolo, Global Caché, Plex, Jellyfin, Emby, Stremio,
+Nuvio, and the names and logos of the TV apps are trademarks of their owners. This project is not made by, affiliated with or
+endorsed by any of them.

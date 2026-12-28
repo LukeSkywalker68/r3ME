@@ -32,6 +32,7 @@ pub static SPEC: Spec = Spec {
     pairing: None,
     many: false,
     taught: None,
+    apps: &[],
 };
 
 /// What the app lists to carry this integration.
@@ -81,7 +82,7 @@ fn domains(kind: TargetKind) -> &'static [&'static str] {
         // Pipelines are not entities: `targets` asks for them by name.
         TargetKind::Pipeline => &[],
         // Other devices'.
-        TargetKind::Profile | TargetKind::App | TargetKind::Command | TargetKind::Emitter => &[],
+        TargetKind::Profile | TargetKind::Server | TargetKind::App | TargetKind::Command | TargetKind::Emitter => &[],
         TargetKind::Script => &[SCRIPT],
         TargetKind::Button => &[BUTTON],
         TargetKind::Scene => &[SCENE],

@@ -144,7 +144,7 @@ img.brand.own { object-fit: contain; }
 <script>
 "use strict";
 const TOKEN_KEY = "r3cui-webcfg-token";
-const NONE = "";
+const NONE = "", OFF = "-";
 let token = null, cfg = null, tab = "intg";
 const drafts = new Map();
 const targetCache = new Map();
@@ -354,7 +354,7 @@ function fieldRow(card, f) {
         const sel = h("select", { id, "data-cur": curKey });
         const name = cur === f.value ? f.value_name : null;
         const build = (list) => {
-          const o = [{ value: NONE, label: ["profile", "media_player", "emitter"].includes(f.target_kind) ? "Automatic" : "None" }];
+          const o = [{ value: NONE, label: ["profile", "server", "media_player", "emitter"].includes(f.target_kind) ? "Automatic" : "None" }];
           let seen = false;
           for (const t of list) { if (t.id === cur) seen = true; o.push({ value: "t:" + t.id, label: targetLabel(f.target_kind, t) }); }
           if (cur != null && !seen) o.push({ value: "t:" + cur, label: name || cur || "Preferred pipeline" });
@@ -444,7 +444,7 @@ function approveRow(card) {
     if (pairState.get(card.id) === shown) { pairState.delete(card.id); renderPanel("intg"); }
   };
   const btn = h("button", { class: "btn", type: "button", disabled: !!(st && st.waiting), onclick: start }, st && st.waiting ? "Asking for a code…" : st ? "New code" : card.status.health === "not_paired" ? "Sign in" : "Sign in again");
-  const row = h("div", { class: "row" }, h("span", { class: "label" }, "Sign-in", h("span", { class: "hint" }, "Save the address first. You approve a code in " + card.name + "; no password is kept here.")), h("div", { class: "secret" }, btn));
+  const row = h("div", { class: "row" }, h("span", { class: "label" }, "Sign-in", h("span", { class: "hint" }, (card.fields.some((f) => f.required) ? "Save the address first. " : "") + "You approve a code in " + card.name + "; no password is kept here.")), h("div", { class: "secret" }, btn));
   if (!st || st.waiting) return h("div", {}, row, errBox(errKey));
   const safe = /^https?:/i.test(st.link);
   return h("div", {}, row,
@@ -655,6 +655,11 @@ function logoFoot(inp, mark, key) {
 }
 
 /* inputs */
+/* what fills an input's slot, as a select has it: "" for what it is by itself, and OFF for nothing at all */
+const slotSet = (v) => v === NONE ? null : v === OFF ? "" : v;
+const slotValue = (set) => set == null ? NONE : set === "" ? OFF : set;
+const orNothing = (choices) => [{ driver: OFF, name: "Nothing" }, ...choices];
+const automatic = (found) => "Automatic" + (found ? " (" + found + ")" : "");
 function inputCard(inp) {
   const key = "n:" + inp.id;
   const put = (body) => mutate(key, () => api("PUT", "/api/inputs/" + encodeURIComponent(inp.id), body), "Saved to the remote");
@@ -667,10 +672,11 @@ function inputCard(inp) {
     onclick: () => { put({ hidden: vis.getAttribute("aria-checked") === "true" }); } });
   const choice = (field, label, choices, none) => {
     const id = "in-" + inp.id + "-" + field;
-    const sel = h("select", { id, onchange: () => put({ [field]: sel.value === NONE ? null : sel.value }) },
-      h("option", { value: NONE }, none || "Nothing"), choices.map((c) => h("option", { value: c.driver }, c.name)));
-    sel.value = inp[field] == null ? NONE : inp[field];
-    if (sel.value !== (inp[field] ?? NONE)) { sel.append(h("option", { value: inp[field] }, inp[field])); sel.value = inp[field]; }
+    const sel = h("select", { id, onchange: () => put({ [field]: slotSet(sel.value) }) },
+      h("option", { value: NONE }, none), choices.map((c) => h("option", { value: c.driver }, c.name)));
+    const now = slotValue(inp[field]);
+    sel.value = now;
+    if (sel.value !== now) { sel.append(h("option", { value: now }, now)); sel.value = now; }
     return h("div", { class: "row" }, h("label", { for: id }, label), sel);
   };
   const allMarks = cfg.marks.flatMap((s) => s.marks);
@@ -703,8 +709,8 @@ function inputCard(inp) {
     open && given && isOwn(given.id) ? logoFoot(inp, given, key) : null,
     h("div", { class: "row" }, h("span", { class: "label", id: "l-in-" + inp.id + "-colour" }, "Colour"), colours),
     h("div", { class: "row" }, h("label", { for: vis.id }, "Show in the list"), vis),
-    choice("remote", "Remote keys", inp.remote_choices, inp.own_keys && inp.own_keys + ": its own buttons"),
-    choice("ui", "Screen", inp.ui_choices),
+    choice("remote", "Remote keys", orNothing(inp.remote_choices), inp.own_keys ? inp.own_keys + ": its own buttons" : automatic(inp.own_remote)),
+    choice("ui", "Screen", orNothing(inp.ui_choices), automatic(inp.own_screen)),
     errBox(key, "pad"),
     inp.custom ? deleteFoot(inp, key) : null);
 }
@@ -729,12 +735,12 @@ function newInputCard() {
   const nameDk = dkey("n", "new");
   const name = h("input", { id: "in-new-name", type: "text", autocomplete: "off", value: draftOr(nameDk, ""), oninput: () => drafts.set(nameDk, name.value) });
   const slot = (field, label, choices) => {
-    const sel = h("select", { id: "in-new-" + field }, h("option", { value: NONE }, "Nothing"), choices.map((c) => h("option", { value: c.driver }, c.name)));
+    const sel = h("select", { id: "in-new-" + field }, h("option", { value: NONE }, "Automatic"), orNothing(choices).map((c) => h("option", { value: c.driver }, c.name)));
     return h("div", { class: "row" }, h("label", { for: sel.id }, label), sel);
   };
   const remote = slot("remote", "Remote keys", cfg.new_input.remote_choices);
   const ui = slot("ui", "Screen", cfg.new_input.ui_choices);
-  const pick = (row) => { const v = row.querySelector("select").value; return v === NONE ? null : v; };
+  const pick = (row) => slotSet(row.querySelector("select").value);
   const add = h("button", { class: "btn primary", type: "button", onclick: async () => {
     if (!name.value.trim()) { setErr("n:new", "Give the input a name."); name.focus(); return; }
     // Dropped first: the page is drawn again from the answer, and would put the name back in the empty form.

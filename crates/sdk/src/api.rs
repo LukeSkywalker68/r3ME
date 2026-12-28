@@ -2,6 +2,7 @@
 //! `watch` and intents in on a channel. Nothing here names a driver.
 
 use crate::infrared::Answer;
+use crate::spot::Spot;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -158,9 +159,11 @@ pub struct Stage {
     pub app: Option<App>,
 }
 
-/// The program in front on a box that runs apps.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The program in front on a box that runs apps, or what a device with inputs plays from.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct App {
+    /// What the box calls it: its package, or its bundle identifier. Empty for what is no app.
+    pub id: String,
     pub name: String,
 }
 
@@ -174,17 +177,43 @@ pub struct Media {
     /// When `position` was true; it runs on from there unless paused.
     pub measured_at: Instant,
     pub total: Duration,
+    /// `UiIntent::Seek` does something here. Only one whose length is known is offered it.
+    pub seekable: bool,
     /// The audio format as the codec badges name it ("TrueHD Atmos 7.1").
     pub format: String,
+    /// Any shape: a poster, a square cover, or a wide still.
     pub poster: String,
     pub backdrop: String,
     pub audio: Vec<Track>,
     pub audio_current: Option<usize>,
     pub subtitles: Vec<Track>,
     pub subtitle_current: Option<usize>,
+    /// The device it plays on, when that is not the driver's own: a media server's titles play on a TV.
+    pub on: Option<Spot>,
 }
 
 impl Media {
+    /// Something that plays, of which no more than its title is known.
+    pub fn titled(title: impl Into<String>) -> Self {
+        Self {
+            title: title.into(),
+            subtitle: String::new(),
+            paused: false,
+            position: Duration::ZERO,
+            measured_at: Instant::now(),
+            total: Duration::ZERO,
+            seekable: false,
+            format: String::new(),
+            poster: String::new(),
+            backdrop: String::new(),
+            audio: Vec::new(),
+            audio_current: None,
+            subtitles: Vec::new(),
+            subtitle_current: None,
+            on: None,
+        }
+    }
+
     pub fn position_at(&self, now: Instant) -> Duration {
         if self.paused {
             return self.position;
@@ -395,6 +424,8 @@ pub enum TargetKind {
     Scene,
     /// Whose library and history a media server shows.
     Profile,
+    /// Which of an account's media servers.
+    Server,
     /// A program on a box that runs them.
     App,
     /// Anything else a device can be told: an output, a sound mode, a key it was taught.
@@ -554,6 +585,9 @@ pub struct Spec {
     pub many: bool,
     /// Its keys are taught rather than known.
     pub taught: Option<Taught>,
+    /// The apps on a box whose titles this driver knows, by what the box calls them (`App::id`): while one is in front,
+    /// the screen of the box shows what this driver says of it.
+    pub apps: &'static [&'static str],
 }
 
 /// The field a `Spec::many` driver keeps its name in.
@@ -571,6 +605,12 @@ impl Spec {
 
     pub fn field(&self, key: &str) -> Option<&Field> {
         self.fields.iter().find(|f| f.key == key)
+    }
+
+    /// Whether it knows the titles of the app a box calls `id`. One made for a certain box has something added to its
+    /// usual id.
+    pub fn speaks_for(&self, id: &str) -> bool {
+        self.apps.iter().any(|app| id.strip_prefix(app).is_some_and(|rest| rest.is_empty() || rest.starts_with('.')))
     }
 
     /// The fields the user can see and change: all but the credentials.
@@ -615,13 +655,38 @@ pub struct LinkBox {
     pub watched: bool,
 }
 
-/// Opens links on the boxes set up, through their own drivers: `silo://play/…` starts a title in its app, whether or not
-/// that is open.
+impl LinkBox {
+    pub fn spot(&self) -> Spot {
+        Spot::new(&self.address, &self.name)
+    }
+}
+
+/// What a box shows, kept up to date for as long as this is held. It ends when the box's driver does.
+pub struct Showing {
+    pub stage: watch::Receiver<Stage>,
+    /// Lets the box go again once dropped.
+    pub held: Box<dyn std::any::Any + Send + Sync>,
+}
+
+/// The boxes set up, through their own drivers.
 pub trait Links: Send + Sync {
     /// The boxes that can be told.
     fn boxes(&self) -> Vec<LinkBox>;
-    /// Opens one on the box `id`, or gives the reason why not, in words for the user. `None` when that box is gone.
+    /// Opens a link on the box `id`, or gives the reason why not, in words for the user: `silo://play/…` starts a title in
+    /// its app, whether or not that is open. `None` when that box is gone.
     fn open(&self, id: &str, link: &str) -> Option<Answer<()>>;
+    /// The app in front on the box `id`, as far as it is known.
+    fn front(&self, _id: &str) -> Option<App> {
+        None
+    }
+    /// Looks at what the box `id` shows, for a driver whose app says nothing of itself. `None` when that box is gone.
+    fn look(&self, _id: &str) -> Option<Showing> {
+        None
+    }
+    /// Presses a key on the box `id`. `false` when that box is gone.
+    fn press(&self, _id: &str, _key: RemoteKey) -> bool {
+        false
+    }
 }
 
 /// A running driver.
@@ -705,30 +770,23 @@ mod tests {
 
     #[test]
     fn title_carries_the_trademark_and_the_name_does_not() {
-        let spec = |trademark| Spec { id: "x", name: "Box", trademark, icon: "", fields: &[], address: None, provides: Provides::NOTHING, pairing: None, many: false, taught: None };
+        let spec = |trademark| Spec { id: "x", name: "Box", trademark, icon: "", fields: &[], address: None, provides: Provides::NOTHING, pairing: None, many: false, taught: None, apps: &[] };
         let titles = [Trademark::None, Trademark::Unregistered, Trademark::Registered].map(|t| spec(t).title());
         assert_eq!(titles, ["Box".to_string(), "Box™".into(), "Box®".into()]);
         assert_eq!(spec(Trademark::Registered).name, "Box");
     }
 
     #[test]
+    fn a_driver_speaks_for_its_apps_and_those_made_of_them() {
+        let spec = Spec { id: "x", name: "X", trademark: Trademark::None, icon: "", fields: &[], address: None, provides: Provides::NOTHING, pairing: None, many: false, taught: None, apps: &["org.example.tv"] };
+        let told = ["org.example.tv", "org.example.tv.nvidia", "org.example.tvguide", "org.example", ""].map(|id| spec.speaks_for(id));
+        assert_eq!(told, [true, true, false, false, false]);
+    }
+
+    #[test]
     fn media_runs_on_unless_paused() {
         let t = Instant::now();
-        let mut m = Media {
-            title: "x".into(),
-            subtitle: String::new(),
-            paused: false,
-            position: Duration::from_secs(10),
-            measured_at: t,
-            total: Duration::from_secs(12),
-            format: String::new(),
-            poster: String::new(),
-            backdrop: String::new(),
-            audio: vec![],
-            audio_current: None,
-            subtitles: vec![],
-            subtitle_current: None,
-        };
+        let mut m = Media { position: Duration::from_secs(10), measured_at: t, total: Duration::from_secs(12), ..Media::titled("x") };
         assert_eq!(m.position_at(t + Duration::from_secs(1)), Duration::from_secs(11));
         assert_eq!(m.position_at(t + Duration::from_secs(9)), Duration::from_secs(12), "stops at the end");
         m.paused = true;

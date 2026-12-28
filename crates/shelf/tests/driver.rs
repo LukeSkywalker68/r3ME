@@ -1,0 +1,360 @@
+//! The driver against a made-up server and a made-up TV box: browsing, starting titles, and telling what plays.
+
+use r3cui_sdk::api::*;
+use r3cui_sdk::testing::{entry, until};
+use r3cui_sdk::DriverEntry;
+use shelf::driver::{Shelf, PLAY_ON, SEEN};
+use shelf::http::Error;
+use shelf::server::{Link, Opens, Player, Playing, Stream};
+use shelf::testing::{episode, film, FakeBox, FakeServer, FAKE};
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::watch;
+
+struct On {
+    server: FakeServer,
+    shield: FakeBox,
+    driver: Shelf,
+    ui: UiPort,
+    stage: watch::Receiver<Stage>,
+}
+
+/// The driver on screen with its first list up.
+async fn on(server: FakeServer) -> On {
+    let (shield, driver) = (FakeBox::default(), Shelf::start(server.clone(), &DriverEntry::new("fake-server")));
+    driver.links(Arc::new(shield.clone()));
+    let ui = driver.ui().unwrap();
+    ui.send(UiIntent::Shown(true));
+    let mut stage = ui.view.clone();
+    until(&mut stage, |s| s.library.is_some() || s.media.is_some()).await;
+    On { server, shield, driver, ui, stage }
+}
+
+impl On {
+    fn library(&self) -> Library {
+        self.stage.borrow().library.clone().expect("a list on show")
+    }
+
+    async fn notice(&mut self, has: &str) -> String {
+        until(&mut self.stage, |s| s.library.as_ref().is_some_and(|l| l.notice.contains(has))).await.library.unwrap().notice
+    }
+
+    async fn heading(&mut self, is: &str) -> Library {
+        until(&mut self.stage, |s| s.library.as_ref().is_some_and(|l| l.list.heading == is)).await.library.unwrap()
+    }
+
+    async fn media(&mut self, ok: impl Fn(&Media) -> bool) -> Media {
+        until(&mut self.stage, |s| s.media.as_ref().is_some_and(&ok)).await.media.unwrap()
+    }
+
+    fn key(&self, key: RemoteKey) {
+        self.driver.remote().unwrap().send(key).unwrap();
+    }
+
+    /// Highlights the first list's first card, and opens it.
+    async fn films(&mut self) -> Library {
+        self.ui.send(UiIntent::Focus(0));
+        self.ui.send(UiIntent::Select);
+        self.heading("FILMS").await
+    }
+}
+
+async fn eventually(what: &str, ok: impl Fn() -> bool) {
+    for _ in 0..500 {
+        if ok() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("{what}");
+}
+
+#[tokio::test]
+async fn a_library_is_browsed_by_letter_and_in_parts() {
+    let mut on = on(FakeServer::default()).await;
+    let first = on.library();
+    assert_eq!((first.list.heading.as_str(), first.list.look, first.list.items.len(), first.back), ("LIBRARY", Look::Cards, 2, false));
+    assert_eq!((first.list.items[0].named, first.list.items[0].scenes.len()), (true, 3));
+    let films = on.films().await;
+    assert_eq!((films.list.items.len(), films.back, films.list.items[0].title.as_str(), films.list.items[150].title.as_str()), (200, true, "A film 000", ""));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    on.key(RemoteKey::ChannelDown);
+    until(&mut on.stage, |s| s.library.as_ref().is_some_and(|l| l.focus == 8)).await;
+    on.ui.send(UiIntent::Focus(150));
+    let there = until(&mut on.stage, |s| s.library.as_ref().is_some_and(|l| l.list.items[150].title == "T film 150")).await.library.unwrap();
+    assert_eq!((there.list.id, there.focus), (films.list.id, 150), "the list on show stays");
+    on.key(RemoteKey::Back);
+    on.heading("LIBRARY").await;
+    on.ui.send(UiIntent::Focus(1));
+    on.ui.send(UiIntent::Select);
+    on.heading("SHOWS").await;
+    on.key(RemoteKey::Select);
+    let season = on.heading("THE SHOW").await;
+    assert_eq!((season.list.count.as_str(), season.focus, season.list.items[1].title.as_str()), ("Season 1 · 3 episodes", 1, "2. Part 2"), "its only season at once, on the first not watched");
+}
+
+#[tokio::test]
+async fn one_touch_plays_a_title_where_it_was_left_and_shows_it() {
+    let server = FakeServer::default();
+    server.tv("SHIELD");
+    let mut on = on(server).await;
+    on.films().await;
+    on.ui.send(UiIntent::Focus(4));
+    on.ui.send(UiIntent::Select);
+    let media = on.media(|_| true).await;
+    assert_eq!((media.title.as_str(), media.subtitle.as_str(), media.poster.as_str(), media.backdrop.as_str()), ("A film 004", "2000", "poster-4", "wide-4"));
+    assert_eq!((media.position.as_secs(), media.total.as_secs(), media.seekable, media.paused), (1800, 6000, true, false));
+    assert_eq!(media.on, Some(r3cui_sdk::spot::Spot::new("192.0.2.28", "Nvidia Shield")), "at the box, by its address");
+    assert_eq!(on.server.told(), ["SHIELD starts film-4 at 1800"]);
+    assert!(on.shield.opened().is_empty(), "the app was open");
+    assert!(on.stage.borrow().library.is_none());
+
+    on.ui.send(UiIntent::PlayPause);
+    on.media(|m| m.paused).await;
+    on.ui.send(UiIntent::PlayPause);
+    on.media(|m| !m.paused).await;
+    for _ in 0..3 {
+        on.ui.send(UiIntent::Seek(10));
+    }
+    let sought = on.media(|m| m.position.as_secs() >= 1830).await;
+    assert!(sought.position.as_secs() < 1835);
+    eventually("the presses went out as one", || on.server.told().iter().filter(|t| t.contains("Seek")).count() == 1).await;
+
+    on.ui.send(UiIntent::Back);
+    let over = on.heading("FILMS").await;
+    assert!(over.back && on.stage.borrow().media.is_some(), "the library over what plays");
+    on.key(RemoteKey::Stop);
+    until(&mut on.stage, |s| s.media.is_none() && s.library.is_some()).await;
+}
+
+#[tokio::test]
+async fn a_touch_does_not_end_what_plays_without_asking() {
+    let server = FakeServer::default();
+    server.tv("SHIELD");
+    server.plays("SHIELD", Some(Playing::new(film(1), false, 60.0)));
+    let mut on = on(server).await;
+    on.media(|m| m.title == "A film 001").await;
+    on.ui.send(UiIntent::Back);
+    on.films().await;
+    on.ui.send(UiIntent::Focus(2));
+    on.ui.send(UiIntent::Select);
+    assert_eq!(on.notice("again").await, "Tap again to play this instead");
+    assert!(on.server.told().is_empty());
+    on.ui.send(UiIntent::Select);
+    on.media(|m| m.title == "A film 002").await;
+}
+
+#[tokio::test]
+async fn a_closed_app_is_opened_by_the_tvs_box_and_told_then() {
+    let mut on = on(FakeServer::default()).await;
+    on.films().await;
+    on.ui.send(UiIntent::Select);
+    on.notice("Opening Films on Nvidia Shield").await;
+    eventually("its app is opened", || on.shield.opened() == ["films://home"]).await;
+    on.server.tv("SHIELD");
+    on.media(|m| m.title == "A film 000").await;
+    assert_eq!(on.server.told(), ["SHIELD starts film-0 at 0"]);
+}
+
+#[tokio::test]
+async fn an_app_that_asks_who_is_watching_gets_the_keys_and_the_title_starts_after_all() {
+    let mut on = on(FakeServer::default()).await;
+    on.films().await;
+    on.ui.send(UiIntent::Focus(5));
+    on.ui.send(UiIntent::Select);
+    eventually("its app is opened", || on.shield.opened() == ["films://home"]).await;
+    // It gets a while to be ready by itself.
+    tokio::time::timeout(Duration::from_secs(20), on.stage.wait_for(|s| s.library.as_ref().is_some_and(|l| l.notice.contains("who is watching")))).await.expect("the user is asked").unwrap();
+    on.key(RemoteKey::Right);
+    on.key(RemoteKey::Select);
+    eventually("the keys arrive there", || on.shield.keys() == [RemoteKey::Right, RemoteKey::Select]).await;
+    on.server.tv("SHIELD");
+    on.media(|m| m.title == "A film 005").await;
+    assert_eq!(on.server.told(), ["SHIELD starts film-5 at 0"], "without another touch");
+}
+
+#[tokio::test]
+async fn a_title_of_an_impossible_length_is_still_shown() {
+    let server = FakeServer::default();
+    server.tv("SHIELD");
+    server.plays("SHIELD", Some(Playing { length: 1e300, ..Playing::new(film(1), false, 1e300) }));
+    let mut on = on(server).await;
+    let media = on.media(|_| true).await;
+    assert_eq!((media.title.as_str(), media.total), ("A film 001", Duration::ZERO));
+}
+
+#[tokio::test]
+async fn a_link_may_play_the_title_by_itself() {
+    let server = FakeServer::default();
+    server.state().link = Some(Link::new("films://play/", Opens::Title));
+    let mut on = on(server).await;
+    on.films().await;
+    on.ui.send(UiIntent::Select);
+    eventually("the link is opened", || on.shield.opened() == ["films://play/film-0"]).await;
+    on.server.tv("SHIELD");
+    on.server.plays("SHIELD", Some(Playing::new(film(0), false, 0.0)));
+    on.media(|m| m.title == "A film 000").await;
+    assert!(on.server.told().is_empty(), "nobody else had to be told");
+}
+
+#[tokio::test]
+async fn where_the_app_wants_a_choice_the_keys_go_to_the_tv_until_it_plays() {
+    let server = FakeServer::default();
+    server.state().link = Some(Link::new("films://page/", Opens::Page));
+    let mut on = on(server).await;
+    on.films().await;
+    on.ui.send(UiIntent::Select);
+    eventually("the link is opened", || on.shield.opened() == ["films://page/film-0"]).await;
+    on.notice("Choose on the TV").await;
+    for key in [RemoteKey::Down, RemoteKey::Select, RemoteKey::Back] {
+        on.key(key);
+    }
+    eventually("the keys arrive there", || on.shield.keys() == [RemoteKey::Down, RemoteKey::Select, RemoteKey::Back]).await;
+    assert_eq!(on.library().list.heading, "FILMS", "and move nothing here");
+    on.key(RemoteKey::Home);
+    until(&mut on.stage, |s| s.library.as_ref().is_some_and(|l| l.notice.is_empty())).await;
+    on.key(RemoteKey::Down);
+    until(&mut on.stage, |s| s.library.as_ref().is_some_and(|l| l.focus == 3)).await;
+    assert_eq!(on.shield.keys().len(), 3);
+
+    on.ui.send(UiIntent::Focus(0));
+    on.ui.send(UiIntent::Select);
+    on.notice("Choose on the TV").await;
+    let tv = Player { obeys: false, starts: false, playing: Some(Playing::new(film(0), false, 0.0)), ..on.server.tv("SHIELD") };
+    on.server.state().players = vec![tv];
+    on.media(|_| true).await;
+    on.key(RemoteKey::Right);
+    eventually("the app on the TV moves on by itself", || on.shield.keys().last() == Some(&RemoteKey::Right)).await;
+    on.key(RemoteKey::Back);
+    until(&mut on.stage, |s| s.library.as_ref().is_some_and(|l| l.notice.is_empty())).await;
+    assert_eq!(on.shield.keys().len(), 4, "keys are the library's again");
+}
+
+#[tokio::test]
+async fn an_app_that_cannot_be_told_is_paused_by_the_keys_of_its_box() {
+    let server = FakeServer::default();
+    let tv = Player { obeys: false, starts: false, playing: Some(Playing { audio: vec![Stream { id: 1, track: Track { label: "English".into(), detail: String::new() } }], ..Playing::new(film(3), false, 60.0) }), ..server.tv("SHIELD") };
+    server.state().players = vec![tv];
+    let mut on = on(server).await;
+    let media = on.media(|_| true).await;
+    assert_eq!((media.seekable, media.audio.len(), media.total.as_secs()), (false, 0, 6000), "nothing is offered that it does not take");
+    on.ui.send(UiIntent::PlayPause);
+    eventually("the key is pressed", || on.shield.keys() == [RemoteKey::PlayPause]).await;
+    assert!(on.media(|m| m.paused).await.paused && on.server.told().is_empty());
+}
+
+#[tokio::test]
+async fn the_next_key_goes_on_to_the_next_episode() {
+    let server = FakeServer::default();
+    server.tv("SHIELD");
+    server.plays("SHIELD", Some(Playing::new(episode(2), false, 60.0)));
+    let mut on = on(server).await;
+    let media = on.media(|_| true).await;
+    assert_eq!((media.title.as_str(), media.subtitle.as_str()), ("The Show", "S1 E2 · Part 2"));
+    on.key(RemoteKey::Next);
+    on.media(|m| m.subtitle == "S1 E3 · Part 3").await;
+    on.key(RemoteKey::Next);
+    on.key(RemoteKey::Back);
+    on.notice("No next episode").await;
+}
+
+#[tokio::test]
+async fn a_server_that_is_away_is_tried_again_and_one_that_wants_a_login_is_not() {
+    let server = FakeServer::default();
+    server.state().fails = Some(Error::Unreachable("dns".into()));
+    let driver = Shelf::start(server.clone(), &DriverEntry::new("fake-server"));
+    let mut status = driver.status();
+    until(&mut status, |s| s.health == Health::Down).await;
+    server.state().fails = None;
+    until(&mut status, |s| s.health == Health::Up).await;
+
+    let server = FakeServer::default();
+    server.state().fails = Some(Error::SignedOut);
+    let driver = Shelf::start(server, &DriverEntry::new("fake-server"));
+    assert_eq!(until(&mut driver.status(), |s| s.health == Health::NotPaired).await.word(), "Signed out");
+}
+
+#[tokio::test]
+async fn a_user_who_may_not_know_what_plays_can_still_start_titles() {
+    let server = FakeServer::default();
+    (server.state().secret, server.state().link) = (true, Some(Link::new("films://play/", Opens::Title)));
+    let mut on = on(server).await;
+    on.films().await;
+    on.ui.send(UiIntent::Select);
+    on.notice("Nvidia Shield was told to play it").await;
+    assert_eq!(on.driver.status().borrow().health, Health::Up);
+}
+
+#[tokio::test]
+async fn going_to_the_input_opens_the_app_unless_it_is_open() {
+    let on = on(FakeServer::default()).await;
+    on.shield.shows("org.example.films", None);
+    on.ui.send(UiIntent::Picked);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(on.shield.opened().is_empty(), "it is in front already");
+    on.shield.shows("com.example.other", None);
+    on.ui.send(UiIntent::Picked);
+    eventually("it is opened", || on.shield.opened() == ["films://home"]).await;
+}
+
+#[tokio::test]
+async fn the_players_to_pick_from_are_the_tvs_first() {
+    let server = FakeServer::default();
+    server.tv("Shield");
+    let phone = Player { is_tv: false, name: "A phone".into(), id: "p".into(), ..server.tv("x") };
+    server.state().players.retain(|p| p.name != "x");
+    server.state().players.push(phone);
+    let driver = Shelf::start(server, &DriverEntry::new("fake-server"));
+    let names: Vec<String> = driver.targets(TargetKind::MediaPlayer).await.into_iter().map(|t| t.name).collect();
+    assert_eq!(names, ["Shield", "A phone"]);
+}
+
+fn two_boxes() -> FakeBox {
+    let shield = FakeBox::default();
+    let a_box = |id: &str, name: &str, address: &str| LinkBox { id: id.into(), name: name.into(), address: address.into(), watched: false };
+    // The first two are one device, set up as both kinds of it.
+    shield.set(vec![a_box("shield", "Nvidia Shield", "192.0.2.28"), a_box("androidtv", "Android TV", "192.0.2.28"), a_box("appletv", "Apple TV", "192.0.2.29")]);
+    shield
+}
+
+#[tokio::test]
+async fn of_several_boxes_it_is_the_one_named_or_else_the_one_last_used() {
+    let start = |fields: &[(&str, &str)]| {
+        let (server, boxes) = (FakeServer::default(), two_boxes());
+        server.state().link = Some(Link::new("films://play/", Opens::Title));
+        let driver = Shelf::start(server.clone(), &entry(&FAKE, fields));
+        driver.links(Arc::new(boxes.clone()));
+        let ui = driver.ui().unwrap();
+        ui.send(UiIntent::Shown(true));
+        let stage = ui.view.clone();
+        On { server, shield: boxes, driver, ui, stage }
+    };
+    let mut one = start(&[]);
+    until(&mut one.stage, |s| s.library.is_some()).await;
+    one.films().await;
+    one.ui.send(UiIntent::Select);
+    assert_eq!(until(&mut one.stage, |s| s.library.as_ref().is_some_and(|l| l.notice.starts_with("Which"))).await.library.unwrap().notice, "Which TV? Pick it under Integrations, Films, Play on.");
+    let names: Vec<String> = one.driver.targets(TargetKind::MediaPlayer).await.into_iter().map(|t| t.name).collect();
+    assert_eq!(names, ["Nvidia Shield", "Apple TV"], "the boxes, each once");
+
+    let mut set = start(&[(PLAY_ON, "Apple TV")]);
+    until(&mut set.stage, |s| s.library.is_some()).await;
+    set.films().await;
+    set.ui.send(UiIntent::Select);
+    set.notice("Opening Films on Apple TV").await;
+    // It plays there: the one it is used on from now on, whatever plays on another.
+    set.server.tv("Bedroom");
+    set.server.plays("Bedroom", Some(Playing::new(film(7), false, 0.0)));
+    let apple = Player { id: "a".into(), name: "Living room".into(), address: "192.0.2.29".into(), playing: Some(Playing::new(film(0), false, 0.0)), ..set.server.tv("x") };
+    set.server.state().players.retain(|p| p.name != "x");
+    set.server.state().players.push(apple);
+    assert_eq!(set.media(|_| true).await.title, "A film 000");
+    let kept = until(&mut set.driver.renewed().unwrap(), |k| !k.is_empty()).await;
+    assert_eq!(kept, [(SEEN, "192.0.2.29 Apple TV".to_string())]);
+
+    let mut last = start(&[(SEEN, "192.0.2.28 Nvidia Shield")]);
+    until(&mut last.stage, |s| s.library.is_some()).await;
+    last.films().await;
+    last.ui.send(UiIntent::Select);
+    last.notice("Opening Films on Nvidia Shield").await;
+}

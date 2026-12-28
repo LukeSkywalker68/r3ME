@@ -60,8 +60,9 @@ pub(crate) struct Frontend {
     pairer: Option<Box<dyn Pairer>>,
     /// The pairing waiting for a verdict, or the lesson waiting for a key, to stop it when the user leaves.
     waiting: Option<tokio::task::AbortHandle>,
-    /// The artwork on show, so it is fetched once per item.
+    /// The artwork on show, so it is fetched once per item, and the colour that goes without any.
     poster_url: String,
+    tint: Option<(u8, u8, u8)>,
     /// The activity last put away while it was under way, and whether it had failed by then: it is not shown again, but
     /// that it failed since is.
     put_away: Option<(u32, bool)>,
@@ -76,7 +77,7 @@ impl Frontend {
         let modules = first_modules(&store);
         tracing::info!(drivers = ?modules.drivers.keys().collect::<Vec<_>>(), "modules from {}", store.path.display());
         let known = KnownTargets::load(&store.known_path());
-        Self { host: Host::new(crate::app::registry::registry(), modules), store: Some(store), global: Global::default(), wall: Wall::new(weak), settings: Integrations::with_known(known), pairer: None, waiting: None, poster_url: String::new(), put_away: None, software: Software::new(crate::remote::selfupdate::current_version(), move || software::kept_pin(&data_dir())) }
+        Self { host: Host::new(crate::app::registry::registry(), modules), store: Some(store), global: Global::default(), wall: Wall::new(weak), settings: Integrations::with_known(known), pairer: None, waiting: None, poster_url: String::new(), tint: None, put_away: None, software: Software::new(crate::remote::selfupdate::current_version(), move || software::kept_pin(&data_dir())) }
     }
 
     /// Back to a first run after the data folder was wiped: the drivers are stopped and set up again as a first launch
@@ -98,7 +99,7 @@ impl Frontend {
             text.and_then(|t| Modules::parse(&t)).unwrap_or_else(|e| panic!("{}: {e}", path.to_string_lossy()))
         });
         let modules = own.unwrap_or_else(crate::app::demo::integration::modules);
-        Self { host: Host::new(crate::app::registry::registry(), modules), store: None, global: Global::default(), wall: Wall::new(weak), settings: Integrations::default(), pairer: None, waiting: None, poster_url: String::new(), put_away: None, software: Software::new(crate::remote::selfupdate::current_version(), demo_pins()) }
+        Self { host: Host::new(crate::app::registry::registry(), modules), store: None, global: Global::default(), wall: Wall::new(weak), settings: Integrations::default(), pairer: None, waiting: None, poster_url: String::new(), tint: None, put_away: None, software: Software::new(crate::remote::selfupdate::current_version(), demo_pins()) }
     }
 
     /// A browser's request to the web configurator.
@@ -310,7 +311,7 @@ impl Session<'_> {
         let m = self.model(current.as_ref(), &stage);
         self.front.host.show(current.as_ref(), m.awake && m.power_on);
         self.front.arrive();
-        self.sync_poster(weak, stage.media.as_ref());
+        self.sync_poster(weak, stage.media.as_ref(), m.app_mark);
         show_settings(weak, self.front.settings.page(&self.front.host));
         show_software(weak, self.front.software.view(Instant::now(), self.system.battery));
         crate::view::language::show(weak);
@@ -557,7 +558,9 @@ impl Session<'_> {
             media_sub: media.map(|m| m.subtitle.clone()).unwrap_or_default(),
             has_audio: media.is_some_and(|m| !m.audio.is_empty()),
             has_subtitles: media.is_some_and(|m| !m.subtitles.is_empty()),
+            seekable: media.is_none_or(|m| m.seekable),
             app: stage.app.as_ref().map(|a| a.name.clone()).unwrap_or_default(),
+            app_mark: stage.app.as_ref().and_then(|a| marks::app(&a.name)),
             battery: self.system.battery,
             charging: self.system.charging,
             awake: self.system.awake,
@@ -566,19 +569,20 @@ impl Session<'_> {
     }
 
     /// Fetch the artwork whenever what's playing changes: the poster, and behind it the item's backdrop (the poster
-    /// again when it has none), blurred.
-    fn sync_poster(&mut self, weak: &slint::Weak<AppWindow>, media: Option<&Media>) {
+    /// again when it has none), blurred. Without a poster the screen takes the colour of the app that plays it.
+    fn sync_poster(&mut self, weak: &slint::Weak<AppWindow>, media: Option<&Media>, app: Option<&marks::App>) {
         let (url, fanart) = media.map(|m| (m.poster.clone(), m.backdrop.clone())).unwrap_or_default();
-        if url == self.front.poster_url {
+        let own = app.filter(|_| media.is_some() && url.is_empty()).map(|a| a.rgb);
+        if url == self.front.poster_url && own == self.front.tint {
             return;
         }
-        self.front.poster_url = url.clone();
+        (self.front.poster_url, self.front.tint) = (url.clone(), own);
         let weak = weak.clone();
         tokio::task::spawn_blocking(move || {
             let fetch = |u: &str| (!u.is_empty()).then(|| fetch_image(u).map_err(|e| tracing::warn!("artwork {}: {e:#}", crate::art::shown(u))).ok()).flatten();
             let (poster, fanart) = (fetch(&url), fetch(&fanart));
             let backdrop = fanart.as_ref().or(poster.as_ref()).map(backdrop_pixels);
-            let tint = poster.as_ref().and_then(vibrant::accent);
+            let tint = poster.as_ref().and_then(vibrant::accent).or(own);
             let poster = poster.as_ref().map(poster_pixels);
             ui(&weak, move |app| {
                 set_poster_accent(&app, tint);

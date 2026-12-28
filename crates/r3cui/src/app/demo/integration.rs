@@ -23,6 +23,7 @@ pub static SPEC: Spec = Spec {
     pairing: None,
     many: false,
     taught: None,
+    apps: &[],
 };
 
 struct State {

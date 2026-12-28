@@ -37,6 +37,7 @@ pub static SPEC: Spec = Spec {
     pairing: None,
     many: false,
     taught: None,
+    apps: &[],
 };
 
 /// What the app lists to carry this integration.

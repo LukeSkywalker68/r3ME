@@ -3,7 +3,8 @@
 
 use r3cui_sdk::activities::Activities;
 use r3cui_sdk::infrared::Infrared;
-use r3cui_sdk::api::{Activate, Driver, KeyLight, LinkBox, Power, PowerIntent, PowerPort, Progress, RemoteKey, SourceIntent, SourcePort, Sources, Stage, Status, UiIntent, Voice, VoiceIntent, VoicePort, Volume, VolumeIntent, VolumePort};
+use r3cui_sdk::api::{Activate, Driver, KeyLight, LinkBox, Power, PowerIntent, PowerPort, Progress, RemoteKey, SourceIntent, SourcePort, Sources, Stage, Status, UiIntent, UiPort, Voice, VoiceIntent, VoicePort, Volume, VolumeIntent, VolumePort};
+use r3cui_sdk::spot::{is_called_after, Spot};
 use crate::config::{Binding, DriverEntry, Modules, Role};
 use crate::inputs::{self, Input};
 use crate::boxes::Boxes;
@@ -49,8 +50,8 @@ pub struct Host {
     changed: watch::Sender<u64>,
     forwarders: Vec<JoinHandle<()>>,
     starts: u64,
-    /// The UI slot told it is on screen, and whether it was told the remote is awake.
-    shown: Option<(String, bool)>,
+    /// The drivers told that they are on screen, and whether they were told the remote is awake.
+    shown: BTreeMap<String, bool>,
     /// The remote's own infrared, while its core is there.
     infrared: Option<Arc<dyn Infrared>>,
     /// Its activities, likewise.
@@ -74,7 +75,7 @@ impl Host {
             changed: watch::channel(0).0,
             forwarders: Vec::new(),
             starts: 0,
-            shown: None,
+            shown: BTreeMap::new(),
             infrared: None,
             activities: None,
             boxes: Arc::default(),
@@ -106,14 +107,14 @@ impl Host {
                     driver.infrared(self.infrared.clone());
                     driver.activities(self.activities.clone());
                     driver.links(self.boxes.clone());
+                    // A new one has been told nothing yet.
+                    self.shown.remove(id);
                     self.running.insert(id.clone(), Running { entry: entry.clone(), driver, start: self.starts });
                 }
                 None => tracing::warn!("driver {id}: no driver type {:?}", entry.kind),
             }
         }
-        if self.shown.as_ref().is_some_and(|(id, _)| !self.running.contains_key(id)) {
-            self.shown = None;
-        }
+        self.shown.retain(|id, _| self.running.contains_key(id));
         self.modules = modules;
         self.bind();
     }
@@ -177,7 +178,7 @@ impl Host {
         self.boxes.set(boxes.map(|(id, r)| (told(id), r.driver.clone())).collect());
 
         let changed = self.changed.clone();
-        let mut watch_all = Vec::new();
+        let mut watch_all = vec![forward(self.boxes.looked_at(), changed.clone())];
         if let Some(b) = &self.volume {
             watch_all.push(forward(b.port.view.clone(), changed.clone()));
         }
@@ -291,9 +292,45 @@ impl Host {
         let reported = self.sources().map(|s| s.list).unwrap_or_default();
         let mut all = inputs::inputs(&reported, &self.modules);
         for i in &mut all {
-            i.remote = i.remote.take().or_else(|| self.own_keys(i).map(str::to_string));
+            if i.keys.is_none() {
+                i.remote = self.own_remote(i);
+            }
+            if i.screen.is_none() {
+                i.ui = self.own_screen(i);
+            }
         }
         all
+    }
+
+    /// The driver the keys of `input` go to while the user set none: its own Inputs device, if that takes them, or else
+    /// the one that has its screen.
+    pub fn own_remote(&self, input: &Input) -> Option<String> {
+        let takes_keys = |id: &String| self.modules.drivers.get(id).and_then(|e| self.registry.spec(&e.kind)).is_some_and(|s| s.provides.remote);
+        let screen = || if input.screen.is_some() { input.ui.clone() } else { self.called_after(input) };
+        self.own_keys(input).map(str::to_string).or_else(|| screen().filter(takes_keys))
+    }
+
+    /// The driver that has the screen of `input` while the user set none: the one it is called after ("Watch Shield"), or
+    /// else the one its keys were given to.
+    pub fn own_screen(&self, input: &Input) -> Option<String> {
+        let has_screen = |id: &String| self.modules.drivers.get(id).and_then(|e| self.registry.spec(&e.kind)).is_some_and(|s| s.provides.ui);
+        self.called_after(input).or_else(|| input.keys.clone().filter(has_screen))
+    }
+
+    /// The driver with a screen that `input` is called after.
+    fn called_after(&self, input: &Input) -> Option<String> {
+        let provides = |id: &String| self.modules.drivers.get(id).and_then(|e| self.registry.spec(&e.kind)).map(|s| s.provides).filter(|p| p.ui);
+        let called = |id: &&String| {
+            let name = self.name_of(id);
+            is_called_after(&input.id, &name) || is_called_after(&input.name, &name)
+        };
+        let named: Vec<&String> = self.modules.drivers.keys().filter(|id| provides(id).is_some()).filter(called).collect();
+        let only = |boxes: bool| {
+            let mut these = named.iter().filter(|id| provides(id).is_some_and(|p| p.links == boxes));
+            these.next().filter(|_| these.next().is_none()).map(|id| (*id).clone())
+        };
+        // "Silo on the Shield" is about Silo.
+        only(false).or_else(|| only(true))
     }
 
     /// The Inputs device, when it takes the buttons of `input` itself unless the user has sent them elsewhere.
@@ -318,12 +355,35 @@ impl Host {
         inputs::current(&all, shown).cloned()
     }
 
-    fn ui_of(&self, input: Option<&Input>) -> Option<r3cui_sdk::api::UiPort> {
+    fn ui_of(&self, input: Option<&Input>) -> Option<UiPort> {
         self.running.get(input?.ui.as_deref()?)?.driver.ui()
     }
 
+    /// The driver that knows the titles of the app in front on the box `id`, by its own id.
+    fn guest_of(&self, id: &str) -> Option<&str> {
+        let host = self.running.get(id).filter(|r| r.driver.spec().provides.links)?;
+        let front = host.driver.ui()?.view.borrow().app.as_ref().map(|app| app.id.clone())?;
+        self.running.iter().find(|(_, r)| r.driver.spec().speaks_for(&front)).map(|(id, _)| id.as_str())
+    }
+
+    fn spot(&self, id: &str) -> Spot {
+        Spot::new(self.address(id).unwrap_or_default(), self.name_of(id))
+    }
+
+    /// For the screen of a box: what plays in the app in front, as the driver that knows its titles has it.
+    fn guest_stage(&self, input: Option<&Input>) -> Option<(UiPort, Stage)> {
+        let id = input?.ui.as_deref()?;
+        let port = self.running.get(self.guest_of(id)?)?.driver.ui()?;
+        let media = port.view.borrow().media.clone()?;
+        let on = media.on.clone()?;
+        // One that is only known by name, and by none of a box's, is taken for the one that has the app in front.
+        let is_known = || self.running.iter().filter(|(_, r)| r.driver.spec().provides.links).any(|(id, _)| self.spot(id).is(&on));
+        let here = self.spot(id).is(&on) || on.address.is_empty() && !is_known();
+        here.then(|| (port, Stage { media: Some(media), ..self.ui_of(input).map(|p| p.get()).unwrap_or_default() }))
+    }
+
     pub fn stage(&self, input: Option<&Input>) -> Stage {
-        self.ui_of(input).map(|p| p.get()).unwrap_or_default()
+        self.guest_stage(input).map(|(_, stage)| stage).or_else(|| self.ui_of(input).map(|p| p.get())).unwrap_or_default()
     }
 
     /// `false` when the input has nothing in its remote slot.
@@ -333,28 +393,30 @@ impl Host {
     }
 
     pub fn send_ui(&self, input: Option<&Input>, intent: UiIntent) -> bool {
-        self.ui_of(input).map(|p| p.send(intent)).is_some()
+        // What is done to a title goes to the driver that shows it.
+        let to_the_title = matches!(intent, UiIntent::PlayPause | UiIntent::Seek(_) | UiIntent::Audio(_) | UiIntent::Subtitle(_));
+        let guest = self.guest_stage(input).filter(|_| to_the_title).map(|(port, _)| port);
+        guest.or_else(|| self.ui_of(input)).map(|p| p.send(intent)).is_some()
     }
 
-    /// Tells UI drivers whether they are on screen, as that changes.
+    /// Tells UI drivers whether they are on screen, as that changes: the input's own, the one that knows the app in front
+    /// on it, and the boxes a driver looks at.
     pub fn show(&mut self, input: Option<&Input>, awake: bool) {
         self.boxes.watching(input);
-        let now = input.and_then(|i| i.ui.clone()).filter(|id| self.running.contains_key(id)).map(|id| (id, awake));
-        if now == self.shown {
-            return;
-        }
-        if let Some((old, _)) = self.shown.take() {
-            if now.as_ref().is_none_or(|(id, _)| *id != old) {
-                if let Some(p) = self.running.get(&old).and_then(|r| r.driver.ui()) {
-                    p.send(UiIntent::Shown(false));
-                }
+        let mut now: BTreeMap<String, bool> = self.boxes.looked_at().borrow().keys().map(|id| (id.clone(), true)).collect();
+        if let Some(own) = input.and_then(|i| i.ui.as_deref()) {
+            for id in [Some(own), self.guest_of(own)].into_iter().flatten() {
+                *now.entry(id.to_string()).or_default() |= awake;
             }
         }
-        if let Some((id, awake)) = &now {
+        now.retain(|id, _| self.running.contains_key(id));
+        let tell = |id: &String, shown: bool| {
             if let Some(p) = self.running.get(id).and_then(|r| r.driver.ui()) {
-                p.send(UiIntent::Shown(*awake));
+                p.send(UiIntent::Shown(shown));
             }
-        }
+        };
+        self.shown.keys().filter(|id| !now.contains_key(*id)).for_each(|id| tell(id, false));
+        now.iter().filter(|(id, awake)| self.shown.get(*id) != Some(*awake)).for_each(|(id, awake)| tell(id, *awake));
         self.shown = now;
     }
 
@@ -369,10 +431,11 @@ impl Host {
         entry.text(self.registry.spec(&entry.kind)?.address?)
     }
 
-    /// The mark of the driver that fills `input`'s screen slot, or else its remote slot.
+    /// The mark of the driver the user gave `input`'s screen to, or else of the one that has its buttons, or of the one
+    /// found for its screen.
     pub fn icon(&self, input: &Input) -> Option<&'static str> {
         let mark = |slot: &Option<String>| Some(self.running.get(slot.as_deref()?)?.driver.mark(&input.id)).filter(|i| !i.is_empty());
-        mark(&input.ui).or_else(|| mark(&input.remote))
+        mark(&input.screen).or_else(|| mark(&input.remote)).or_else(|| mark(&input.ui))
     }
 
     /// The keys that run something when held, with the mark each wears (a generic one when it was removed).
@@ -431,7 +494,7 @@ mod tests {
     use r3cui_sdk::api::{Health, Media};
     use crate::config::{HoldAction, Role, Slot};
     use crate::testing::{FakeDriver, Fakes, FAKE_GLOBAL, FAKE_HOST, FAKE_PLAYER};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     fn setup() -> (Host, Fakes) {
         let fakes = Fakes::default();
@@ -558,22 +621,7 @@ mod tests {
         let (mut host, fakes) = setup();
         let (global, player) = (fakes.get(FAKE_GLOBAL.id), fakes.get(FAKE_PLAYER.id));
         report_sources(&global, "KODI");
-        let media = Media {
-            title: "2001".into(),
-            subtitle: String::new(),
-            paused: false,
-            position: Duration::ZERO,
-            measured_at: Instant::now(),
-            total: Duration::from_secs(9000),
-            format: String::new(),
-            poster: String::new(),
-            backdrop: String::new(),
-            audio: vec![],
-            audio_current: None,
-            subtitles: vec![],
-            subtitle_current: None,
-        };
-        player.set_stage(Stage { media: Some(media), ..Stage::default() });
+        player.set_stage(Stage { media: Some(Media::titled("2001")), ..Stage::default() });
         let kodi = host.current("KODI");
         assert_eq!(host.stage(kodi.as_ref()).media.unwrap().title, "2001");
         assert_eq!(host.stage(host.current("TV").as_ref()), Stage::default(), "an empty slot is a blank stage");
@@ -582,6 +630,121 @@ mod tests {
         host.show(host.current("TV").as_ref(), true);
         tokio::task::yield_now().await;
         assert_eq!(player.ui_intents(), [UiIntent::Shown(true), UiIntent::Shown(false)]);
+    }
+
+    /// A box called "Pairable" and an app called "Films", with inputs made by hand of these names.
+    fn with_screens(names: [&str; 5]) -> (Host, Fakes, Vec<String>) {
+        use crate::testing::{FAKE_APP, FAKE_PAIRABLE};
+        let fakes = Fakes::default();
+        let mut m = Modules::default();
+        for spec in [&FAKE_APP, &FAKE_PAIRABLE] {
+            m.add_driver(spec.id, Default::default());
+        }
+        m.drivers.get_mut(FAKE_PAIRABLE.id).unwrap().fields.insert(FAKE_HOST.into(), "192.0.2.20".into());
+        let ids = names.iter().map(|n| m.add_input(n, None, None).unwrap()).collect();
+        (Host::new(fakes.registry(), m), fakes, ids)
+    }
+
+    #[tokio::test]
+    async fn an_input_has_the_screen_of_what_it_is_called_after_until_the_user_sets_one() {
+        use crate::config::NOTHING;
+        use crate::testing::{FAKE_APP, FAKE_PAIRABLE};
+        let (mut host, _fakes, ids) = with_screens(["Watch PAIRABLE Pro", "Films", "Films on Pairable", "Tuner", "Den"]);
+        let screens = |host: &Host| host.inputs().iter().map(|i| i.ui.clone().unwrap_or_default()).collect::<Vec<_>>();
+        assert_eq!(screens(&host), [FAKE_PAIRABLE.id, FAKE_APP.id, FAKE_APP.id, "", ""], "of an app and its box, it is about the app");
+
+        let mut m = host.modules().clone();
+        m.set_slot(&ids[0], Slot::Ui, Some(NOTHING.into()));
+        m.set_slot(&ids[1], Slot::Ui, Some(FAKE_PAIRABLE.id.into()));
+        m.set_slot(&ids[4], Slot::Remote, Some(FAKE_PAIRABLE.id.into()));
+        host.apply(Modules::parse(&m.to_json()).unwrap());
+        assert_eq!(screens(&host), ["", FAKE_PAIRABLE.id, FAKE_APP.id, "", FAKE_PAIRABLE.id], "the user's word goes first; else it goes along with the buttons");
+        assert_eq!(host.inputs()[0].screen.as_deref(), Some(NOTHING));
+        let keys = |host: &Host| host.inputs().iter().map(|i| i.remote.clone().unwrap_or_default()).collect::<Vec<_>>();
+        assert_eq!(keys(&host), ["", FAKE_PAIRABLE.id, FAKE_APP.id, "", FAKE_PAIRABLE.id], "the keys go along with the screen");
+        m.set_slot(&ids[2], Slot::Remote, Some(FAKE_PAIRABLE.id.into()));
+        m.set_slot(&ids[1], Slot::Remote, Some(NOTHING.into()));
+        host.apply(m.clone());
+        assert_eq!(keys(&host), ["", "", FAKE_PAIRABLE.id, "", FAKE_PAIRABLE.id], "unless they were sent elsewhere, or nowhere");
+        assert_eq!(screens(&host)[2], FAKE_APP.id);
+
+        m.set_slot(&ids[0], Slot::Ui, None);
+        m.remove_driver(FAKE_PAIRABLE.id);
+        host.apply(m);
+        assert_eq!(screens(&host), ["", FAKE_APP.id, FAKE_APP.id, "", ""], "with the box gone nothing is found for its own, and what was set to it is found anew");
+    }
+
+    #[tokio::test]
+    async fn a_boxs_screen_shows_what_plays_in_the_app_in_front_as_its_own_driver_has_it() {
+        use crate::testing::{FAKE_APP, FAKE_PAIRABLE};
+        use r3cui_sdk::api::App;
+        let (mut host, fakes, ids) = with_screens(["Pairable", "a", "b", "c", "d"]);
+        let (tv, films) = (fakes.get(FAKE_PAIRABLE.id), fakes.get(FAKE_APP.id));
+        let input = host.current(&ids[0]);
+        let app = |id: &str| Some(App { id: id.into(), name: "an app".into() });
+        let raw = Media { on: None, ..Media::titled("as the box has it") };
+        let film = |on: Spot| Media { on: Some(on), ..Media::titled("as the app has it") };
+        let title = |host: &Host| host.stage(input.as_ref()).media.map(|m| m.title).unwrap_or_default();
+
+        tv.set_stage(Stage { media: Some(raw.clone()), app: app("com.example.other"), ..Stage::default() });
+        films.set_stage(Stage { media: Some(film(Spot::new("192.0.2.20", "Living room"))), ..Stage::default() });
+        host.show(input.as_ref(), true);
+        assert_eq!((title(&host).as_str(), films.ui_intents()), ("as the box has it", vec![]), "another app is in front");
+
+        tv.set_stage(Stage { media: Some(raw), app: app("org.example.films.nvidia"), ..Stage::default() });
+        host.show(input.as_ref(), true);
+        assert_eq!(title(&host), "as the app has it");
+        assert_eq!(host.stage(input.as_ref()).app.unwrap().name, "an app", "the rest is the box's");
+        assert_eq!((films.ui_intents(), tv.ui_intents()), (vec![UiIntent::Shown(true)], vec![UiIntent::Shown(true)]));
+
+        host.send_ui(input.as_ref(), UiIntent::Seek(10));
+        host.send_ui(input.as_ref(), UiIntent::Back);
+        assert_eq!((films.ui_intents(), tv.ui_intents()), (vec![UiIntent::Seek(10)], vec![UiIntent::Back]), "a title is the app's to move, and the rest the box's");
+
+        for (on, here) in [(Spot::new("192.0.2.21", "Pairable"), false), (Spot::new("", "PAIRABLE 4K"), true), (Spot::new("", "Living room"), true)] {
+            films.set_stage(Stage { media: Some(film(on.clone())), ..Stage::default() });
+            assert_eq!(title(&host) == "as the app has it", here, "{on:?}");
+        }
+        host.show(input.as_ref(), false);
+        host.show(None, true);
+        assert_eq!((films.ui_intents(), tv.ui_intents()), (vec![UiIntent::Shown(false); 2], vec![UiIntent::Shown(false); 2]));
+    }
+
+    #[tokio::test]
+    async fn a_box_is_followed_while_a_driver_looks_at_it() {
+        use crate::testing::{FAKE_APP, FAKE_PAIRABLE};
+        let (mut host, fakes, ids) = with_screens(["Films", "a", "b", "c", "d"]);
+        let (tv, links) = (fakes.get(FAKE_PAIRABLE.id), fakes.get(FAKE_APP.id).handed_links().unwrap());
+        let input = host.current(&ids[0]);
+        host.show(input.as_ref(), true);
+        let mut changes = host.changes();
+        changes.mark_unchanged();
+        let (first, second) = (links.look(FAKE_PAIRABLE.id).unwrap(), links.look(FAKE_PAIRABLE.id).unwrap());
+        tokio::time::timeout(Duration::from_secs(1), changes.changed()).await.expect("the frontend hears of it").unwrap();
+        host.show(input.as_ref(), true);
+        tv.set_stage(Stage { media: Some(Media::titled("2001")), ..Stage::default() });
+        assert_eq!(first.stage.borrow().media.as_ref().unwrap().title, "2001");
+        drop(first);
+        host.show(input.as_ref(), true);
+        assert_eq!(tv.ui_intents(), [UiIntent::Shown(true)], "somebody still looks");
+        drop(second);
+        host.show(input.as_ref(), true);
+        assert_eq!(tv.ui_intents(), [UiIntent::Shown(false)]);
+        assert!(links.press(FAKE_PAIRABLE.id, RemoteKey::PlayPause) && !links.press("gone", RemoteKey::PlayPause));
+        assert!(links.look("gone").is_none());
+        assert_eq!(tv.keys(), [RemoteKey::PlayPause]);
+    }
+
+    #[tokio::test]
+    async fn a_driver_set_up_anew_is_told_again_that_it_is_on_screen() {
+        let (mut host, fakes) = setup();
+        report_sources(&fakes.get(FAKE_GLOBAL.id), "KODI");
+        host.show(host.current("KODI").as_ref(), true);
+        let mut m = host.modules().clone();
+        m.set_field(FAKE_PLAYER.id, FAKE_PLAYER.field(FAKE_HOST).unwrap(), "elsewhere");
+        host.apply(m);
+        host.show(host.current("KODI").as_ref(), true);
+        assert_eq!(fakes.get(FAKE_PLAYER.id).ui_intents(), [UiIntent::Shown(true)]);
     }
 
     #[tokio::test]

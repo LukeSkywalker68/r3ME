@@ -9,10 +9,11 @@ use crate::follow::Follower;
 use crate::labels::track_id;
 use crate::lan::start::{self, Challenge, Failed};
 use crate::lan::{discover::Transport, link::Tv, AtHome};
-use crate::roster::{share_a_word, Choice, Roster, Spot};
+use crate::roster::{Choice, Roster};
 use crate::wire::{Device, DeviceRequest, Item, Operation, OperationRequest, Snapshot};
 use r3cui_sdk::api::{LinkBox, Links};
 use r3cui_sdk::infrared::Answer;
+use r3cui_sdk::spot::{share_a_word, Spot};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -213,7 +214,7 @@ impl Player {
     /// The box the input on now is about.
     pub(crate) fn watched(&self) -> Option<Spot> {
         let boxes = self.links.lock().unwrap().as_ref()?.boxes();
-        boxes.into_iter().find(|b| b.watched).map(|b| Spot { address: b.address, name: b.name })
+        boxes.into_iter().find(|b| b.watched).map(|b| b.spot())
     }
 
     /// Has the box open Silo on the title, where the profile left it. `why` is what there is to say when there is no

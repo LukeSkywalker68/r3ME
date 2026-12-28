@@ -8,6 +8,11 @@ const CARRIED: &[Integration] = &[
     activities::driver::INTEGRATION,
     homeassistant::driver::INTEGRATION,
     silo::driver::INTEGRATION,
+    plex::driver::INTEGRATION,
+    jellyfin::driver::INTEGRATION,
+    jellyfin::driver::EMBY_INTEGRATION,
+    stremio::driver::INTEGRATION,
+    stremio::driver::NUVIO_INTEGRATION,
     androidtv::driver::SHIELD_INTEGRATION,
     androidtv::driver::INTEGRATION,
     appletv::driver::INTEGRATION,
@@ -32,7 +37,22 @@ mod tests {
         for i in CARRIED {
             assert!(i.spec.icon.starts_with(['M', 'm']) || i.spec.icon == marks::SILO_ART, "{}", i.spec.id);
         }
-        assert_eq!(silo::driver::SPEC.icon, marks::SILO.path);
+        for (spec, mark) in [(&silo::driver::SPEC, marks::SILO), (&plex::driver::SPEC, marks::PLEX), (&jellyfin::driver::JELLYFIN, marks::JELLYFIN), (&jellyfin::driver::EMBY, marks::EMBY), (&stremio::driver::STREMIO, marks::STREMIO), (&stremio::driver::NUVIO, marks::NUVIO)] {
+            assert_eq!(spec.icon, mark.path, "{}", spec.id);
+        }
+    }
+
+    /// The app in front on a box is one integration's to speak for, and has a logo.
+    #[test]
+    fn every_app_has_one_integration_that_knows_its_titles() {
+        let speakers: Vec<_> = CARRIED.iter().map(|i| i.spec).filter(|s| !s.apps.is_empty()).collect();
+        assert_eq!(speakers.len(), 6);
+        for spec in &speakers {
+            assert!(marks::app(spec.name).is_some(), "{}", spec.name);
+            for app in spec.apps {
+                assert_eq!(speakers.iter().filter(|s| s.speaks_for(app)).count(), 1, "{app}");
+            }
+        }
     }
 
     /// Silo lets projects that work with it carry its artwork unmodified, with its notice. A new version is copied from

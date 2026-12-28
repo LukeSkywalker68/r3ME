@@ -1,0 +1,32 @@
+import { Logo } from "../marks/icons.slint";
+import { Theme } from "../theme.slint";
+
+// Stands for the picture of what plays in an app that gives none: the app's logo, or else its name.
+export component AppTile inherits Rectangle {
+    in property <string> name;
+    in property <string> mark;
+    in property <color> tint;
+    border-radius: 28px;
+    background: root.mark == "" ? Theme.raised : root.tint.mix(#101010, 0.14);
+    if root.mark != "": Logo {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        size: root.width * 0.5;
+        alone: true;
+        commands: root.mark;
+        tint: root.tint;
+    }
+    if root.mark == "": Text {
+        x: 16px;
+        width: root.width - 32px;
+        height: 100%;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+        overflow: elide;
+        text: root.name;
+        font-size: 34px;
+        font-weight: 500;
+        color: Theme.text;
+    }
+}

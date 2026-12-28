@@ -197,7 +197,7 @@ impl Follower {
     fn shown(&self, now: Option<CastMedia>) {
         let same = |old: &CastMedia, new: &CastMedia| {
             let expected = if old.paused { old.position } else { old.position + new.measured_at.saturating_duration_since(old.measured_at) };
-            (&old.title, &old.subtitle, old.paused) == (&new.title, &new.subtitle, new.paused) && expected.abs_diff(new.position) < DRIFT
+            (&old.title, &old.subtitle, &old.package, old.paused) == (&new.title, &new.subtitle, &new.package, new.paused) && expected.abs_diff(new.position) < DRIFT
         };
         self.playing.send_if_modified(|shown| {
             if matches!((&*shown, &now), (Some(old), Some(new)) if same(old, new)) {
@@ -294,8 +294,9 @@ impl Follower {
         };
         let session = if on { shell::playing(&connection.shell(shell::PLAYING).await?, front.as_deref()) } else { None };
         self.shown(session.map(|s| CastMedia {
-            subtitle: if s.subtitle.is_empty() { apps::name(&s.package) } else { s.subtitle },
-            title: s.title,
+            subtitle: if s.subtitle.is_empty() && !s.title.is_empty() { apps::name(&s.package) } else { s.subtitle },
+            title: if s.title.is_empty() { apps::name(&s.package) } else { s.title },
+            package: Some(s.package),
             paused: s.paused,
             position: s.position,
             measured_at: std::time::Instant::now(),

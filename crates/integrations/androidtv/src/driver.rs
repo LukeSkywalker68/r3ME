@@ -50,6 +50,7 @@ pub static SPEC: Spec = Spec {
     pairing: Some(r3cui_sdk::api::Pairing::Typed { code_len: CODE_LEN }),
     many: false,
     taught: None,
+    apps: &[],
 };
 
 /// The Nvidia Shield: an Android TV box, set up beside another one.
@@ -65,6 +66,7 @@ pub static SHIELD: Spec = Spec {
     pairing: Some(r3cui_sdk::api::Pairing::Typed { code_len: CODE_LEN }),
     many: false,
     taught: None,
+    apps: &[],
 };
 
 /// What the app lists to carry these integrations.
@@ -447,27 +449,24 @@ fn status_of(link: Link, access: Option<Access>) -> Status {
     }
 }
 
-/// The app in front while the box is on, and over it what the Cast receiver says is playing, if it says.
+/// The app in front while the box is on, or the one that is known to play, and over it what plays.
 fn stage_of(s: &TvState, playing: Option<&CastMedia>) -> Stage {
     if !s.on {
         return Stage::default();
     }
     let media = playing.map(|playing| Media {
-        title: playing.title.clone(),
         subtitle: playing.subtitle.clone(),
         paused: playing.paused,
         position: playing.position,
         measured_at: playing.measured_at,
         total: playing.total,
-        format: String::new(),
+        // Over Cast, which is also where a length comes from.
+        seekable: !playing.total.is_zero(),
         poster: playing.image.clone(),
-        backdrop: String::new(),
-        audio: Vec::new(),
-        audio_current: None,
-        subtitles: Vec::new(),
-        subtitle_current: None,
+        ..Media::titled(&playing.title)
     });
-    Stage { media, app: s.current_app.as_deref().map(|package| App { name: apps::name(package) }), ..Stage::default() }
+    let app = playing.and_then(|p| p.package.as_deref()).or(s.current_app.as_deref());
+    Stage { media, app: app.map(|package| App { id: package.into(), name: apps::name(package) }), ..Stage::default() }
 }
 
 fn key_code(key: RemoteKey) -> KeyCode {
@@ -513,6 +512,10 @@ mod tests {
         let d = AndroidTv::at(&SPEC, Some(tv.endpoint()), Some(credentials.clone()), false);
         until(&mut d.status(), |s| s.health == Health::Up).await;
         d
+    }
+
+    fn youtube() -> App {
+        App { id: "com.google.android.youtube.tv".into(), name: "YouTube".into() }
     }
 
     async fn keys_reach(tv: &FakeTv, wanted: &[(KeyCode, Direction)]) {
@@ -567,7 +570,7 @@ mod tests {
         let mut stage = d.ui().unwrap().view.clone();
         tv.set_on(true);
         tv.set_app("com.netflix.ninja");
-        until(&mut stage, |s| s.app == Some(App { name: "Netflix".into() })).await;
+        until(&mut stage, |s| s.app == Some(App { id: "com.netflix.ninja".into(), name: "Netflix".into() })).await;
         tv.set_on(false);
         until(&mut stage, |s| *s == Stage::default()).await;
     }
@@ -585,7 +588,7 @@ mod tests {
         tv.set_on(true);
         tv.set_app("com.google.android.youtube.tv");
         tv.cast(film());
-        until(&mut stage, |s| s.app == Some(App { name: "YouTube".into() })).await;
+        until(&mut stage, |s| s.app == Some(youtube())).await;
         assert_eq!((stage.borrow().media.clone(), tv.cast_senders()), (None, 0), "nobody is looking yet");
 
         ui.send(UiIntent::Shown(true));
@@ -594,7 +597,7 @@ mod tests {
         let media = shown.media.unwrap();
         assert_eq!((media.title.as_str(), media.subtitle.as_str(), media.paused), ("Big Buck Bunny", "Blender Foundation", false));
         assert_eq!((media.position, media.total, media.poster.as_str()), (Duration::from_secs(60), Duration::from_secs(596), "http://tv.test/bunny.jpg"));
-        assert_eq!(shown.app, Some(App { name: "YouTube".into() }));
+        assert_eq!(shown.app, Some(youtube()));
 
         tv.set_cast_paused(true);
         until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.paused)).await;
@@ -866,7 +869,7 @@ mod tests {
         let_in(&d, &adb).await;
         let ui = d.ui().unwrap();
         let mut stage = ui.view.clone();
-        until(&mut stage, |s| s.app == Some(App { name: "Silo".into() })).await;
+        until(&mut stage, |s| s.app.as_ref().is_some_and(|a| a.name == "Silo")).await;
         assert_eq!((adb.looks(), stage.borrow().media.is_none()), (0, true), "nobody is looking yet");
 
         ui.send(UiIntent::Shown(true));
@@ -882,6 +885,13 @@ mod tests {
         until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.title == "Hello, Dolly!")).await;
         tv.set_app("com.google.android.tvlauncher");
         until(&mut stage, |s| s.media.is_none()).await;
+
+        // One that does not say what it plays is there by its name, with how far it is.
+        tv.set_app("com.netflix.ninja");
+        adb.play(Some(FakeSession { package: "com.netflix.ninja".into(), title: String::new(), subtitle: String::new(), paused: false, position_seconds: 754 }));
+        let on = until(&mut stage, |s| s.media.is_some()).await;
+        let media = on.media.unwrap();
+        assert_eq!((media.title.as_str(), media.subtitle.as_str(), media.position.as_secs(), media.seekable, on.app.unwrap().id.as_str()), ("Netflix", "", 754, false, "com.netflix.ninja"));
 
         ui.send(UiIntent::Shown(false));
         tokio::time::sleep(Duration::from_millis(100)).await;

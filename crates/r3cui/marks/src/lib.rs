@@ -8,6 +8,7 @@
 
 use std::sync::{Mutex, PoisonError};
 
+mod apps;
 mod consoles;
 mod general;
 mod linux;
@@ -88,9 +89,10 @@ impl Section {
     }
 }
 
+pub use apps::{app, App};
 pub use consoles::{PLAYSTATION, XBOX};
 pub use general::{CONTROLLER, TV};
-pub use media::{KODI, SILO};
+pub use media::{EMBY, JELLYFIN, KODI, NUVIO, PLEX, SILO, STREMIO};
 
 /// The mark for an input nothing else is known about.
 pub const GENERIC: &Mark = &general::GENERIC;
@@ -105,8 +107,13 @@ pub fn by_id(id: &str) -> Option<&'static Mark> {
 
 /// A mark found from an input's name, for an input given none and with no driver to give one.
 pub fn guess(name: &str) -> &'static Mark {
-    const WORDS: [(&[&str], &Mark); 10] = [
+    const WORDS: [(&[&str], &Mark); 15] = [
         (&["silo"], &media::SILO),
+        (&["plex"], &media::PLEX),
+        (&["jellyfin"], &media::JELLYFIN),
+        (&["emby"], &media::EMBY),
+        (&["stremio"], &media::STREMIO),
+        (&["nuvio"], &media::NUVIO),
         (&["playstation", "ps4", "ps5"], &consoles::PLAYSTATION),
         (&["xbox"], &consoles::XBOX),
         (&["shield", "nvidia"], &media::NVIDIA),

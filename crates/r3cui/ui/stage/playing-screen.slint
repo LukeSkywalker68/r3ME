@@ -2,6 +2,7 @@ import { Icons, Marks } from "../marks/icons.slint";
 import { Theme, Layout, Type } from "../theme.slint";
 import { FormatMark } from "../types.slint";
 import { Bar } from "../widgets/bar.slint";
+import { AppTile } from "app-tile.slint";
 import { FormatBadge } from "format-badge.slint";
 import { DemoPoster } from "demo-poster.slint";
 import { PosterStandIn } from "poster-stand-in.slint";
@@ -15,7 +16,12 @@ import { WarningRow } from "warning-row.slint";
 export component PlayingScreen inherits Rectangle {
     in property <string> title;
     in property <string> sub;
+    // In whichever shape it came: a poster, a square cover, or a wide still.
     in property <image> poster;
+    // What stands for the picture while there is none: the app that plays it, with its logo if it has one.
+    in property <string> app;
+    in property <string> app-mark;
+    in property <color> app-tint;
     // Draws the demo film's poster while there is none; only the demo sets it.
     in property <bool> demo-poster;
     in property <image> backdrop;
@@ -26,6 +32,8 @@ export component PlayingScreen inherits Rectangle {
     in property <string> ends-at;
     // How long it is, is known: there is an end to count to, and a place to seek to.
     in property <bool> has-length: true;
+    // It can be told to go to another place in it.
+    in property <bool> can-seek: true;
     // There are tracks to pick from; music has none.
     in property <bool> has-audio: true;
     in property <bool> has-subtitles: true;
@@ -66,11 +74,24 @@ export component PlayingScreen inherits Rectangle {
         background: @linear-gradient(180deg, #00000066 0%, #00000022 26%, #000000B0 52%, #000000 74%);
     }
 
-    Rectangle {
-        x: 144px;
-        y: Layout.centring + 84px;
-        width: 192px;
-        height: 288px;
+    // As large as its place allows: 288 high, or across the screen.
+    property <float> shape: root.poster.width > 0 && root.poster.height > 0 ? root.poster.width / root.poster.height : 2 / 3;
+    property <bool> tile: root.poster.width == 0 && root.app != "";
+    if root.tile: AppTile {
+        x: (Layout.screen-w - self.width) / 2;
+        y: Layout.centring + 84px + (288px - self.height) / 2;
+        width: 224px;
+        height: 224px;
+        name: root.app;
+        mark: root.app-mark;
+        tint: root.app-tint;
+        TouchArea { mouse-cursor: Theme.cursor; clicked => { root.poster-tapped(); } }
+    }
+    if !root.tile: Rectangle {
+        width: min(408px, 288px * root.shape);
+        height: self.width / root.shape;
+        x: (Layout.screen-w - self.width) / 2;
+        y: Layout.centring + 84px + (288px - self.height) / 2;
         border-radius: 0;
         drop-shadow-blur: 28px;
         drop-shadow-color: #000000CC;
@@ -123,7 +144,8 @@ export component PlayingScreen inherits Rectangle {
         y: Layout.centring + 494px;
         width: Layout.content-w;
         horizontal-alignment: root.has-length ? left : center;
-        text: root.elapsed;
+        // Beside an end to count to, that says whether it is paused.
+        text: root.has-length || !root.paused || root.elapsed == "" ? root.elapsed : @tr("{}  ·  paused", root.elapsed);
         font-size: Type.body;
         font-weight: 400;
         color: Theme.t2;
@@ -138,7 +160,7 @@ export component PlayingScreen inherits Rectangle {
         color: Theme.t2;
     }
 
-    if root.has-length: SkipButton {
+    if root.has-length && root.can-seek: SkipButton {
         x: 84px;
         y: Layout.centring + 548px;
         back: true;
@@ -167,7 +189,7 @@ export component PlayingScreen inherits Rectangle {
             clicked => { root.play-pause(); }
         }
     }
-    if root.has-length: SkipButton {
+    if root.has-length && root.can-seek: SkipButton {
         x: 332px;
         y: Layout.centring + 548px;
         back: false;

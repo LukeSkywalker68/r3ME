@@ -1,15 +1,21 @@
 //! The input list as the remote shows it: the Inputs device's own list and the inputs made by hand, with the user's
 //! names, hiding, order and slots.
 
-use crate::config::Modules;
+use crate::config::{Modules, NOTHING};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Input {
     pub id: String,
     pub name: String,
     pub hidden: bool,
+    /// The driver its keys go to.
     pub remote: Option<String>,
+    /// What the user set for its keys, as `screen` is for its screen.
+    pub keys: Option<String>,
+    /// The driver that has its screen.
     pub ui: Option<String>,
+    /// What the user set for its screen: a driver, or `NOTHING`. `None`: `ui` is the one found for it.
+    pub screen: Option<String>,
     /// Renamed, hidden or placed by the user: not as the source reports it. Never set for an input made by hand,
     /// which has no report to differ from.
     pub changed: bool,
@@ -38,8 +44,10 @@ fn input(id: &str, m: &Modules) -> Input {
         id: id.to_string(),
         name: entry.and_then(|e| e.name.clone()).unwrap_or_else(|| id.to_string()),
         hidden: entry.is_some_and(|e| e.hidden),
-        remote: entry.and_then(|e| e.remote.clone()),
-        ui: entry.and_then(|e| e.ui.clone()),
+        remote: entry.and_then(|e| e.remote.clone()).filter(|r| r != NOTHING),
+        keys: entry.and_then(|e| e.remote.clone()),
+        ui: entry.and_then(|e| e.ui.clone()).filter(|ui| ui != NOTHING),
+        screen: entry.and_then(|e| e.ui.clone()),
         changed: !custom && entry.is_some_and(|e| e.name.is_some() || e.hidden || e.placed),
         custom,
         icon: entry.and_then(|e| e.icon.clone()),

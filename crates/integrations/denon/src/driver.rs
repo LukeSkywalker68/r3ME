@@ -26,6 +26,7 @@ pub static SPEC: Spec = Spec {
     pairing: None,
     many: false,
     taught: None,
+    apps: &[],
 };
 
 /// What the app lists to carry this integration.
@@ -181,20 +182,12 @@ fn sources_of(s: &State) -> Option<Sources> {
 /// What the network player plays, while it does.
 fn stage_of(s: &State) -> Stage {
     let media = s.track.as_ref().map(|t| Media {
-        title: t.title.clone(),
         subtitle: [t.artist.as_str(), t.album.as_str()].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · "),
         paused: s.paused,
         // The receiver does not tell how far it is, or how long it runs.
-        position: std::time::Duration::ZERO,
         measured_at: t.since,
-        total: std::time::Duration::ZERO,
-        format: String::new(),
         poster: t.cover.clone(),
-        backdrop: String::new(),
-        audio: Vec::new(),
-        audio_current: None,
-        subtitles: Vec::new(),
-        subtitle_current: None,
+        ..Media::titled(&t.title)
     });
     Stage { media, ..Stage::default() }
 }

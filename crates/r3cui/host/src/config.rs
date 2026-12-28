@@ -36,6 +36,8 @@ pub struct Logo {
 
 /// What an input made by hand is called in `modules.json` before its own name: `custom-1`, `custom-2`, ...
 const CUSTOM_ID: &str = "custom-";
+/// In an input's slots: the user wants nothing there.
+pub const NOTHING: &str = "";
 /// The one input older versions made up when there was no Inputs device.
 const LEGACY_DEFAULT: &str = "Default";
 
@@ -87,8 +89,10 @@ pub struct InputEntry {
     pub name: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// The driver its keys go to, or `NOTHING`. Unset, they go to the one that has its screen, unless it brings its own.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remote: Option<String>,
+    /// The driver that has its screen, or `NOTHING`. Unset, one is found for it: `Host::own_screen`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ui: Option<String>,
     /// Placed by the user rather than left in the source's order.

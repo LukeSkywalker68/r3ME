@@ -8,6 +8,7 @@ description = "r3cui's own Silo client: the library to browse, what the Silo app
 [dependencies]
 base64 = "0.22"
 r3cui-sdk = { path = "../../sdk" }
+shelf = { path = "../../shelf" }
 tokio = { workspace = true, features = ["io-util"] }
 serde.workspace = true
 serde_json.workspace = true
@@ -15,7 +16,6 @@ tracing.workspace = true
 thiserror = "2"
 # As the app uses it: `tls` for a server behind https.
 ureq = { version = "2", default-features = false, features = ["tls"] }
-getrandom = "0.2"
 # The link to a TV on the home network; as the Apple TV integration uses them.
 ring = "0.17"
 socket2 = "0.6"

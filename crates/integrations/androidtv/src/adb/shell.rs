@@ -40,6 +40,7 @@ pub(crate) fn apps(answer: &str) -> Vec<String> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Session {
     pub(crate) package: String,
+    /// Empty when the app does not say, as some streaming services do not.
     pub(crate) title: String,
     pub(crate) subtitle: String,
     pub(crate) paused: bool,
@@ -51,8 +52,8 @@ const PAUSED: u32 = 2;
 const PLAYS: [u32; 7] = [3, 4, 5, 6, 9, 10, 11];
 const PLAIN_PLAYING: u32 = 3;
 
-/// What an answer to `PLAYING` says is on: what plays, or else what is paused in the app `front`. The box lists its
-/// sessions the most important first.
+/// What an answer to `PLAYING` says is on: a title that plays, or else what the app `front` plays or has paused, whether or
+/// not it says what that is. The box lists its sessions the most important first.
 pub(crate) fn playing(answer: &str, front: Option<&str>) -> Option<Session> {
     let up = answer.lines().next().and_then(|line| line.split(' ').next()?.parse::<f64>().ok()).map(|seconds| (seconds * 1000.0) as i64);
     let (mut package, mut state, mut sessions) = ("", None, Vec::new());
@@ -65,7 +66,9 @@ pub(crate) fn playing(answer: &str, front: Option<&str>) -> Option<Session> {
             sessions.extend(state.take().and_then(|state| session(package, &state, text, up)));
         }
     }
-    let at = sessions.iter().position(|s| !s.paused).or_else(|| sessions.iter().position(|s| Some(s.package.as_str()) == front))?;
+    let in_front = |s: &Session| Some(s.package.as_str()) == front;
+    let titled = sessions.iter().position(|s| !s.paused && !s.title.is_empty());
+    let at = titled.or_else(|| sessions.iter().position(|s| !s.paused && in_front(s))).or_else(|| sessions.iter().position(in_front))?;
     Some(sessions.swap_remove(at))
 }
 
@@ -97,17 +100,17 @@ impl State {
     }
 }
 
-/// `text` is `size=7, description=<title>, <subtitle>, <description>`, each `null` when it is not known.
+/// `text` is `size=7, description=<title>, <subtitle>, <description>`, each `null` when it is not known, or `null` itself.
 fn session(package: &str, state: &State, text: &str, up: Option<i64>) -> Option<Session> {
     let paused = state.number == PAUSED;
     if !paused && !PLAYS.contains(&state.number) {
         return None;
     }
-    let (_, description) = text.split_once("description=")?;
+    let description = text.split_once("description=").map_or("", |(_, description)| description);
     // From the right: a comma is likelier in a title than in what follows it.
     let mut parts = description.rsplitn(3, ", ").skip(1).map(|part| if part == "null" { "" } else { part.trim() });
-    let (subtitle, title) = (parts.next()?, parts.next()?);
-    (!title.is_empty()).then(|| Session { package: package.into(), title: title.into(), subtitle: subtitle.into(), paused, position: state.position(up) })
+    let (subtitle, title) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
+    Some(Session { package: package.into(), title: title.into(), subtitle: subtitle.into(), paused, position: state.position(up) })
 }
 
 #[cfg(test)]
@@ -174,10 +177,24 @@ mod tests {
     }
 
     #[test]
-    fn nothing_plays_without_a_title_or_a_state() {
-        for (state, metadata) in [("null".to_string(), "size=1, description=A, null, null"), (state("1", 0, 0.0, 0), "size=1, description=A, null, null"), (state("3", 0, 1.0, 0), "null"), (state("3", 0, 1.0, 0), "size=0, description=null, null, null")] {
-            assert_eq!(playing(&answer(&[record("a.b", &state, metadata)]), Some("a.b")), None, "{state} {metadata}");
+    fn nothing_plays_without_a_state() {
+        for state in ["null".to_string(), state("1", 0, 0.0, 0)] {
+            assert_eq!(playing(&answer(&[record("a.b", &state, "size=1, description=A, null, null")]), Some("a.b")), None, "{state}");
         }
         assert_eq!(playing("", None), None);
+    }
+
+    #[test]
+    fn an_app_that_does_not_say_what_it_plays_is_still_heard_while_it_is_in_front() {
+        for metadata in ["null", "size=0, description=null, null, null"] {
+            let netflix = record("com.netflix.ninja", &state("3", 600_000, 1.0, 4_990_250), metadata);
+            let all = answer(&[record("com.android.bluetooth", &state("3", 0, 1.0, 0), "null"), netflix]);
+            let on = playing(&all, Some("com.netflix.ninja")).unwrap();
+            assert_eq!((on.package.as_str(), on.title.as_str(), on.paused, on.position), ("com.netflix.ninja", "", false, Duration::from_secs(610)));
+            assert_eq!(playing(&all, Some("com.google.android.tvlauncher")), None, "whatever it is that plays elsewhere");
+        }
+        let song = record("com.spotify.tv.android", &state("3", 0, 1.0, 0), "size=3, description=Song, Band, Album");
+        let quiet = record("a.b", &state("2", 0, 1.0, 0), "null");
+        assert_eq!(playing(&answer(&[quiet, song]), Some("a.b")).unwrap().title, "Song", "a title that plays goes first");
     }
 }

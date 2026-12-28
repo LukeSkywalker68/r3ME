@@ -56,6 +56,8 @@ pub struct CastMedia {
     pub total: Duration,
     /// Where its picture is, when it has one.
     pub image: String,
+    /// The app that plays it, as the box calls it. Cast has names of its own for them.
+    pub package: Option<String>,
 }
 
 enum Command {
@@ -281,6 +283,7 @@ impl Receiver<'_> {
             measured_at: Instant::now(),
             total: item.total,
             image: item.image.clone(),
+            package: None,
         });
         self.media.send_replace(now);
         Ok(())

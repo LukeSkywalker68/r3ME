@@ -7,8 +7,9 @@ use base64::Engine as _;
 use r3cui_sdk::api::Paired;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
+use shelf::http::with_query;
+pub use shelf::http::{base_url, escape, uuid};
 use std::io::Read;
-use std::net::IpAddr;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 use tokio::sync::{watch, Mutex};
@@ -95,22 +96,6 @@ pub struct Abilities {
     pub letters: bool,
     /// The most cards a row of the home page can be asked for; none when it takes no such wish.
     pub row_limit: Option<u32>,
-}
-
-/// The server's address as typed, made a URL: `https` for a name on the internet, `http` for an address at home.
-pub fn base_url(typed: &str) -> String {
-    let typed = typed.trim().trim_end_matches('/');
-    if typed.contains("://") {
-        return typed.to_string();
-    }
-    let host = typed.split('/').next().unwrap_or_default();
-    let (name, port) = match host.rsplit_once(':') {
-        Some((name, port)) if port.parse::<u16>().is_ok() => (name, Some(port)),
-        _ => (host, None),
-    };
-    let at_home = name.parse::<IpAddr>().is_ok() || !name.contains('.') || [".local", ".lan", ".home", ".internal"].iter().any(|end| name.ends_with(end));
-    let plain = at_home || port.is_some_and(|p| p != "443");
-    format!("{}://{typed}", if plain { "http" } else { "https" })
 }
 
 #[derive(Clone)]
@@ -382,51 +367,9 @@ fn json(body: &impl Serialize) -> Result<Body> {
     serde_json::to_vec(body).map(Body::Json).map_err(|e| Error::NotSilo(e.to_string()))
 }
 
-fn with_query(path: &str, query: &[(&str, &str)]) -> String {
-    let mut out = path.to_string();
-    for (i, (key, value)) in query.iter().enumerate() {
-        out.push(if i == 0 { '?' } else { '&' });
-        out.push_str(key);
-        out.push('=');
-        out.push_str(&escape(value));
-    }
-    out
-}
-
-/// Percent-encoded, for a path segment or a query value.
-pub fn escape(text: &str) -> String {
-    text.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
-}
-
-/// A random UUID, as the server wants a request's id.
-pub fn uuid() -> String {
-    let mut b = [0u8; 16];
-    if let Err(e) = getrandom::getrandom(&mut b) {
-        tracing::error!("no random numbers: {e}");
-    }
-    (b[6], b[8]) = (b[6] & 0x0F | 0x40, b[8] & 0x3F | 0x80);
-    let hex: String = b.iter().map(|b| format!("{b:02x}")).collect();
-    [&hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..]].join("-")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn an_address_becomes_a_url() {
-        for (typed, url) in [
-            ("silo.example.org", "https://silo.example.org"),
-            (" https://silo.example.org/ ", "https://silo.example.org"),
-            ("silo.example.org:443", "https://silo.example.org:443"),
-            ("192.168.1.20:8080", "http://192.168.1.20:8080"),
-            ("192.168.1.20", "http://192.168.1.20"),
-            ("nas.local:8080", "http://nas.local:8080"),
-            ("nas", "http://nas"),
-        ] {
-            assert_eq!(base_url(typed), url);
-        }
-    }
 
     #[test]
     fn a_path_is_on_the_servers_origin() {
@@ -434,13 +377,5 @@ mod tests {
         assert_eq!(api.link("/images/a.webp?sig=1"), "https://silo.example.org/images/a.webp?sig=1");
         assert_eq!(api.link("https://cdn.example.org/a.webp"), "https://cdn.example.org/a.webp");
         assert_eq!(api.link(""), "");
-    }
-
-    #[test]
-    fn queries_are_escaped_and_ids_are_version_4() {
-        assert_eq!(with_query("/catalog", &[("library_id", "a b"), ("q", "é&")]), "/catalog?library_id=a%20b&q=%C3%A9%26");
-        let id = uuid();
-        assert_eq!((id.len(), id.as_bytes()[14]), (36, b'4'));
-        assert_ne!(id, uuid());
     }
 }

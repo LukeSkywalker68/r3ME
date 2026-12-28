@@ -97,19 +97,16 @@ pub const RESTART_TIME: Duration = Duration::from_millis(2500);
 pub fn film(now: Instant) -> Media {
     let track = |label: &str, detail: &str| Track { label: label.into(), detail: detail.into() };
     Media {
-        title: FILM_TITLE.into(),
-        subtitle: String::new(),
-        paused: false,
         position: RESUME_AT,
         measured_at: now,
         total: FILM_LENGTH,
+        seekable: true,
         format: AUDIO[0].1.into(),
-        poster: String::new(),
-        backdrop: String::new(),
         audio: AUDIO.iter().map(|(l, d)| track(l, d)).collect(),
         audio_current: Some(0),
         subtitles: SUBTITLES.iter().map(|l| track(l, "")).collect(),
         subtitle_current: Some(SUBTITLE_SHOWING),
+        ..Media::titled(FILM_TITLE)
     }
 }
 

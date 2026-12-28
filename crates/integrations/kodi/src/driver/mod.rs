@@ -44,6 +44,7 @@ pub static SPEC: Spec = Spec {
     pairing: None,
     many: false,
     taught: None,
+    apps: &[],
 };
 
 /// What the app lists to carry this integration.
@@ -152,7 +153,7 @@ fn media_of(kodi: &KodiHandle, state: &KodiState) -> Option<Media> {
     let a = &p.item.art;
     let url = |r: Option<&crate::wire::ArtRef>| r.map(|r| kodi.config().image_url(r)).unwrap_or_default();
     Some(Media {
-        title: p.item.title.clone(),
+        seekable: true,
         subtitle: p.item.show.as_ref().map(|s| format!("Season {} · Episode {}", s.season, s.episode)).unwrap_or_default(),
         paused: p.timeline.speed.is_paused(),
         position: p.timeline.position_at(Instant::now()),
@@ -165,6 +166,7 @@ fn media_of(kodi: &KodiHandle, state: &KodiState) -> Option<Media> {
         audio_current: p.audio.iter().position(|a| Some(a.index) == p.audio_current),
         subtitles: p.subtitles.iter().map(|s| Track { label: subtitle_label(s), detail: String::new() }).collect(),
         subtitle_current: p.subtitle.and_then(|i| p.subtitles.iter().position(|s| s.index == i)),
+        ..Media::titled(&p.item.title)
     })
 }
 

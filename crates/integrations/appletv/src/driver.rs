@@ -37,6 +37,7 @@ pub static SPEC: Spec = Spec {
     pairing: Some(r3cui_sdk::api::Pairing::Typed { code_len: CODE_LEN }),
     many: false,
     taught: None,
+    apps: &[],
 };
 
 /// What the app lists to carry this integration.
@@ -246,23 +247,18 @@ fn status_of(link: Link) -> Status {
 /// address: the box hands over the image itself, not somewhere to fetch it.
 fn stage_of(s: &TvState) -> Stage {
     let Some(playing) = s.playing.as_ref().filter(|_| s.on() != Some(false)) else { return Stage::default() };
-    let app = playing.app.as_deref().map(app_name);
+    let app = playing.app.as_deref().map(|id| App { id: id.into(), name: app_name(id) });
     let media = Media {
-        title: playing.title.clone(),
-        subtitle: app.clone().unwrap_or_default(),
+        subtitle: app.as_ref().map(|a| a.name.clone()).unwrap_or_default(),
         paused: playing.paused,
         position: playing.position,
         measured_at: playing.measured_at,
         total: playing.total,
-        format: String::new(),
+        seekable: true,
         poster: playing.artwork.as_deref().map(data_address).unwrap_or_default(),
-        backdrop: String::new(),
-        audio: Vec::new(),
-        audio_current: None,
-        subtitles: Vec::new(),
-        subtitle_current: None,
+        ..Media::titled(&playing.title)
     };
-    Stage { media: Some(media), app: app.map(|name| App { name }), ..Stage::default() }
+    Stage { media: Some(media), app, ..Stage::default() }
 }
 
 const DATA_PREFIX: &str = "data:image;base64,";
@@ -291,6 +287,7 @@ const APPS: &[(&str, &str)] = &[
     ("com.google.ios.youtube", "YouTube"),
     ("com.disney.disneyplus", "Disney+"),
     ("com.amazon.aiv.AIVApp", "Prime Video"),
+    ("com.wbd.stream", "HBO Max"),
     ("com.plexapp.plex", "Plex"),
     ("com.spotify.client", "Spotify"),
     ("tv.twitch", "Twitch"),
@@ -442,7 +439,7 @@ mod tests {
         let media = shown.media.unwrap();
         assert_eq!((media.title.as_str(), media.subtitle.as_str(), media.paused, media.total), ("Severance", "Apple TV", false, Duration::from_secs(3000)));
         assert_eq!(media.poster, "data:image;base64,TWFu");
-        assert_eq!(shown.app, Some(App { name: "Apple TV".into() }));
+        assert_eq!(shown.app, Some(App { id: "com.apple.TVWatchList".into(), name: "Apple TV".into() }));
 
         tv.set_paused(true);
         until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.paused)).await;

@@ -18,8 +18,10 @@ export global Control {
     in property <string> input-icon;
     // The input has no mark of its own, so its name stands in for it.
     in property <bool> input-generic;
-    // The app in front on the input's screen, by name.
+    // The app in front on the input's screen, by name, and its logo in its own colour, if there is one.
     in property <string> app;
+    in property <string> app-mark;
+    in property <color> app-tint;
     // An input picked here that the source has not confirmed yet.
     in property <bool> switching;
     in property <[InputRow]> inputs;

@@ -82,6 +82,7 @@ pub static SPEC: Spec = Spec {
     pairing: None,
     many: true,
     taught: Some(Taught { keys: KEYS }),
+    apps: &[],
 };
 
 /// What the app lists to carry this integration.

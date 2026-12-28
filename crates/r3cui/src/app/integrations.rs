@@ -5,6 +5,7 @@
 use crate::{Dot, InputKind, KeyBadge, NavKey, PhysicalKey, RowGlyph};
 use r3cui_sdk::api::{Field, FieldKind, Health, PairError, Paired, Pairing, Provides, ShownCode, Spec, Target, TargetKind, Taught, TAUGHT_INPUT, TAUGHT_KEY};
 use crate::app::keypad::{self, Place};
+use host::config::NOTHING;
 use host::{Binding, HoldAction, Host, Input, KnownTargets, Modules, Role, Slot};
 use buttons::Button;
 use crate::view::{add_input, inputs_place, status_word};
@@ -337,7 +338,7 @@ fn automatic() -> &'static str {
 /// What a field left empty does: a driver finds its own profile and player, and goes without anything else.
 fn unset(kind: FieldKind) -> &'static str {
     match kind {
-        FieldKind::Target(TargetKind::Profile | TargetKind::MediaPlayer | TargetKind::Emitter) => automatic(),
+        FieldKind::Target(TargetKind::Profile | TargetKind::Server | TargetKind::MediaPlayer | TargetKind::Emitter) => automatic(),
         _ => i18n::tr("None"),
     }
 }
@@ -421,12 +422,36 @@ pub(crate) fn slot_drivers(host: &Host, slot: Slot) -> Vec<String> {
         .collect()
 }
 
-/// What an input's slot can be: what it is when nothing is picked (a driver, for an input that brings its own
-/// buttons), and the drivers to pick.
-pub(crate) fn slot_choices(host: &Host, input: Option<&Input>, slot: Slot) -> (Option<String>, Vec<String>) {
-    let own = input.filter(|_| slot == Slot::Remote).and_then(|i| host.own_keys(i)).map(str::to_string);
-    let others = slot_drivers(host, slot).into_iter().filter(|d| own.as_ref() != Some(d)).collect();
-    (own, others)
+/// Something an input's slot can be set to.
+pub(crate) struct SlotChoice {
+    /// What the setup keeps for it.
+    pub(crate) set: Option<String>,
+    /// The driver that fills the slot then.
+    pub(crate) driver: Option<String>,
+    pub(crate) name: String,
+    pub(crate) detail: String,
+}
+
+/// What an input's slot can be. First what it is when nothing is set: an input that brings its own buttons keeps them,
+/// and for any other a driver is found.
+pub(crate) fn slot_choices(host: &Host, input: Option<&Input>, slot: Slot) -> Vec<SlotChoice> {
+    let plain = |set: Option<&str>, name: &str| SlotChoice { set: set.map(str::to_string), driver: None, name: name.into(), detail: String::new() };
+    let brings_keys = slot == Slot::Remote && input.is_some_and(|i| host.own_keys(i).is_some());
+    let own = input.and_then(|i| if slot == Slot::Remote { host.own_remote(i) } else { host.own_screen(i) });
+    let name = own.as_deref().map(|d| name_of(host, d)).unwrap_or_default();
+    let first = if brings_keys { SlotChoice { detail: i18n::tr("Its own buttons").into(), driver: own.clone(), ..plain(None, &name) } } else { SlotChoice { detail: name, driver: own.clone(), ..plain(None, automatic()) } };
+    let others = slot_drivers(host, slot).into_iter().filter(|d| !brings_keys || own.as_ref() != Some(d));
+    let others = others.map(|d| SlotChoice { set: Some(d.clone()), name: name_of(host, &d), detail: String::new(), driver: Some(d) });
+    [first, plain(Some(NOTHING), i18n::tr("Nothing"))].into_iter().chain(others).collect()
+}
+
+/// What an input's slot is set to, by name.
+fn slot_name(host: &Host, set: Option<&str>) -> String {
+    match set {
+        None => automatic().into(),
+        Some(NOTHING) => i18n::tr("Nothing").into(),
+        Some(driver) => name_of(host, driver),
+    }
 }
 
 /// What a global role is bound to: voice to a pipeline, the rest to a media player.
@@ -708,7 +733,8 @@ impl Integrations {
                     .map(|i| Row {
                         icon: host.icon(&i).unwrap_or(""),
                         detail: if i.hidden { i18n::tr("Hidden").into() } else { String::new() },
-                        value: i.ui.as_deref().map(|d| name_of(host, d)).unwrap_or_default(),
+                        // One found by its name says it already.
+                        value: i.screen.as_deref().filter(|d| *d != NOTHING).map(|d| name_of(host, d)).unwrap_or_default(),
                         chevron: true,
                         dot: if i.changed { Dot::Changed } else { Dot::None },
                         ..row(i.name)
@@ -720,7 +746,9 @@ impl Integrations {
             }
             Screen::Input(id) => match input_of(host, id) {
                 Some(i) => {
-                    let slot = |d: &Option<String>| d.as_deref().map_or(i18n::tr("Nothing").to_string(), |d| name_of(host, d));
+                    // While a slot is left to r3cui, which driver it found.
+                    let found = |driver: &Option<String>, set: &Option<String>, what: &'static str| driver.as_deref().filter(|_| set.is_none()).map_or_else(|| what.to_string(), |d| name_of(host, d));
+                    let own = host.own_keys(&i).filter(|_| i.keys.is_none());
                     let mark = i.icon.as_deref().and_then(|icon| host.modules().mark(icon));
                     let renamed = !i.custom && i.name != i.id;
                     let mut rows = vec![
@@ -730,8 +758,11 @@ impl Integrations {
                         Row { checked: !i.hidden, ..row(i18n::tr("Show in the list")) },
                         row(i18n::tr("Move up")),
                         row(i18n::tr("Move down")),
-                        Row { value: slot(&i.remote), chevron: true, detail: i18n::tr("Where the buttons go").into(), ..row(i18n::tr("Remote")) },
-                        Row { value: slot(&i.ui), chevron: true, detail: i18n::tr("What the screen shows").into(), ..row(i18n::tr("Screen")) },
+                        match own {
+                            Some(own) => Row { value: name_of(host, own), chevron: true, detail: i18n::tr("Where the buttons go").into(), ..row(i18n::tr("Remote")) },
+                            None => Row { value: slot_name(host, i.keys.as_deref()), chevron: true, detail: found(&i.remote, &i.keys, i18n::tr("Where the buttons go")), ..row(i18n::tr("Remote")) },
+                        },
+                        Row { value: slot_name(host, i.screen.as_deref()), chevron: true, detail: found(&i.ui, &i.screen, i18n::tr("What the screen shows")), ..row(i18n::tr("Screen")) },
                     ];
                     if i.custom {
                         rows.push(row(delete_input()));
@@ -743,12 +774,11 @@ impl Integrations {
                 None => (id.clone(), vec![row(i18n::tr("The source no longer lists it"))]),
             },
             Screen::AddInput => {
-                let slot = |d: &Option<String>| d.as_deref().map_or(i18n::tr("Nothing").to_string(), |d| name_of(host, d));
                 let name = &self.draft.name;
                 let rows = vec![
                     Row { value: if name.is_empty() { i18n::tr("Not set").into() } else { name.clone() }, chevron: true, ..row(i18n::tr("Name")) },
-                    Row { value: slot(&self.draft.remote), chevron: true, detail: i18n::tr("Where the buttons go").into(), ..row(i18n::tr("Remote")) },
-                    Row { value: slot(&self.draft.ui), chevron: true, detail: i18n::tr("What the screen shows").into(), ..row(i18n::tr("Screen")) },
+                    Row { value: slot_name(host, self.draft.remote.as_deref()), chevron: true, detail: i18n::tr("Where the buttons go").into(), ..row(i18n::tr("Remote")) },
+                    Row { value: slot_name(host, self.draft.ui.as_deref()), chevron: true, detail: i18n::tr("What the screen shows").into(), ..row(i18n::tr("Screen")) },
                     Row { glyph: RowGlyph::Add, detail: if name.is_empty() { i18n::tr("Give it a name first").into() } else { String::new() }, ..row(add_input()) },
                 ];
                 (add_input().to_string(), rows)
@@ -761,17 +791,12 @@ impl Integrations {
             Screen::PickColour(_) => (colour_row().to_string(), Vec::new()),
             Screen::PickSlot { input, slot } => {
                 let current = match input {
-                    Slotted::Input(id) => input_of(host, id).and_then(|i| if *slot == Slot::Remote { i.remote } else { i.ui }),
+                    Slotted::Input(id) => input_of(host, id).and_then(|i| if *slot == Slot::Remote { i.keys } else { i.screen }),
                     Slotted::New => if *slot == Slot::Remote { self.draft.remote.clone() } else { self.draft.ui.clone() },
                 };
-                let (own, drivers) = self.slot_choices(host, input, *slot);
-                let mut rows = vec![match own {
-                    Some(own) => Row { icon: icon_of(host, &own), checked: current.as_ref() == Some(&own), detail: i18n::tr("Its own buttons").into(), ..row(name_of(host, &own)) },
-                    None => Row { checked: current.is_none(), ..row(i18n::tr("Nothing")) },
-                }];
-                for id in drivers {
-                    rows.push(Row { icon: icon_of(host, &id), checked: current.as_deref() == Some(id.as_str()), ..row(name_of(host, &id)) });
-                }
+                let is_on = |c: &SlotChoice| c.set == current;
+                let rows = self.slot_choices(host, input, *slot).into_iter();
+                let rows = rows.map(|c| Row { icon: c.driver.as_deref().map_or("", |d| icon_of(host, d)), checked: is_on(&c), detail: c.detail, ..row(c.name) }).collect();
                 (if *slot == Slot::Remote { i18n::tr("Remote") } else { i18n::tr("Screen") }.to_string(), rows)
             }
         };
@@ -929,7 +954,7 @@ impl Integrations {
         addable(host)
     }
 
-    fn slot_choices(&self, host: &Host, input: &Slotted, slot: Slot) -> (Option<String>, Vec<String>) {
+    fn slot_choices(&self, host: &Host, input: &Slotted, slot: Slot) -> Vec<SlotChoice> {
         let input = match input {
             Slotted::Input(id) => input_of(host, id),
             Slotted::New => None,
@@ -1259,13 +1284,7 @@ impl Integrations {
                 Phase::Starting | Phase::Checking | Phase::Showing(_) => Effect::Stay,
             },
             Screen::PickSlot { input, slot } => {
-                let driver = match at {
-                    0 => None,
-                    n => match self.slot_choices(host, &input, slot).1.get(n - 1) {
-                        Some(d) => Some(d.clone()),
-                        None => return Effect::Stay,
-                    },
-                };
+                let Some(driver) = self.slot_choices(host, &input, slot).into_iter().nth(at).map(|c| c.set) else { return Effect::Stay };
                 self.pop();
                 match input {
                     Slotted::Input(id) => {
@@ -1592,19 +1611,47 @@ mod tests {
         assert_eq!(ui.page(&host).rows[6].value, FAKE_OWN_KEYS.name, "its buttons are there without being asked for");
         tap(&mut ui, &mut host, "Remote");
         let choices = |ui: &Integrations, host: &Host| ui.page(host).rows.iter().map(|r| (r.label.clone(), r.checked)).collect::<Vec<_>>();
-        assert_eq!(choices(&ui, &host), [("Own keys".into(), true), ("Fake".into(), false)], "in the place of Nothing, and only there");
-        let Effect::Apply(m) = ui.pick(1, &host) else { panic!("a slot was filled") };
+        assert_eq!(choices(&ui, &host), [("Own keys".into(), true), ("Nothing".into(), false), ("Fake".into(), false)], "first, and only there");
+        let Effect::Apply(m) = ui.pick(2, &host) else { panic!("a slot was filled") };
         host.apply(m);
         assert_eq!(host.current("Film").unwrap().remote.as_deref(), Some(FAKE_PLAYER.id));
         ui.push(Screen::PickSlot { input: Slotted::Input("Film".into()), slot: Slot::Remote });
-        assert_eq!(choices(&ui, &host), [("Own keys".into(), false), ("Fake".into(), true)]);
+        assert_eq!(choices(&ui, &host), [("Own keys".into(), false), ("Nothing".into(), false), ("Fake".into(), true)]);
         let Effect::Apply(m) = ui.pick(0, &host) else { panic!("back to its own") };
         host.apply(m);
         assert_eq!((host.current("Film").unwrap().remote.as_deref(), host.modules().input("Film")), (Some(FAKE_OWN_KEYS.id), None));
         ui.push(Screen::PickSlot { input: Slotted::Input(made), slot: Slot::Remote });
-        assert_eq!(choices(&ui, &host)[0], ("Nothing".into(), true), "one made by hand has none of its own");
+        assert_eq!(choices(&ui, &host)[0], ("Automatic".into(), true), "one made by hand has none of its own");
         ui.push(Screen::PickSlot { input: Slotted::Input("Film".into()), slot: Slot::Ui });
-        assert_eq!(choices(&ui, &host)[0], ("Nothing".into(), true), "nor does the screen");
+        assert_eq!(choices(&ui, &host)[..2], [("Automatic".into(), true), ("Nothing".into(), false)], "a screen is found for each");
+    }
+
+    #[tokio::test]
+    async fn a_screen_is_found_for_an_input_until_the_user_wants_another_or_none() {
+        let (mut host, _fakes, mut ui) = setup();
+        let mut m = host.modules().clone();
+        m.add_driver(FAKE_PLAYER.id, Default::default());
+        let den = m.add_input("Watch the Fake", None, None).unwrap();
+        host.apply(m);
+        tap(&mut ui, &mut host, "Inputs");
+        assert_eq!(ui.page(&host).rows.iter().map(|r| (r.label.as_str(), r.value.as_str())).collect::<Vec<_>>()[2], ("Watch the Fake", ""), "its name says it");
+        tap(&mut ui, &mut host, "Watch the Fake");
+        let row = |ui: &Integrations, host: &Host| (ui.page(host).rows[7].value.clone(), ui.page(host).rows[7].detail.clone());
+        assert_eq!(row(&ui, &host), ("Automatic".into(), "Fake".into()), "and which one");
+        tap(&mut ui, &mut host, "Screen");
+        let page = ui.page(&host);
+        assert_eq!(page.rows.iter().map(|r| (r.label.as_str(), r.detail.as_str(), r.checked)).collect::<Vec<_>>(), [("Automatic", "Fake", true), ("Nothing", "", false), ("Fake", "", false)]);
+        tap(&mut ui, &mut host, "Nothing");
+        assert_eq!((row(&ui, &host), host.current(&den).unwrap().ui), (("Nothing".into(), "What the screen shows".into()), None));
+        tap(&mut ui, &mut host, "Screen");
+        assert_eq!(ui.page(&host).rows.iter().position(|r| r.checked), Some(1));
+        tap(&mut ui, &mut host, "Automatic");
+        assert_eq!((host.modules().input(&den).unwrap().ui.as_deref(), host.current(&den).unwrap().ui.as_deref()), (None, Some(FAKE_PLAYER.id)));
+        let keys = |ui: &Integrations, host: &Host| (ui.page(host).rows[6].value.clone(), ui.page(host).rows[6].detail.clone());
+        assert_eq!(keys(&ui, &host), ("Automatic".into(), "Fake".into()), "the keys go along with the screen");
+        tap(&mut ui, &mut host, "Remote");
+        tap(&mut ui, &mut host, "Nothing");
+        assert_eq!((keys(&ui, &host), host.current(&den).unwrap().remote), (("Nothing".into(), "Where the buttons go".into()), None));
     }
 
     #[tokio::test]
@@ -1633,7 +1680,7 @@ mod tests {
         tap(&mut ui, &mut host, "Inputs");
         tap(&mut ui, &mut host, "KODI");
         tap(&mut ui, &mut host, "Screen");
-        assert_eq!(labels(&ui.page(&host)), ["Nothing", "Fake"]);
+        assert_eq!(labels(&ui.page(&host)), ["Automatic", "Nothing", "Fake"]);
         tap(&mut ui, &mut host, "Fake");
         assert_eq!(host.current("KODI").unwrap().ui.as_deref(), Some("fake-player"));
         assert_eq!(ui.page(&host).rows[7].value, "Fake", "back on the input, its screen slot filled");
@@ -1749,12 +1796,12 @@ mod tests {
         tap(&mut ui, &mut host, add_input());
         let blank = ui.page(&host);
         assert_eq!((blank.title.as_str(), labels(&blank)), (add_input(), vec!["Name", "Remote", "Screen", add_input()]));
-        assert_eq!((blank.rows[0].value.as_str(), blank.rows[1].value.as_str(), blank.rows[3].detail.as_str()), ("Not set", "Nothing", "Give it a name first"));
+        assert_eq!((blank.rows[0].value.as_str(), blank.rows[1].value.as_str(), blank.rows[3].detail.as_str()), ("Not set", "Automatic", "Give it a name first"));
         assert!(matches!(tap(&mut ui, &mut host, add_input()), Effect::Text { .. }), "no name yet: asks for one");
         type_text(&mut ui, &mut host, "  Shield ");
         assert_eq!(ui.page(&host).rows[0].value, "Shield");
         tap(&mut ui, &mut host, "Remote");
-        assert_eq!(labels(&ui.page(&host)), ["Nothing", "Fake"], "the same picker every input has");
+        assert_eq!(labels(&ui.page(&host)), ["Automatic", "Nothing", "Fake"], "the same picker every input has");
         tap(&mut ui, &mut host, "Fake");
         assert_eq!(ui.page(&host).rows[1].value, "Fake", "back on the new input's page");
         assert!(host.inputs().is_empty(), "not made until asked");
@@ -1763,7 +1810,7 @@ mod tests {
         let list = ui.page(&host);
         assert_eq!((list.title.as_str(), labels(&list), list.focus), ("Inputs", vec!["Shield", add_input()], 0)); // focus: on the new input
         let own = host.inputs();
-        assert_eq!((own.len(), own[0].custom, own[0].remote.as_deref(), own[0].ui.as_deref()), (1, true, Some("fake-player"), None));
+        assert_eq!((own.len(), own[0].custom, own[0].remote.as_deref(), own[0].ui.as_deref()), (1, true, Some("fake-player"), Some("fake-player")), "its screen goes along with its buttons");
         ui.back();
         assert_eq!(ui.page(&host).rows[ROOT_INPUTS].value, "1 shown");
         tap(&mut ui, &mut host, "Inputs");

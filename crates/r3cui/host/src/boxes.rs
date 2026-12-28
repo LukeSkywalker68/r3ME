@@ -1,12 +1,22 @@
-//! The boxes that open links in their apps, such as a title to play, and which of them the user is watching.
+//! The boxes that open links in their apps, such as a title to play: which of them the user is watching, and what they show
+//! for a driver whose app says nothing of itself.
 
 use crate::inputs::Input;
-use r3cui_sdk::api::{Driver, Health, LinkBox, Links};
+use r3cui_sdk::api::{App, Driver, Health, LinkBox, Links, RemoteKey, Showing};
 use r3cui_sdk::infrared::Answer;
+use r3cui_sdk::spot::is_called_after;
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
+use tokio::sync::watch;
+
+/// How many look at each box, by its id.
+type Lookers = BTreeMap<String, usize>;
 
 #[derive(Default)]
-pub(crate) struct Boxes(Mutex<Found>);
+pub(crate) struct Boxes {
+    found: Mutex<Found>,
+    lookers: Arc<watch::Sender<Lookers>>,
+}
 
 #[derive(Default)]
 struct Found {
@@ -15,40 +25,61 @@ struct Found {
     input: Option<Input>,
 }
 
-fn is_set_up(driver: &dyn Driver) -> bool {
-    !matches!(driver.status().borrow().health, Health::NotSetUp | Health::NotPaired)
+/// One that looks at a box, until dropped.
+struct Looker {
+    id: String,
+    lookers: Arc<watch::Sender<Lookers>>,
 }
 
-/// Whether an input is called after a box: "SHIELD" for the Nvidia Shield. That a box is a TV tells nothing.
-fn is_in(of: &LinkBox, name: &str) -> bool {
-    let name = name.to_lowercase();
-    of.name.to_lowercase().split(' ').any(|word| word.len() > 2 && name.contains(word))
+impl Drop for Looker {
+    fn drop(&mut self) {
+        self.lookers.send_modify(|all| {
+            if let Some(n) = all.get_mut(&self.id) {
+                *n -= 1;
+            }
+            all.retain(|_, n| *n > 0);
+        });
+    }
+}
+
+fn is_set_up(driver: &dyn Driver) -> bool {
+    !matches!(driver.status().borrow().health, Health::NotSetUp | Health::NotPaired)
 }
 
 impl Boxes {
     /// Every box there is, with its driver.
     pub(crate) fn set(&self, boxes: Vec<(LinkBox, Arc<dyn Driver>)>) {
-        self.0.lock().unwrap().boxes = boxes;
+        self.found.lock().unwrap().boxes = boxes;
     }
 
     pub(crate) fn watching(&self, input: Option<&Input>) {
-        let mut found = self.0.lock().unwrap();
+        let mut found = self.found.lock().unwrap();
         if found.input.as_ref() != input {
             found.input = input.cloned();
         }
+    }
+
+    pub(crate) fn looked_at(&self) -> watch::Receiver<Lookers> {
+        self.lookers.subscribe()
+    }
+
+    fn driver(&self, id: &str) -> Option<Arc<dyn Driver>> {
+        self.found.lock().unwrap().boxes.iter().find(|(b, _)| b.id == id).map(|(_, d)| d.clone())
     }
 }
 
 impl Links for Boxes {
     fn boxes(&self) -> Vec<LinkBox> {
-        let found = self.0.lock().unwrap();
+        let found = self.found.lock().unwrap();
         let mut ready: Vec<LinkBox> = found.boxes.iter().filter(|(_, d)| is_set_up(d.as_ref())).map(|(b, _)| b.clone()).collect();
         let Some(input) = &found.input else { return ready };
         let only = |which: &dyn Fn(&LinkBox) -> bool| {
             let mut these = (0..ready.len()).filter(|at| which(&ready[*at]));
             these.next().filter(|_| these.next().is_none())
         };
-        let watched = only(&|b| input.remote.as_ref() == Some(&b.id)).or_else(|| only(&|b| is_in(b, &input.id) || is_in(b, &input.name)));
+        let has = |slot: &Option<String>, b: &LinkBox| slot.as_ref() == Some(&b.id);
+        let called = |b: &LinkBox| is_called_after(&input.id, &b.name) || is_called_after(&input.name, &b.name);
+        let watched = only(&|b| has(&input.remote, b)).or_else(|| only(&|b| has(&input.ui, b))).or_else(|| only(&called));
         if let Some(at) = watched {
             ready[at].watched = true;
         }
@@ -56,8 +87,22 @@ impl Links for Boxes {
     }
 
     fn open(&self, id: &str, link: &str) -> Option<Answer<()>> {
-        let driver = self.0.lock().unwrap().boxes.iter().find(|(b, _)| b.id == id).map(|(_, d)| d.clone())?;
-        driver.open_link(link)
+        self.driver(id)?.open_link(link)
+    }
+
+    fn front(&self, id: &str) -> Option<App> {
+        self.driver(id)?.ui()?.view.borrow().app.clone()
+    }
+
+    fn look(&self, id: &str) -> Option<Showing> {
+        let stage = self.driver(id)?.ui()?.view;
+        let looker = Looker { id: id.into(), lookers: self.lookers.clone() };
+        self.lookers.send_modify(|all| *all.entry(id.to_string()).or_default() += 1);
+        Some(Showing { stage, held: Box::new(looker) })
+    }
+
+    fn press(&self, id: &str, key: RemoteKey) -> bool {
+        self.driver(id).and_then(|d| d.remote()).is_some_and(|keys| keys.send(key).is_ok())
     }
 }
 

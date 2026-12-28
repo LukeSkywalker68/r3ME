@@ -948,6 +948,14 @@ msgid "Developer access (ADB)"
 msgstr "Fejlesztői hozzáférés (ADB)"
 
 #: src/app/integrations.rs
+msgid "Its own buttons"
+msgstr "A saját gombjai"
+
+#: src/app/integrations.rs
+msgid "Nothing"
+msgstr "Nincs művelet"
+
+#: src/app/integrations.rs
 msgid "Add Home Assistant first"
 msgstr "Előbb add hozzá a Home Assistantot"
 
@@ -1064,10 +1072,6 @@ msgid "Hidden"
 msgstr "Rejtett"
 
 #: src/app/integrations.rs
-msgid "Nothing"
-msgstr "Nincs művelet"
-
-#: src/app/integrations.rs
 msgid "Show in the list"
 msgstr "Megjelenítés a listában"
 
@@ -1110,10 +1114,6 @@ msgstr "Előbb adj neki nevet"
 #: src/app/integrations.rs
 msgid "Delete {}?"
 msgstr "Törlöd: {}?"
-
-#: src/app/integrations.rs
-msgid "Its own buttons"
-msgstr "A saját gombjai"
 
 #: src/app/integrations.rs
 msgid "Holding {} keeps changing channel. An action takes that hold; a tap still does what it always did."

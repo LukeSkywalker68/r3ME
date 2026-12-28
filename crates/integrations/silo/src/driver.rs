@@ -9,11 +9,12 @@ use crate::follow::{Follower, Link};
 use crate::lan::link::{Command, State, Tv, TvTrack, Who as Me};
 use crate::lan::{self, Find, Lan};
 use crate::player::{Player, Start, Started, Tracks};
-use crate::roster::{Choice, Listed, Roster, Spot};
+use crate::roster::{spot_of, Choice, Listed, Roster};
 use crate::signin::SignIn;
 use crate::wire::{Account, Device, Identity, Item, Page, PinCheck, Profile, Version};
 use crate::{catalog, entry, labels};
 use r3cui_sdk::api::*;
+use r3cui_sdk::spot::Spot;
 use r3cui_sdk::DriverEntry;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -52,6 +53,7 @@ pub static SPEC: Spec = Spec {
     pairing: Some(Pairing::Shown),
     many: false,
     taught: None,
+    apps: &["org.siloserver.silo"],
 };
 
 /// What the app lists to carry this integration.
@@ -289,7 +291,7 @@ struct Brain {
     asked: Option<(String, Instant)>,
     home_at: Option<Instant>,
     links_at: Instant,
-    keys_until: Option<(Instant, crate::need::Busy)>,
+    keys_until: Option<(Instant, shelf::need::Busy)>,
     /// What played when that was last known, and until when it stands for what plays now.
     last: Option<Now>,
     waking_until: Option<Instant>,
@@ -478,7 +480,7 @@ impl Brain {
     /// Remembers the TV at home that Silo is open on, for when it is closed. Of several it is the one used last.
     fn remember(&mut self, roster: &Roster) {
         let used = || roster.others().find(|d| d.home.is_some() && self.choice.last.as_deref() == Some(&d.name)).and_then(|d| roster.at_home(d));
-        let Some(spot) = roster.only_home().or_else(used).map(Spot::of) else { return };
+        let Some(spot) = roster.only_home().or_else(used).map(spot_of) else { return };
         if self.choice.seen.as_ref() != Some(&spot) {
             self.player.api.keep(field::SEEN, spot.write());
             self.choice.seen = Some(spot);
@@ -1076,7 +1078,7 @@ fn media_of(item: &Item, device: &Device, file: Option<&Version>, (position, mea
     let subtitle_current = labels::track_index(&device.subtitle_track_id, &device.file_id, "subtitle").filter(|i| !device.subtitles_off && *i < subtitles.len());
     let backdrop = if item.series_backdrop_url.is_empty() { &item.backdrop_url } else { &item.series_backdrop_url };
     Media {
-        title: item.title.clone(),
+        seekable: true,
         subtitle: if item.kind == "episode" { entry::numbers(item.season_number, item.episode_number) } else if item.year > 0 { item.year.to_string() } else { String::new() },
         paused: device.paused,
         position: Duration::from_secs_f64(position.max(0.0)),
@@ -1089,5 +1091,7 @@ fn media_of(item: &Item, device: &Device, file: Option<&Version>, (position, mea
         audio_current,
         subtitles,
         subtitle_current,
+        on: Some(device.spot()),
+        ..Media::titled(&item.title)
     }
 }

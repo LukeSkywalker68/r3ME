@@ -29,6 +29,9 @@ denon = { path = "../integrations/denon" }
 eversolo = { path = "../integrations/eversolo" }
 infrared = { path = "../integrations/infrared" }
 silo = { path = "../integrations/silo" }
+plex = { path = "../integrations/plex" }
+jellyfin = { path = "../integrations/jellyfin" }
+stremio = { path = "../integrations/stremio" }
 # Not one of the integrations: the tour's sample library and the preview tools read titles as Kodi gives them.
 kodi = { path = "../integrations/kodi" }
 androidtv = { path = "../integrations/androidtv" }

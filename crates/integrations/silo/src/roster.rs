@@ -3,7 +3,7 @@
 
 use crate::lan::AtHome;
 use crate::wire::{Device, Snapshot};
-use std::net::IpAddr;
+use r3cui_sdk::spot::Spot;
 use std::time::Instant;
 
 /// What the server lists.
@@ -41,6 +41,11 @@ impl Device {
         !self.id.is_empty()
     }
 
+    /// Where it is, as far as known: the server does not say it.
+    pub fn spot(&self) -> Spot {
+        Spot::new(self.home.map(|at| at.ip().to_string()).unwrap_or_default(), &self.name)
+    }
+
     fn is_called(&self, name: &str) -> bool {
         alike(&self.name, name)
     }
@@ -73,42 +78,9 @@ pub struct Choice {
     pub seen: Option<Spot>,
 }
 
-/// A TV, or the box at it, by where it is and by its name.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Spot {
-    pub address: String,
-    pub name: String,
-}
-
-impl Spot {
-    pub fn of(tv: &AtHome) -> Self {
-        Self { address: tv.tv.at.ip().to_string(), name: tv.tv.name.clone() }
-    }
-
-    /// Whether Silo on this device is Silo on that box. Where both are known by number, that decides; else the names do,
-    /// which hardly are the same: "SHIELD" and "Nvidia Shield".
-    pub fn is(&self, device: &Device) -> bool {
-        match (device.home, self.address.parse::<IpAddr>()) {
-            (Some(at), Ok(own)) => at.ip() == own,
-            _ => share_a_word(&self.name, &device.name),
-        }
-    }
-
-    /// As it is kept: the address first, which has no space in it.
-    pub fn read(text: &str) -> Option<Self> {
-        text.split_once(' ').map(|(address, name)| Self { address: address.into(), name: name.into() })
-    }
-
-    pub fn write(&self) -> String {
-        format!("{} {}", self.address, self.name)
-    }
-}
-
-/// That something is a TV tells nothing, so words of one or two letters do not count.
-pub fn share_a_word(a: &str, b: &str) -> bool {
-    let words = |t: &str| t.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() > 2).map(str::to_string).collect::<Vec<_>>();
-    let b = words(b);
-    words(a).iter().any(|w| b.contains(w))
+/// Where a TV at home is.
+pub fn spot_of(tv: &AtHome) -> Spot {
+    Spot::new(tv.tv.at.ip().to_string(), &tv.tv.name)
 }
 
 impl Roster {
@@ -162,7 +134,7 @@ impl Roster {
         if let Some(name) = &choice.set {
             return playing().find(|d| d.is_called(name));
         }
-        let watched = choice.watched.as_ref().and_then(|on| playing().find(|d| d.is_tv() && on.is(d)));
+        let watched = choice.watched.as_ref().and_then(|on| playing().find(|d| d.is_tv() && on.is(&d.spot())));
         let last = || choice.last.as_deref().and_then(|name| playing().find(|d| d.is_called(name)));
         watched.or_else(last).or_else(|| playing().find(|d| d.is_tv())).or_else(|| playing().next())
     }
@@ -175,10 +147,10 @@ impl Roster {
         }
         let tvs = || self.nearest().filter(|d| d.is_tv());
         if let Some(on) = &choice.watched {
-            return tvs().find(|d| on.is(d));
+            return tvs().find(|d| on.is(&d.spot()));
         }
         let last = choice.last.as_deref().and_then(|name| tvs().find(|d| d.is_called(name)));
-        let seen = || choice.seen.as_ref().and_then(|seen| tvs().find(|d| seen.is(d)));
+        let seen = || choice.seen.as_ref().and_then(|seen| tvs().find(|d| seen.is(&d.spot())));
         tvs().find(|d| d.plays()).filter(|_| last.is_none()).or(last).or_else(seen).or_else(|| tvs().next())
     }
 
@@ -216,15 +188,10 @@ mod tests {
     }
 
     #[test]
-    fn a_box_and_the_tv_on_it_are_told_by_their_address_or_else_by_a_word() {
-        for (a, b, same) in [("Nvidia Shield", "SHIELD", true), ("Apple TV", "Living room Apple TV", true), ("Android TV", "BRAVIA 4K VH22", false), ("Apple TV", "Android TV", false), ("", "", false)] {
-            assert_eq!(share_a_word(a, b), same, "{a} and {b}");
-        }
-        let at = |address: &str| Spot { address: address.into(), name: "Nvidia Shield".into() };
-        let tv = |name: &str| Device { home: Some(([192, 168, 1, 28], 44673).into()), ..device(name, "", false) };
-        assert!(at("192.168.1.28").is(&tv("Living room")) && !at("192.168.1.29").is(&tv("SHIELD")));
-        assert!(at("shield.local").is(&tv("SHIELD")) && at("192.168.1.28").is(&device("SHIELD", "android_tv", false)), "with a name for the address, or none");
-        assert_eq!(Spot::read(&Spot { address: "192.168.1.28".into(), name: "Living room TV".into() }.write()).unwrap().name, "Living room TV");
+    fn a_tv_at_home_is_known_by_its_address_and_one_the_server_lists_by_its_name() {
+        let tv = Device { home: Some(([192, 168, 1, 28], 44673).into()), ..device("Living room", "", false) };
+        assert!(Spot::new("192.168.1.28", "Nvidia Shield").is(&tv.spot()) && !Spot::new("192.168.1.29", "Living room").is(&tv.spot()));
+        assert!(Spot::new("192.168.1.28", "Nvidia Shield").is(&device("SHIELD", "android_tv", false).spot()));
     }
 
     #[test]

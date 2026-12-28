@@ -10,7 +10,7 @@ use tokio::sync::{mpsc, watch};
 
 pub const FAKE_HOST: &str = "host";
 
-pub static FAKE_GLOBAL: Spec = Spec { id: "fake-global", name: "Fake", trademark: Trademark::None, icon: "", fields: &[], address: None, provides: Provides { global: true, actions: &[TargetKind::Script, TargetKind::Button, TargetKind::Scene], ..Provides::NOTHING }, pairing: None, many: false, taught: None };
+pub static FAKE_GLOBAL: Spec = Spec { id: "fake-global", name: "Fake", trademark: Trademark::None, icon: "", fields: &[], address: None, provides: Provides { global: true, actions: &[TargetKind::Script, TargetKind::Button, TargetKind::Scene], ..Provides::NOTHING }, pairing: None, many: false, taught: None, apps: &[] };
 pub static FAKE_PLAYER: Spec = Spec {
     id: "fake-player",
     name: "Fake",
@@ -22,6 +22,7 @@ pub static FAKE_PLAYER: Spec = Spec {
     pairing: None,
     many: false,
     taught: None,
+    apps: &[],
 };
 
 pub const FAKE_PAIRABLE_CREDENTIAL: &str = "credential";
@@ -35,10 +36,11 @@ pub static FAKE_PAIRABLE: Spec = Spec {
         Field { key: FAKE_PAIRABLE_CREDENTIAL, label: "Credential", kind: FieldKind::Credential, required: false, default: None },
     ],
     provides: Provides { remote: true, ui: true, power: true, links: true, ..Provides::NOTHING },
-    address: None,
+    address: Some(FAKE_HOST),
     pairing: Some(Pairing::Typed { code_len: 6 }),
     many: false,
     taught: None,
+    apps: &[],
 };
 
 /// A device by itself: global volume, inputs and power, taught its keys, and there may be several.
@@ -53,10 +55,14 @@ pub static FAKE_DEVICE: Spec = Spec {
     pairing: None,
     many: true,
     taught: Some(Taught { keys: &[TaughtKey { id: "up", label: "Up", section: "Arrows" }, TaughtKey { id: "down", label: "Down", section: "" }] }),
+    apps: &[],
 };
 
 /// A device whose inputs bring their own buttons, as activities do.
-pub static FAKE_OWN_KEYS: Spec = Spec { id: "fake-own-keys", name: "Own keys", trademark: Trademark::None, icon: "", fields: &[], address: None, provides: Provides { remote: true, source: true, power: true, own_keys: true, ..Provides::NOTHING }, pairing: None, many: false, taught: None };
+pub static FAKE_OWN_KEYS: Spec = Spec { id: "fake-own-keys", name: "Own keys", trademark: Trademark::None, icon: "", fields: &[], address: None, provides: Provides { remote: true, source: true, power: true, own_keys: true, ..Provides::NOTHING }, pairing: None, many: false, taught: None, apps: &[] };
+
+/// A driver of an app that runs on boxes, as a media server's is.
+pub static FAKE_APP: Spec = Spec { id: "fake-app", name: "Films", trademark: Trademark::None, icon: "", fields: &[], address: None, provides: Provides { remote: true, ui: true, ..Provides::NOTHING }, pairing: None, many: false, taught: None, apps: &["org.example.films"] };
 
 #[derive(Clone)]
 pub struct FakeDriver(Arc<Inner>);
@@ -313,6 +319,7 @@ impl Fakes {
                     k if k == FAKE_PAIRABLE.id => &FAKE_PAIRABLE,
                     k if k == FAKE_DEVICE.id => &FAKE_DEVICE,
                     k if k == FAKE_OWN_KEYS.id => &FAKE_OWN_KEYS,
+                    k if k == FAKE_APP.id => &FAKE_APP,
                     _ => &FAKE_PLAYER,
                 };
                 let fake = FakeDriver::new(spec);
@@ -322,7 +329,7 @@ impl Fakes {
                 Arc::new(fake)
             })
         };
-        Registry::new().with(&FAKE_GLOBAL, start(self.clone())).with(&FAKE_PLAYER, start(self.clone())).with(&FAKE_PAIRABLE, start(self.clone())).with(&FAKE_DEVICE, start(self.clone())).with(&FAKE_OWN_KEYS, start(self.clone()))
+        Registry::new().with(&FAKE_GLOBAL, start(self.clone())).with(&FAKE_PLAYER, start(self.clone())).with(&FAKE_PAIRABLE, start(self.clone())).with(&FAKE_DEVICE, start(self.clone())).with(&FAKE_OWN_KEYS, start(self.clone())).with(&FAKE_APP, start(self.clone()))
     }
 
     pub fn get(&self, kind: &str) -> FakeDriver {

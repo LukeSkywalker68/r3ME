@@ -162,7 +162,7 @@ async fn the_screen_shows_the_track_and_moves_with_it() {
     until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.title == "Teardrop")).await;
     d.source("").unwrap().send(SourceIntent::Select("Optical In".into()));
     let s = until(&mut stage, |s| s.media.is_none()).await;
-    assert_eq!(s.app, Some(App { name: "Optical In".into() }), "an input plays without saying what");
+    assert_eq!(s.app, Some(App { name: "Optical In".into(), ..App::default() }), "an input plays without saying what");
     fake.with(|s| s.state = 0);
     until(&mut stage, |s| *s == Stage::default()).await;
 }

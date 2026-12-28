@@ -4,7 +4,7 @@
   },
   "version": "0.9.0",
   "description": {
-    "en": "A home theater remote: receiver volume and inputs, your Silo library, streamers, TV boxes and infrared."
+    "en": "A home theater remote: receiver volume and inputs, your Silo, Plex, Jellyfin, Emby, Stremio or Nuvio library, streamers, TV boxes and infrared."
   },
   "developer": {
     "name": "Jack Hric"

@@ -316,6 +316,8 @@ pub(crate) fn apply_now(app: &AppWindow, m: &Model) {
     app.global::<Control>().set_input(name.into());
     app.global::<Control>().set_switching(m.switching);
     app.global::<Control>().set_app(m.app.as_str().into());
+    app.global::<Control>().set_app_mark(m.app_mark.map_or("", |a| a.path).into());
+    app.global::<Control>().set_app_tint(m.app_mark.map_or_else(slint::Color::default, |a| slint::Color::from_rgb_u8(a.rgb.0, a.rgb.1, a.rgb.2)));
     let icon = m.inputs.iter().find(|s| s.id == m.input).map_or_else(|| marks::guess(&m.input).path, |s| s.icon);
     app.global::<Control>().set_input_generic(icon == marks::GENERIC.path);
     app.global::<Control>().set_input_icon(icon.into());
@@ -383,6 +385,7 @@ pub(crate) fn apply_now(app: &AppWindow, m: &Model) {
     let gone = || if m.position > 0.0 { clock(m.position).into() } else { SharedString::new() };
     app.global::<Playback>().set_elapsed(times.as_ref().map_or_else(gone, |t| t.elapsed.as_str().into()));
     app.global::<Playback>().set_has_length(known || m.title.is_empty());
+    app.global::<Playback>().set_can_seek(m.seekable);
     app.global::<Playback>().set_has_audio(m.has_audio);
     app.global::<Playback>().set_has_subtitles(m.has_subtitles);
     app.global::<Playback>().set_time_left(times.as_ref().map_or_else(SharedString::new, |t| t.left.as_str().into()));

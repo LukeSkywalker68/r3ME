@@ -1,7 +1,7 @@
 //! Silo's lists, read as the wall wants them.
 
 use crate::api::{escape, Api, Result};
-use crate::browser::{Card, Contents, Kind, Open, Place, Want, PAGE};
+use crate::browser::{scope, Card, Contents, Kind, Open, Place, Want, PAGE};
 use crate::entry;
 use crate::labels;
 use crate::wire::{Episode, HomeLayout, Item, Letters, Page, Season, UserLibrary};
@@ -55,7 +55,7 @@ pub async fn home(api: &Api) -> Result<Contents> {
 
 /// A library as a tile: its own picture, or else one of its newest titles'.
 async fn library_tile(api: &Api, l: UserLibrary, kind: Kind) -> Card {
-    let query = [("library_id", l.id.as_str()), ("type", kind.scope()), ("sort", "-added_at"), ("limit", NEWEST), ("poster_width", WALL_POSTER), ("backdrop_width", BIG_PICTURE)];
+    let query = [("library_id", l.id.as_str()), ("type", scope(kind)), ("sort", "-added_at"), ("limit", NEWEST), ("poster_width", WALL_POSTER), ("backdrop_width", BIG_PICTURE)];
     let newest: Page<Item> = api.get("/catalog", &query).await.map_err(|e| tracing::debug!("silo library {}: {e}", l.name)).unwrap_or_default();
     let meta = if newest.total > 0 { kind.count(newest.total) } else { String::new() };
     let name = l.name.clone();
@@ -156,11 +156,11 @@ fn whole(heading: &str, cards: Vec<Card>) -> Contents {
 }
 
 fn library_query(id: &str, kind: Kind) -> Vec<(&'static str, &str)> {
-    vec![("library_id", id), ("type", kind.scope()), ("sort", "title"), ("limit", PAGE_LIMIT), ("poster_width", WALL_POSTER)]
+    vec![("library_id", id), ("type", scope(kind)), ("sort", "title"), ("limit", PAGE_LIMIT), ("poster_width", WALL_POSTER)]
 }
 
 async fn library(api: &Api, id: &str, name: &str, kind: Kind) -> Result<Contents> {
-    let letters = serde_json::json!({ "library_id": id, "type": kind.scope() });
+    let letters = serde_json::json!({ "library_id": id, "type": scope(kind) });
     let query = library_query(id, kind);
     let letters = async {
         match api.abilities().letters {

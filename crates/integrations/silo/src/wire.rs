@@ -203,15 +203,7 @@ pub struct Episode {
 #[serde(default)]
 pub struct Letters {
     pub total: usize,
-    pub runs: Vec<Run>,
-}
-
-/// Consecutive titles under one letter, from `position` on.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(default)]
-pub struct Run {
-    pub letter: String,
-    pub position: usize,
+    pub runs: Vec<shelf::browser::Run>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

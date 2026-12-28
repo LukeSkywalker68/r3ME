@@ -5,8 +5,8 @@
 use crate::app::global::own_mark;
 use crate::app::logos::{self, Picture};
 use crate::app::swatch::{self, SWATCHES};
-use crate::app::integrations::{add_one, addable, global_driver, name_of, providers, role_kind, set_field, short, slot_choices, slot_drivers, spec_of, GLOBAL_ROLES};
-use host::config::{Binding, Modules, Role, Slot};
+use crate::app::integrations::{add_one, addable, global_driver, name_of, providers, role_kind, set_field, short, slot_drivers, spec_of, GLOBAL_ROLES};
+use host::config::{Binding, Modules, Role, Slot, NOTHING};
 use host::known::KnownTargets;
 use host::Host;
 use r3cui_sdk::api::{Driver, FieldKind, Health, Paired, Pairing, Target, TargetKind};
@@ -202,10 +202,14 @@ struct InputView {
     hidden: bool,
     /// Made by hand: it can be deleted, which an input the Inputs device lists cannot.
     custom: bool,
+    /// This and `ui`: `null` while it is left to r3cui, empty for nothing.
     remote: Option<String>,
     ui: Option<String>,
-    /// What has its buttons when nothing is picked, by name; `null` for nothing.
+    /// The Inputs device, by name, when the input brings its own buttons.
     own_keys: Option<String>,
+    /// What has its buttons and its screen while they are left to r3cui, by name; `null` for nothing.
+    own_remote: Option<String>,
+    own_screen: Option<String>,
     /// The ids of the mark and colour it was given; `null` for the ones it has by itself.
     icon: Option<String>,
     colour: Option<String>,
@@ -381,8 +385,24 @@ pub(crate) fn config(host: &Host, known: &KnownTargets, version: &str) -> Config
         .inputs()
         .into_iter()
         .map(|i| {
-            let (own, remotes) = slot_choices(host, Some(&i), Slot::Remote);
-            InputView { own_mark: own_mark(host, &i), own_keys: own.as_ref().map(|d| name_of(host, d)), remote: i.remote.filter(|r| own.as_ref() != Some(r)), id: i.id, name: i.name, hidden: i.hidden, custom: i.custom, ui: i.ui, icon: i.icon, colour: i.colour, remote_choices: choices(remotes), ui_choices: choices(slot_drivers(host, Slot::Ui)) }
+            let own = host.own_keys(&i).map(str::to_string);
+            let remotes = slot_drivers(host, Slot::Remote).into_iter().filter(|d| own.as_ref() != Some(d)).collect();
+            InputView {
+                own_mark: own_mark(host, &i),
+                own_keys: own.as_ref().map(|d| name_of(host, d)),
+                own_remote: host.own_remote(&i).map(|d| name_of(host, &d)),
+                own_screen: host.own_screen(&i).map(|d| name_of(host, &d)),
+                remote: i.keys,
+                id: i.id,
+                name: i.name,
+                hidden: i.hidden,
+                custom: i.custom,
+                ui: i.screen,
+                icon: i.icon,
+                colour: i.colour,
+                remote_choices: choices(remotes),
+                ui_choices: choices(slot_drivers(host, Slot::Ui)),
+            }
         })
         .collect();
     Config {
@@ -494,7 +514,7 @@ fn remove_logo(host: &Host, id: &str) -> Result<Modules, String> {
 }
 
 fn can_fill(host: &Host, slot: Slot, driver: Option<&str>) -> Result<(), String> {
-    match driver.filter(|d| !slot_drivers(host, slot).iter().any(|s| s == d)) {
+    match driver.filter(|d| *d != NOTHING && !slot_drivers(host, slot).iter().any(|s| s == d)) {
         Some(d) => Err(format!("{} cannot fill that slot", name_of(host, d))),
         None => Ok(()),
     }
@@ -610,7 +630,7 @@ mod tests {
         let (mut host, _fakes) = host();
         host.apply(add(&host, "fake-player").unwrap());
         assert!(add(&host, "fake-player").is_err(), "one of each");
-        assert_eq!(json_of(&host)["addable"].as_array().unwrap().iter().map(|k| &k["kind"]).collect::<Vec<_>>(), [&json!("fake-device"), &json!("fake-own-keys")], "but there can be several of a fake-device");
+        assert_eq!(json_of(&host)["addable"].as_array().unwrap().iter().map(|k| &k["kind"]).collect::<Vec<_>>(), [&json!("fake-device"), &json!("fake-own-keys"), &json!("fake-app")], "but there can be several of a fake-device");
         host.apply(remove(&host, "fake-player").unwrap());
         assert!(!host.modules().drivers.contains_key("fake-player"));
         for id in ["fake-device", "fake-device-2"] {
@@ -640,6 +660,15 @@ mod tests {
         let inputs = json_of(&host)["inputs"].clone();
         let id = inputs[0]["id"].as_str().unwrap().to_string();
         assert_eq!((&inputs[0]["name"], &inputs[0]["custom"], &inputs[0]["remote"], &inputs[0]["ui"]), (&json!("Shield"), &json!(true), &json!("fake-player"), &json!(null)));
+        assert_eq!(inputs[0]["own_screen"], json!("Fake"), "left to itself, its screen goes along with its buttons");
+        let mut screen = |to: Value| {
+            let patch: InputPatch = serde_json::from_value(json!({ "ui": to })).unwrap();
+            host.apply(input(&host, &id, &patch).unwrap());
+            (json_of(&host)["inputs"][0]["ui"].clone(), host.current(&id).unwrap().ui)
+        };
+        assert_eq!(screen(json!("")), (json!(""), None), "nothing at all");
+        assert_eq!(screen(json!("fake-player")), (json!("fake-player"), Some("fake-player".into())));
+        assert_eq!(screen(json!(null)), (json!(null), Some("fake-player".into())));
 
         let patch: InputPatch = serde_json::from_value(json!({ "name": "Shield TV", "hidden": true })).unwrap();
         host.apply(input(&host, &id, &patch).unwrap());

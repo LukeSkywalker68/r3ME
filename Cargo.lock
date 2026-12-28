@@ -2472,6 +2472,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
+name = "jellyfin"
+version = "0.9.0"
+dependencies = [
+ "jellyfin",
+ "r3cui-sdk",
+ "serde",
+ "serde_json",
+ "shelf",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "jni"
 version = "0.22.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3651,6 +3665,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
+name = "plex"
+version = "0.9.0"
+dependencies = [
+ "plex",
+ "r3cui-sdk",
+ "serde",
+ "serde_json",
+ "shelf",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "png"
 version = "0.18.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3898,9 +3926,11 @@ dependencies = [
  "i18n",
  "image",
  "infrared",
+ "jellyfin",
  "kodi",
  "libc",
  "marks",
+ "plex",
  "qrcode",
  "r3ctl",
  "r3cui-bridge",
@@ -3914,6 +3944,7 @@ dependencies = [
  "silo",
  "slint",
  "statistics",
+ "stremio",
  "tokio",
  "tokio-tungstenite",
  "tracing",
@@ -4488,6 +4519,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "shelf"
+version = "0.9.0"
+dependencies = [
+ "getrandom 0.2.17",
+ "r3cui-sdk",
+ "serde",
+ "serde_json",
+ "shelf",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "ureq",
+]
+
+[[package]]
 name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4518,11 +4564,11 @@ name = "silo"
 version = "0.9.0"
 dependencies = [
  "base64 0.22.1",
- "getrandom 0.2.17",
  "r3cui-sdk",
  "ring",
  "serde",
  "serde_json",
+ "shelf",
  "silo",
  "socket2",
  "thiserror 2.0.21",
@@ -4873,6 +4919,20 @@ dependencies = [
  "serde_json",
  "tracing",
  "ureq",
+]
+
+[[package]]
+name = "stremio"
+version = "0.9.0"
+dependencies = [
+ "r3cui-sdk",
+ "serde",
+ "serde_json",
+ "shelf",
+ "stremio",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

@@ -42,15 +42,18 @@ export component MarkView inherits Rectangle {
 
     // While the input is still switching, a faint sheen sweeps across the mark.
     property <float> sheen: mod(animation-tick() / 1400ms, 1.0) * 1.6 - 0.3;
-    property <bool> art: Art.is(Control.input-icon);
+    // The app in front on the input's screen is what is on, so its logo stands for the input's own mark.
+    property <bool> of-app: Control.app-mark != "";
+    property <string> mark: root.of-app ? Control.app-mark : Control.input-icon;
+    property <bool> art: Art.is(root.mark);
     if !root.no-inputs && !root.art: Path {
         y: Layout.centring + 330px;
         width: 140px;
         height: 140px;
         viewbox-width: 24;
         viewbox-height: 24;
-        commands: Control.input-icon;
-        fill: !Control.switching ? Theme.t2-muted : @linear-gradient(110deg,
+        commands: root.mark;
+        fill: root.of-app ? Control.app-tint : !Control.switching ? Theme.t2-muted : @linear-gradient(110deg,
             Theme.t2-muted 0%,
             Theme.t2-muted clamp(parent.sheen - 0.18, 0, 1) * 100%,
             #9DA3A6 clamp(parent.sheen, 0, 1) * 100%,
@@ -63,7 +66,7 @@ export component MarkView inherits Rectangle {
         size: 140px;
         across: 280px;
         alone: true;
-        commands: Control.input-icon;
+        commands: root.mark;
     }
     if !root.no-inputs && root.art && Control.switching: Spinner {
         y: Layout.centring + 506px;

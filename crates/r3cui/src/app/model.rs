@@ -48,8 +48,11 @@ pub(crate) struct Model {
     /// There are tracks to pick from.
     pub has_audio: bool,
     pub has_subtitles: bool,
-    /// The app in front on the input's screen slot, when it has one.
+    /// It can be told to go to another place in it.
+    pub seekable: bool,
+    /// The app in front on the input's screen slot, when it has one, and its logo.
     pub app: String,
+    pub app_mark: Option<&'static marks::App>,
     pub battery: i32,
     /// On the dock or a cable.
     pub charging: bool,

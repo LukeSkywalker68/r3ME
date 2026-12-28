@@ -34,22 +34,18 @@ pub fn stage(state: &Value, player: &Player, at: Instant) -> Stage {
     let track = if own { own_track(state, player) } else { others_track(state, kind, player) };
     let millis = |v: &Value| Duration::from_millis(number(v).unwrap_or(0.0).max(0.0) as u64);
     let media = track.map(|t| Media {
-        title: t.title,
         subtitle: [t.artist, t.album].into_iter().flatten().collect::<Vec<_>>().join(" · "),
         paused: now != PLAYING,
         position: millis(&state["position"]),
         measured_at: at,
         total: millis(&state["duration"]),
+        seekable: true,
         format: t.format,
         poster: t.cover.unwrap_or_default(),
-        backdrop: String::new(),
-        audio: Vec::new(),
-        audio_current: None,
-        subtitles: Vec::new(),
-        subtitle_current: None,
+        ..Media::titled(t.title)
     });
     let by = text(&info["playTypeSubtitle"]).filter(|name| !own && !name.eq_ignore_ascii_case(LOCAL));
-    Stage { media, app: by.map(|name| App { name: name.to_string() }), ..Stage::default() }
+    Stage { media, app: by.map(|name| App { name: name.to_string(), ..App::default() }), ..Stage::default() }
 }
 
 struct Track {
@@ -199,7 +195,7 @@ mod tests {
         let m = s.media.unwrap();
         assert_eq!((m.title.as_str(), m.subtitle.as_str(), m.format.as_str()), ("Murders In the Rue Morgue", "Iron Maiden · Killers", "AAC 44.1 kHz / 16 bit"));
         assert_eq!(m.poster, "http://192.168.1.50:9529/SystemSettings/getItemSettingIcon?iconName=538f.png&type=1", "its storage cannot be read from here");
-        assert_eq!(s.app, Some(App { name: "AirPlay".into() }));
+        assert_eq!(s.app, Some(App { name: "AirPlay".into(), ..App::default() }));
 
         let app = other(8, "Apple Music", track, json!("/ZidooControlCenter/Apps/getAppIcon?packageName=com.apple.android.music"), json!("/SystemSettings/getItemSettingIcon?iconName=1440845421&type=1"));
         let m = shown(app.clone()).media.unwrap();
@@ -222,7 +218,7 @@ mod tests {
     #[test]
     fn an_input_names_itself_and_no_track() {
         let s = shown(other(2, "Optical In", json!({ "audioSampleRate": 0, "songId": "" }), json!("/SystemSettings/getItemSettingIcon?iconName=musicplay_logo_optical.png"), Value::Null));
-        assert_eq!((s.media, s.app), (None, Some(App { name: "Optical In".into() })));
+        assert_eq!((s.media, s.app), (None, Some(App { name: "Optical In".into(), ..App::default() })));
     }
 
     #[test]

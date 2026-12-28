@@ -948,6 +948,14 @@ msgid "Developer access (ADB)"
 msgstr "Utvecklaråtkomst (ADB)"
 
 #: src/app/integrations.rs
+msgid "Its own buttons"
+msgstr "Dess egna knappar"
+
+#: src/app/integrations.rs
+msgid "Nothing"
+msgstr "Ingen åtgärd"
+
+#: src/app/integrations.rs
 msgid "Add Home Assistant first"
 msgstr "Lägg först till Home Assistant"
 
@@ -1064,10 +1072,6 @@ msgid "Hidden"
 msgstr "Dold"
 
 #: src/app/integrations.rs
-msgid "Nothing"
-msgstr "Ingen åtgärd"
-
-#: src/app/integrations.rs
 msgid "Show in the list"
 msgstr "Visa i listan"
 
@@ -1110,10 +1114,6 @@ msgstr "Ge den ett namn först"
 #: src/app/integrations.rs
 msgid "Delete {}?"
 msgstr "Radera {}?"
-
-#: src/app/integrations.rs
-msgid "Its own buttons"
-msgstr "Dess egna knappar"
 
 #: src/app/integrations.rs
 msgid "Holding {} keeps changing channel. An action takes that hold; a tap still does what it always did."
