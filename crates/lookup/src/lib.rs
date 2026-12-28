@@ -19,6 +19,14 @@ pub struct NoAnswer;
 
 pub type Found = Result<Option<String>, NoAnswer>;
 
+/// The cover of a song.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cover {
+    pub address: String,
+    /// It is surely this song's: by whose the song is, or how long. Otherwise it goes by the name alone.
+    pub is_sure: bool,
+}
+
 /// An app as its store shows it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Listing {
@@ -41,17 +49,29 @@ pub fn app_store_icon(bundle: &str) -> Found {
 }
 
 /// The cover of the album a song is on. Any album with the song will do, if the one named is not to be found. A music video
-/// has that of its song: it may name that, and whose it is, in ways of its own.
-pub fn cover(title: &str, artist: &str, album: &str) -> Found {
+/// has that of its song: it may name that, and whose it is, in ways of its own. Where nobody says whose the song is, it goes
+/// by its name, and by its `length` if that is known, which is zero otherwise.
+pub fn cover(title: &str, artist: &str, album: &str, length: Duration) -> Result<Option<Cover>, NoAnswer> {
     for (title, artist) in readings(title, artist) {
         let words = format!("{artist} {}", bare(&title));
         let answer = read(&place("R3CUI_DEEZER", DEEZER), &[("q", &words), ("limit", "25")])?;
         let found = answer.map_or(Ok(None), |answer| cover_among(&answer, &title, &artist, album))?;
-        if found.is_some() {
-            return Ok(found);
+        if let Some(address) = found {
+            return Ok(Some(Cover { address, is_sure: true }));
         }
     }
-    Ok(None)
+    let title = without_video(title);
+    if !by_whom(artist).is_empty() || plain(&title).is_empty() {
+        return Ok(None);
+    }
+    let answer = read(&place("R3CUI_DEEZER", DEEZER), &[("q", &bare(&title)), ("limit", "100")])?;
+    answer.map_or(Ok(None), |answer| cover_by_name(&answer, &title, length))
+}
+
+/// Whether two titles are of the same song, as far as they can tell.
+pub fn is_same_title(a: &str, b: &str) -> bool {
+    let (a, b) = (plain(&without_video(a)), plain(&without_video(b)));
+    !a.is_empty() && a == b
 }
 
 /// What song this may be, and whose: "Santana - Oye Como Va (Official Video)" names both in its title.
@@ -190,11 +210,60 @@ fn plain(name: &str) -> String {
     bare(name).chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
 
-/// The cover of the first song in Deezer's answer that is this one, on the album named before any other. An answer without
-/// a list is none: it says so when it is asked too much, or is busy.
+/// The songs in Deezer's answer that have a cover. An answer without a list is none: it says so when it is asked too much, or
+/// is busy.
+fn songs_in(answer: &str) -> Result<Vec<Value>, NoAnswer> {
+    let mut answer: Value = serde_json::from_str(answer).map_err(|_| NoAnswer)?;
+    let all = answer["data"].as_array_mut().ok_or(NoAnswer)?;
+    Ok(std::mem::take(all).into_iter().filter(|song| picture(song).is_some()).collect())
+}
+
+fn picture(song: &Value) -> Option<String> {
+    ["cover_big", "cover_xl", "cover_medium"].iter().find_map(|k| song["album"][k].as_str()).filter(|a| is_web(a)).map(str::to_string)
+}
+
+/// By how many seconds the length Deezer has for a song may be off: it leaves off the part of a second, and now and then more.
+/// Of thirty well-known songs with names that many share, tried in December 2026, 24 were found by this and `rank`, and no
+/// wrong one. Those of others that were as long by chance were not half as well known as the best known of that name.
+const AS_LONG: std::ops::RangeInclusive<f64> = -1.1..=0.7;
+/// Less than this says nothing of how well known a song is.
+const HARDLY_KNOWN: u64 = 200_000;
+
+/// The cover of the song that goes by this name, when it can only be that one: it is as long and well known, which is sure, or
+/// it is by far the best known of all that are called so. Several share many a name, and rather none than a wrong one.
+fn cover_by_name(answer: &str, title: &str, length: Duration) -> Result<Option<Cover>, NoAnswer> {
+    let called = |song: &Value| song["title"].as_str().unwrap_or_default().trim().to_string();
+    let same: Vec<Value> = songs_in(answer)?.into_iter().filter(|song| plain(&called(song)) == plain(title)).collect();
+    // A remix or a live one says so, and is meant only if the title says it as well.
+    let is_version = |song: &&Value| called(song).contains(['(', '[']) && !title.contains(['(', '[']);
+    let (versions, own): (Vec<&Value>, Vec<&Value>) = same.iter().partition(is_version);
+    let half_as_known = own.iter().map(|song| rank(song)).max().unwrap_or_default() / 2;
+    let is_it = |song: &&&Value| {
+        let as_long = !length.is_zero() && song["duration"].as_f64().is_some_and(|d| AS_LONG.contains(&(d - length.as_secs_f64())));
+        as_long && rank(song) >= half_as_known.max(HARDLY_KNOWN)
+    };
+    let sure = own.iter().filter(is_it).max_by_key(|song| rank(song)).copied();
+    let its_letters = || own.iter().filter(|song| called(song) == title.trim()).copied().collect::<Vec<_>>();
+    let found = sure.or_else(|| best_known(if own.is_empty() { &versions } else { &own })).or_else(|| best_known(&its_letters()));
+    Ok(found.and_then(picture).map(|address| Cover { address, is_sure: sure.is_some() }))
+}
+
+/// How well known a song is, up to a million.
+fn rank(song: &Value) -> u64 {
+    song["rank"].as_u64().unwrap_or_default()
+}
+
+/// The best known of these songs, if none of another artist comes near.
+fn best_known<'a>(songs: &[&'a Value]) -> Option<&'a Value> {
+    let best = songs.iter().max_by_key(|song| rank(song)).copied()?;
+    let by = |song: &Value| plain(song["artist"]["name"].as_str().unwrap_or_default());
+    let next = songs.iter().filter(|song| by(song) != by(best)).map(|song| rank(song)).max();
+    next.is_none_or(|next| rank(best) >= next + HARDLY_KNOWN || rank(best) >= next * 2).then_some(best)
+}
+
+/// The cover of the first song in Deezer's answer that is this one, on the album named before any other.
 fn cover_among(answer: &str, title: &str, artist: &str, album: &str) -> Found {
-    let answer: Value = serde_json::from_str(answer).map_err(|_| NoAnswer)?;
-    let all = answer["data"].as_array().ok_or(NoAnswer)?;
+    let all = songs_in(answer)?;
     let (title, artist, album) = (plain(title), plain(artist), plain(album));
     let is_it = |song: &&Value| {
         let (other, by) = (plain(song["title"].as_str().unwrap_or_default()), plain(song["artist"]["name"].as_str().unwrap_or_default()));
@@ -202,8 +271,7 @@ fn cover_among(answer: &str, title: &str, artist: &str, album: &str) -> Found {
         let same_artist = !by.is_empty() && (artist.contains(&by) || by.contains(&artist));
         other == title && same_artist || format!("{other}{by}") == format!("{title}{artist}")
     };
-    let picture = |song: &Value| ["cover_big", "cover_xl", "cover_medium"].iter().find_map(|k| song["album"][k].as_str()).filter(|a| is_web(a)).map(str::to_string);
-    let songs: Vec<&Value> = all.iter().filter(is_it).filter(|s| picture(s).is_some()).collect();
+    let songs: Vec<&Value> = all.iter().filter(is_it).collect();
     let on_it = |song: &&&Value| !album.is_empty() && plain(song["album"]["title"].as_str().unwrap_or_default()) == album;
     Ok(songs.iter().find(on_it).or(songs.first()).and_then(|s| picture(s)))
 }
@@ -295,6 +363,33 @@ mod tests {
     fn a_name_is_compared_by_its_letters() {
         assert_eq!((plain("You're the Inspiration (2003 Remaster)"), plain("(What's the Story)")), ("youretheinspiration".to_string(), "whatsthestory".to_string()));
         assert_eq!((bare("Leaves (feat. Young K)"), bare("Björk [Live] - 2001")), ("Leaves".to_string(), "Björk".to_string()));
-        assert_eq!((cover("", "Santana", ""), cover("Song", " ", "")), (Ok(None), Ok(None)), "there is nothing to look for");
+        assert_eq!((cover("", "Santana", "", Duration::ZERO), cover(" ", "", "", Duration::ZERO)), (Ok(None), Ok(None)), "there is nothing to look for");
+        assert!(is_same_title("Sports car", "Sports Car (Official Video)") && !is_same_title("Sports car", "Sports") && !is_same_title("", ""));
+    }
+
+    /// What is found by the name alone, of songs with their artists, how well known they are, and their lengths.
+    fn by_name(all: &[(&str, &str, u64, u64)], title: &str, seconds: f64) -> Option<(usize, bool)> {
+        let song = |(at, (title, artist, rank, long)): (usize, &(&str, &str, u64, u64))| json!({ "title": title, "artist": { "name": artist }, "rank": rank, "duration": long, "album": { "title": "", "cover_big": format!("https://c.example/{at}.jpg") } });
+        let answer = json!({ "data": all.iter().enumerate().map(song).collect::<Vec<_>>() }).to_string();
+        let found = cover_by_name(&answer, title, Duration::from_secs_f64(seconds)).unwrap();
+        found.map(|c| (c.address.trim_start_matches("https://c.example/").trim_end_matches(".jpg").parse().unwrap(), c.is_sure))
+    }
+
+    #[test]
+    fn a_song_that_nobody_says_whose_it_is_goes_by_its_name_when_that_is_enough() {
+        // As Deezer had them in December 2026.
+        let housewife = [("Housewife", "Tate McRae", 998_000, 208), ("Housewife", "Tanlines", 652_000, 188), ("Housewife (Slowed)", "Somebody", 999_000, 246), ("Housewives", "Another", 999_999, 208)];
+        assert_eq!(by_name(&housewife, "Housewife", 0.0), Some((0, false)), "by far the best known");
+        assert_eq!((by_name(&housewife, "Housewife", 208.8), by_name(&housewife, "Housewife", 188.4), by_name(&housewife, "Housewife", 400.0)), (Some((0, true)), Some((1, true)), Some((0, false))), "it is as long; and a video is not");
+        assert_eq!((by_name(&housewife, "Housewife", 246.0), by_name(&housewife, "Housewife (Slowed)", 246.0)), (Some((0, false)), Some((2, true))), "another version only if it says so");
+        let hello = [("Hello", "No Limit", 991_000, 196), ("Hello", "Adele", 861_000, 295)];
+        assert_eq!((by_name(&hello, "Hello", 0.0), by_name(&hello, "Hello", 295.5)), (None, Some((1, true))), "rather none than a wrong one");
+        let creep = [("Creep", "Stone Temple Pilots", 635_000, 332), ("Creep", "Radiohead", 978_000, 238), ("Creep", "Macy Gray", 473_000, 258)];
+        assert_eq!(by_name(&creep, "Creep", 258.6), Some((1, false)), "a stranger's that happens to be as long");
+        assert_eq!(by_name(&[("Tidewater", "One", 100_000, 254), ("Tidewater", "Another", 90_000, 181)], "Tidewater", 254.4), None, "nor when nobody knows either");
+        let stay = [("Stay", "Rihanna", 922_000, 241), ("STAY", "The Kid LAROI", 905_000, 140), ("Stay", "Zedd", 688_000, 210)];
+        assert_eq!((by_name(&stay, "STAY", 0.0), by_name(&stay, "Stay", 0.0), by_name(&stay, "stay", 0.0)), (Some((1, false)), Some((0, false)), None), "by the way it is written");
+        assert_eq!((by_name(&[("Mundo", "Somebody", 100, 0)], "Mundo", 0.0), by_name(&[], "Mundo", 0.0)), (Some((0, false)), None), "there is no other");
+        assert_eq!(cover_by_name(r#"{"error":{"code":4}}"#, "Mundo", Duration::ZERO), Err(NoAnswer));
     }
 }

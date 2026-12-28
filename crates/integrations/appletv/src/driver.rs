@@ -413,6 +413,7 @@ async fn show(mut state: watch::Receiver<TvState>, mut opened: mpsc::UnboundedRe
 fn stage_of(s: &TvState, front: Option<&str>) -> Stage {
     let Some(playing) = s.playing.as_ref().filter(|_| s.on() != Some(false)) else { return Stage { front: front.map(str::to_string), ..Stage::default() } };
     let app = playing.app.as_deref().map(|id| App { id: id.into(), name: app_name(id) });
+    let is_music = playing.app.as_deref().is_some_and(|id| MUSIC.contains(&id));
     let media = Media {
         subtitle: app.as_ref().map(|a| a.name.clone()).unwrap_or_default(),
         paused: playing.paused,
@@ -421,6 +422,9 @@ fn stage_of(s: &TvState, front: Option<&str>) -> Stage {
         total: playing.total,
         seekable: true,
         poster: playing.artwork.as_deref().map(data_address).unwrap_or_default(),
+        // Nobody says whose it is.
+        song: is_music.then(Song::default),
+        poster_in_doubt: is_music && playing.is_former,
         ..Media::titled(&playing.title)
     };
     let front = front.filter(|front| playing.app.as_deref() != Some(*front)).map(str::to_string);
@@ -442,6 +446,9 @@ fn data_address(image: &[u8]) -> String {
     }
     out
 }
+
+/// Those that play songs, whose cover may be looked for by their name.
+const MUSIC: &[&str] = &["com.spotify.client", "com.aspiro.TIDAL"];
 
 /// What plays from another device: no app to open.
 const AIRPLAY: &str = "com.apple.TVAirPlay";
@@ -637,6 +644,25 @@ mod tests {
         tv.stop();
         let after = until(&mut stage, |s| s.media.is_none()).await;
         assert_eq!((after.app, after.front.as_deref()), (None, Some("com.apple.TVWatchList")), "the last one known of, which may have been left");
+    }
+
+    #[tokio::test]
+    async fn a_song_whose_picture_is_that_of_the_one_before_is_looked_for_by_its_name() {
+        let (tv, credentials) = paired().await;
+        let d = driver(&tv, &credentials).await;
+        let mut stage = d.ui().unwrap().view.clone();
+        let play = |app: &str, title: &str, picture: &[u8]| tv.play(FakePlaying { title: title.into(), app: app.into(), total_seconds: 165.0, position_seconds: 1.0, paused: false, artwork: Some(picture.to_vec()) });
+        for (app, title, picture, is_music, in_doubt) in [
+            ("com.spotify.client", "Midnight Sun", &b"one"[..], true, false),
+            ("com.spotify.client", "Sports car", b"one", true, true),
+            ("com.spotify.client", "Sports car", b"two", true, false),
+            ("com.apple.TVWatchList", "Severance", b"two", false, false),
+        ] {
+            play(app, title, picture);
+            let address = data_address(picture);
+            let on = until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.title == title && m.poster == address)).await.media.unwrap();
+            assert_eq!((on.song, on.poster_in_doubt, on.total), (is_music.then(Song::default), in_doubt, Duration::from_secs(165)), "{title}, {address}");
+        }
     }
 
     #[tokio::test]

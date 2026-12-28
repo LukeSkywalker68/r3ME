@@ -110,8 +110,12 @@ What a TV box shows depends on the app in front of it:
 A Shield or Android TV does not say how long a title in Netflix or YouTube is, so there is no bar for those.
 
 Some songs come without a cover: those in Spotify, TIDAL and other music apps on a Shield or Android TV, and some on an Eversolo
-or a Denon. The remote then looks one up by the artist and the title, at Deezer, and sends nothing else there. A music video, as
-Spotify can play them on a TV, gets the cover of its song.
+or a Denon. The remote then looks one up by the artist and the title, at Deezer, and sends nothing else there.
+
+Spotify's music videos on a Shield, and everything in Spotify or TIDAL on an Apple TV, come without the artist. The remote then
+goes by the title, and on an Apple TV by the length too. Where several well-known songs share a title, such as "Hello", it can
+stay without a cover, as that is better than a wrong one. If you play the song itself first and then switch to its video, it is
+sure.
 
 ### Three looks to choose from
 

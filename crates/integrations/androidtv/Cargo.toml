@@ -43,3 +43,7 @@ required-features = ["testing"]
 [[example]]
 name = "fake-androidtv"
 required-features = ["testing"]
+
+[[example]]
+name = "atv-says"
+required-features = ["testing"]

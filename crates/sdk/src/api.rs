@@ -202,13 +202,17 @@ pub struct Media {
     pub on: Option<Spot>,
     /// Who watches it, when that is somebody else than whom the remote is for; else empty.
     pub viewer: String,
-    /// Whose music it is, for its cover to be found by while there is no `poster`. `None` for what is no music.
+    /// Whose music it is, for its cover to be found by while there is no `poster`, or where nobody says whose it is: then the
+    /// `poster` is not taken on trust. `None` for what is no music.
     pub song: Option<Song>,
+    /// The `poster` may be that of the song before: a cover that is found for this one goes before it.
+    pub poster_in_doubt: bool,
 }
 
 /// A piece of music, beside its title.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct Song {
+    /// Empty when nobody says whose it is, as is `album`.
     pub artist: String,
     /// Empty when it is not known.
     pub album: String,
@@ -235,6 +239,7 @@ impl Media {
             on: None,
             viewer: String::new(),
             song: None,
+            poster_in_doubt: false,
         }
     }
 

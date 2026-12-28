@@ -108,6 +108,10 @@ pub(crate) fn poster_pixels(img: &image::DynamicImage) -> Pixels {
     };
     pixels(cut.to_rgba8())
 }
+/// Whether a picture is a still of a video and not the cover of an album.
+pub(crate) fn is_still(img: &image::DynamicImage) -> bool {
+    img.width() * 2 > img.height() * 3
+}
 /// A picture of the library, at the size it is drawn. There are many, so no alpha channel.
 pub(crate) type LibraryPicture = slint::SharedPixelBuffer<slint::Rgb8Pixel>;
 
@@ -290,6 +294,8 @@ mod tests {
         assert_eq!((size(400, 600), size(300, 400)), (POSTER_SIZE, POSTER_SIZE));
         assert_eq!((size(500, 500), size(640, 600)), ((480, 480), (480, 480)), "the cover of an album is not cut to a poster");
         assert_eq!((size(1280, 720), size(480, 360), size(1920, 600)), ((816, 459), (768, 576), (816, 408)));
+        let is_still = |w, h| is_still(&image::DynamicImage::new_rgb8(w, h));
+        assert_eq!((is_still(1280, 720), is_still(600, 600), is_still(700, 500)), (true, false, false));
     }
 
     /// A red picture with a blue edge of a tenth all round.

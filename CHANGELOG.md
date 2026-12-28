@@ -3,6 +3,14 @@
 R3ME, the Remote 3 Media Edition, began on 27 December 2026 as a fork of [r3cui](https://github.com/jackhric/r3cui) by jackhric, from its version 0.7.0. This is what changed since then.
 What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
+## 0.14.1 (28 December 2026)
+
+### Fixed
+
+- **Covers:** Spotify's music videos on a Shield have a cover now. Spotify does not say there whose the song is, so it is found by its title.
+- **Covers:** On an Apple TV, a song in Spotify or TIDAL no longer keeps the picture of the song before it, or a still of its video.
+- **Covers:** Where several well-known songs share a title and nothing tells which it is, the app's logo stays rather than a wrong cover.
+
 ## 0.14.0 (28 December 2026)
 
 ### New

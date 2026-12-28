@@ -160,8 +160,20 @@ fn of_anything(description: &str) -> (String, String, Option<Song>) {
     (title.into(), subtitle.into(), None)
 }
 
+/// The title of one that is told twice, with nobody's name: "Sports car, Sports car, null". So Spotify does with a video, on
+/// a Shield in December 2026.
+fn told_twice(description: &str) -> Option<&str> {
+    let both = description.strip_suffix(", null")?;
+    let half = both.len().checked_sub(2)? / 2;
+    let (one, other) = (both.get(..half)?, both.get(half..)?.strip_prefix(", ")?);
+    (one == other && !one.is_empty() && one != "null").then_some(one)
+}
+
 /// Music comes as its title, its artists and its album.
 fn of_music(description: &str) -> (String, String, Option<Song>) {
+    if let Some(title) = told_twice(description) {
+        return (title.into(), String::new(), Some(Song::default()));
+    }
     // From both ends: a comma is likelier between the artists than in anything else.
     let (title, rest) = description.split_once(", ").unwrap_or((description, ""));
     let (artist, album) = rest.rsplit_once(", ").unwrap_or((rest, ""));
@@ -257,6 +269,10 @@ mod tests {
         assert_eq!(on("com.aspiro.tidal", "Oye Como Va, Santana, null"), ("Oye Como Va".into(), "Santana".into(), song("Santana", "")));
         assert_eq!(on("com.spotify.tv.android", "Santana - Oye Como Va, null, null"), ("Santana - Oye Como Va".into(), String::new(), song("", "")), "whose it is may be in its title");
         assert_eq!(on("com.example.films", "Hello, Dolly!, Gene Kelly, null"), ("Hello, Dolly!".into(), "Gene Kelly".into(), None), "a film is none");
+        for title in ["Sports car", "SexOnTheBeat", "Hello, Goodbye", "\u{00C9}lan"] {
+            assert_eq!(on("com.spotify.tv.android", &format!("{title}, {title}, null")), (title.into(), String::new(), song("", "")), "a video, which does not say whose it is");
+        }
+        assert_eq!(on("com.spotify.tv.android", "Talk Talk, Talk Talk, The Party's Over").2, song("Talk Talk", "The Party's Over"), "a song by those it is called after");
     }
 
     #[test]

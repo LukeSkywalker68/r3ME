@@ -669,14 +669,14 @@ impl Session<'_> {
     }
 
     /// Fetch the artwork whenever what's playing changes: the poster, and behind it the item's backdrop (the poster
-    /// again when it has none), blurred. A song that comes without a cover gets the one found by its name. Without either
-    /// the screen takes the colour of the app that plays it.
+    /// again when it has none), blurred. A song that comes without a cover, or with one that may not be its own, gets the one
+    /// found for it. Without either the screen takes the colour of the app that plays it.
     fn sync_poster(&mut self, weak: &slint::Weak<AppWindow>, media: Option<&Media>, app: Option<&marks::App>) {
         let now = Artwork::of(media, app);
         if now == self.front.artwork {
             return;
         }
-        let song = media.and_then(|m| Some((m.title.clone(), m.song.clone()?)));
+        let (song, in_doubt) = (media.and_then(song_of), media.is_some_and(|m| m.poster_in_doubt));
         let (url, own, fanart) = (now.url.clone(), now.tint, media.map(|m| m.backdrop.clone()).unwrap_or_default());
         self.front.artwork = now;
         // One asked for before may take longer, and is not to end up over this one.
@@ -684,9 +684,12 @@ impl Session<'_> {
         let weak = weak.clone();
         tokio::task::spawn_blocking(move || {
             let fetch = |u: &str| (!u.is_empty()).then(|| fetch_image(u).map_err(|e| tracing::warn!("artwork {}: {e:#}", crate::art::shown(u))).ok()).flatten();
-            // Also for one whose address leads nowhere.
-            let found = || song.and_then(|(title, song)| cover::find(&title, &song)).and_then(|at| fetch(&at));
-            let (poster, fanart) = (fetch(&url).or_else(found), fetch(&fanart));
+            let given = fetch(&url);
+            // One whose address leads nowhere has none, and what is wide is a still of the song's video.
+            let is_cover = given.as_ref().is_some_and(|p| !in_doubt && !(song.is_some() && crate::art::is_still(p)));
+            let found = song.filter(|(_, song, _)| !is_cover || song.artist.is_empty()).and_then(|(title, song, length)| cover::find(&title, &song, length));
+            let found = found.filter(|cover| cover.is_sure || !is_cover).and_then(|cover| fetch(&cover.address));
+            let (poster, fanart) = (found.or(given), fetch(&fanart));
             let backdrop = fanart.as_ref().or(poster.as_ref()).map(backdrop_pixels);
             let tint = poster.as_ref().and_then(vibrant::accent).or(own);
             let poster = poster.as_ref().map(poster_pixels);
@@ -707,8 +710,8 @@ impl Session<'_> {
 struct Artwork {
     /// Where its poster is.
     url: String,
-    /// While that is nowhere: the song to find a cover for, by its title.
-    song: Option<(String, Song)>,
+    /// While that is nowhere, or may not be its own: the song to find a cover for.
+    song: Option<(String, Song, Duration)>,
     /// And the colour that goes without any, of the app that plays it.
     tint: Option<(u8, u8, u8)>,
 }
@@ -716,11 +719,17 @@ struct Artwork {
 impl Artwork {
     fn of(media: Option<&Media>, app: Option<&marks::App>) -> Self {
         let Some(m) = media else { return Self::default() };
-        if !m.poster.is_empty() {
+        // Where nobody says whose the song is, the picture is not taken on trust either.
+        if !m.poster.is_empty() && !m.poster_in_doubt && m.song.as_ref().is_none_or(|s| !s.artist.is_empty()) {
             return Self { url: m.poster.clone(), ..Self::default() };
         }
-        Self { url: String::new(), song: m.song.clone().map(|s| (m.title.clone(), s)), tint: app.map(|a| a.rgb) }
+        Self { url: m.poster.clone(), song: song_of(m), tint: app.map(|a| a.rgb) }
     }
+}
+
+/// The song that plays, by its title, whose it is and how long, to the tenth of a second.
+fn song_of(m: &Media) -> Option<(String, Song, Duration)> {
+    Some((m.title.clone(), m.song.clone()?, Duration::from_millis(m.total.as_secs() * 1000 + u64::from(m.total.subsec_millis() / 100 * 100))))
 }
 
 /// Tells the newest of several pieces of work from those begun before it, which may end after it.
@@ -1215,6 +1224,11 @@ mod tests {
         assert_ne!(of(&song("Oye Como Va", "")), of(&song("Samba Pa Ti", "")), "its cover is looked for by its name");
         assert_eq!(of(&song("Oye Como Va", "a.jpg")), of(&song("Samba Pa Ti", "a.jpg")));
         assert_eq!(of(&song("Oye Como Va", "a.jpg")).tint, None, "the picture has colours of its own");
+        let doubted = |title: &str| Media { poster_in_doubt: true, ..song(title, "a.jpg") };
+        assert_ne!(of(&doubted("Oye Como Va")), of(&doubted("Samba Pa Ti")), "that may still be the one before");
+        assert_ne!(of(&doubted("Oye Como Va")), of(&song("Oye Como Va", "a.jpg")));
+        let nobodys = |title: &str| Media { song: Some(Song::default()), ..song(title, "a.jpg") };
+        assert_ne!(of(&nobodys("Oye Como Va")), of(&nobodys("Samba Pa Ti")));
         assert_eq!((of(&Media::titled("A film")).tint, Artwork::of(None, spotify)), (spotify.map(|a| a.rgb), Artwork::default()));
     }
 

@@ -30,6 +30,9 @@ pub struct Playing {
     pub total: Duration,
     /// The picture as the TV sent it, usually a JPEG.
     pub artwork: Option<Arc<[u8]>>,
+    /// It is the very picture the title before had. That title may be of the same album, or the app has not sent the new one
+    /// yet, and may never do.
+    pub is_former: bool,
 }
 
 impl std::fmt::Debug for Playing {
@@ -50,6 +53,8 @@ pub(crate) struct NowPlaying {
     position: Duration,
     measured_at: Option<Instant>,
     artwork: Option<Arc<[u8]>>,
+    /// The picture of the title before.
+    former: Option<Arc<[u8]>>,
 }
 
 pub(crate) fn apple_time(now: SystemTime) -> f64 {
@@ -111,6 +116,7 @@ impl NowPlaying {
             self.rate = Some(rate);
         }
         let metadata = field(objects, root, "metadata");
+        let before = self.artwork.clone();
         match field(objects, root, "imageData").and_then(|image| data(objects, image)) {
             Some(image) if self.artwork.as_deref() != Some(image) => self.artwork = Some(image.into()),
             // The picture comes again with every metadata; metadata without one is an item that has none.
@@ -122,7 +128,11 @@ impl NowPlaying {
             return Ok(());
         };
         let number = |key| field(objects, metadata, key).and_then(Plist::as_f64).filter(|n| n.is_finite());
-        self.title = field(objects, metadata, "title").and_then(|t| text(objects, t));
+        let title = field(objects, metadata, "title").and_then(|t| text(objects, t));
+        if title != self.title {
+            self.former = before;
+        }
+        self.title = title;
         self.app = field(objects, metadata, "bundleID").and_then(|b| text(objects, b));
         self.total = seconds(number("duration").unwrap_or_default());
         // `timeOffset` was true at `timestamp`; a playing item has moved on since, by the TV's clock and ours.
@@ -136,7 +146,7 @@ impl NowPlaying {
     /// Nothing while there is no title, or once the item has stopped.
     pub fn playing(&self) -> Option<Playing> {
         let title = self.title.clone().filter(|t| !t.is_empty() && self.state != Some(STATE_STOPPED))?;
-        Some(Playing { title, app: self.app.clone(), paused: self.paused(), position: self.position, measured_at: self.measured_at?, total: self.total, artwork: self.artwork.clone() })
+        Some(Playing { title, app: self.app.clone(), paused: self.paused(), position: self.position, measured_at: self.measured_at?, total: self.total, artwork: self.artwork.clone(), is_former: self.artwork.is_some() && self.artwork == self.former })
     }
 }
 
@@ -184,6 +194,23 @@ mod tests {
 
     fn full(np: &mut NowPlaying, state: i64, offset: f64, sent_at: f64, image: Option<&[u8]>, when: (Instant, SystemTime)) {
         np.apply(&archive(Some(state), Some(1.0), Some(("Severance", "com.apple.TVWatchList", 3000.0, offset, sent_at)), image), when.0, when.1).unwrap();
+    }
+
+    #[test]
+    fn a_picture_that_the_title_before_had_is_known_as_that() {
+        let mut np = NowPlaying::default();
+        let mut on = |title: Option<&str>, image: Option<&[u8]>| {
+            let (when, wall) = at(0);
+            np.apply(&archive(Some(1), Some(1.0), title.map(|t| (t, "com.spotify.client", 200.0, 0.0, 1_000.0)), image), when, wall).unwrap();
+            let playing = np.playing().unwrap();
+            (playing.artwork.as_deref().map(<[u8]>::to_vec), playing.is_former)
+        };
+        assert_eq!(on(Some("One"), Some(b"1")), (Some(b"1".to_vec()), false));
+        assert_eq!(on(Some("One"), Some(b"1")), (Some(b"1".to_vec()), false), "told again");
+        assert_eq!(on(Some("Two"), Some(b"1")), (Some(b"1".to_vec()), true), "the new title comes before its picture");
+        assert_eq!(on(None, None), (Some(b"1".to_vec()), true));
+        assert_eq!(on(None, Some(b"2")), (Some(b"2".to_vec()), false));
+        assert_eq!((on(Some("Three"), None), on(Some("Three"), Some(b"2"))), ((None, false), (Some(b"2".to_vec()), true)));
     }
 
     #[test]

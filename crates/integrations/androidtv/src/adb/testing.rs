@@ -1,9 +1,9 @@
 //! `FakeAdb`: a box's debugging bridge, for tests and the desktop app. It checks keys as a box does, asks a made-up
 //! user about one it does not know, and answers the few commands this client sends, in the words of Android 11.
 
-use super::key::{signed_by, TOKEN};
+use super::key::{signed_by, Key, TOKEN};
 use super::shell;
-use super::wire::{read, write, Kind, Message, AUTH_PUBLIC_KEY, AUTH_SIGNATURE, AUTH_TOKEN};
+use super::wire::{read, write, Connection, Kind, Message, Refusal, AUTH_PUBLIC_KEY, AUTH_SIGNATURE, AUTH_TOKEN};
 use std::collections::{BTreeMap, HashSet};
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -12,6 +12,32 @@ use std::time::{Duration, Instant};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{broadcast, watch};
 use tokio::task::JoinHandle;
+
+/// A look at what a real box says, for whoever works on this. It runs the lines it is given and nothing else.
+pub struct Look(Connection<TcpStream>);
+
+impl Look {
+    /// The box's user is asked whether to let us in, if it does not know the key: `asks` is called then.
+    pub async fn at(host: &str, port: u16, key_pem: &str, asks: impl FnOnce()) -> Result<Self, String> {
+        let key = Key::from_pem(key_pem).ok_or("this key is none for ADB")?;
+        let stream = tokio::time::timeout(Duration::from_secs(5), TcpStream::connect((host, port))).await.map_err(|_| "it does not answer")?.map_err(|e| e.to_string())?;
+        Connection::open(stream, &key, Some(asks)).await.map(Self).map_err(|refusal| match refusal {
+            Refusal::Lost(e) => e.to_string(),
+            Refusal::Unknown | Refusal::Denied => "it was not allowed on the TV".into(),
+        })
+    }
+
+    pub async fn says(&mut self, line: &str) -> Result<String, String> {
+        self.0.shell(line).await.map_err(|e| e.to_string())
+    }
+
+    /// What plays, in the box's own words, and what is made of it while `front` is the app in front.
+    pub async fn playing(&mut self, front: Option<&str>) -> Result<(String, String), String> {
+        let answer = self.says(shell::PLAYING).await?;
+        let made = shell::playing(&answer, front).map_or("nothing".into(), |s| format!("{s:?}"));
+        Ok((answer, made))
+    }
+}
 
 /// What the box's user makes of a client it does not know.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
