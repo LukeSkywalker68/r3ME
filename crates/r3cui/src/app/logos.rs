@@ -2,13 +2,14 @@
 //! are (`Modules::logos`); their pictures are here, a file each in the data folder, and `Art.own` in the window asks for
 //! them.
 
+use crate::app::kept::{self, Folder};
 use image::{imageops, RgbaImage};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::Cursor;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-pub(crate) const FOLDER: &str = "logos";
+pub(crate) const FOLDER: Folder = Folder { name: "logos", ending: "png" };
 /// The most room one gets on the screen, on the home screen, and twice that, which is how it is kept.
 const LARGE: (u32, u32) = (280, 140);
 const KEPT: (u32, u32) = (2 * LARGE.0, 2 * LARGE.1);
@@ -16,8 +17,6 @@ const KEPT: (u32, u32) = (2 * LARGE.0, 2 * LARGE.1);
 const SMALL: (u32, u32) = (64, 64);
 /// So many can be kept.
 pub(crate) const MOST: usize = 60;
-const LONGEST_SIDE: u32 = 4096;
-const LONGEST_NAME: usize = 32;
 /// Fainter than this, out of 255, nothing is seen.
 const FAINT: u8 = 8;
 
@@ -30,51 +29,29 @@ pub(crate) struct Picture {
 
 /// Reads an uploaded picture, and leaves off what is empty around it. Takes a moment.
 pub(crate) fn read(bytes: &[u8]) -> Result<Picture, String> {
-    let unreadable = |_| "The remote cannot read this picture. Use a PNG, JPG or WebP file.".to_string();
-    let mut reader = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format().map_err(|e| e.to_string())?;
-    let mut limits = image::Limits::default();
-    (limits.max_image_width, limits.max_image_height) = (Some(LONGEST_SIDE), Some(LONGEST_SIDE));
-    reader.limits(limits);
-    let whole = reader.decode().map_err(unreadable)?.to_rgba8();
+    let whole = kept::decode(bytes)?.to_rgba8();
     let logo = trimmed(&whole).ok_or("There is nothing to see on this picture.")?;
     let mut png = Vec::new();
     straight(fitted(premultiplied(logo), KEPT)).write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png).map_err(|e| e.to_string())?;
-    Ok(Picture { id: format!("{}{:016x}", marks::OWN, hash(&png)), png })
+    Ok(Picture { id: format!("{}{}", marks::OWN, kept::id_of(&png)), png })
 }
 
-/// The name of an uploaded file as the name of its logo: "apple-tv_4k.png" is "apple tv 4k".
-pub(crate) fn named(file: &str) -> String {
-    let stem = file.rsplit(['/', '\\']).next().unwrap_or_default();
-    let stem = stem.rsplit_once('.').map_or(stem, |(name, _)| name);
-    let words = stem.replace(['-', '_', '.'], " ");
-    let name: String = words.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(LONGEST_NAME).collect();
-    if name.is_empty() { "Logo".into() } else { name.trim_end().into() }
+/// What a logo's file is called, from its id. Nothing for what is no uploaded logo.
+fn kept_as(id: &str) -> &str {
+    id.strip_prefix(marks::OWN).unwrap_or_default()
 }
 
 pub(crate) fn keep(dir: &Path, picture: &Picture) -> std::io::Result<()> {
-    let path = file(dir, &picture.id).ok_or(std::io::ErrorKind::InvalidInput)?;
-    std::fs::create_dir_all(dir.join(FOLDER))?;
-    // Whole or not at all: the remote may be switched off at any time.
-    let half = path.with_extension("tmp");
-    std::fs::write(&half, &picture.png)?;
-    std::fs::rename(half, path)
+    FOLDER.keep(dir, kept_as(&picture.id), &picture.png)
 }
 
 pub(crate) fn forget(dir: &Path, id: &str) {
-    if let Some(Err(e)) = file(dir, id).map(|path| crate::app::session::forget(&path)) {
-        tracing::warn!("logo {id}: {e}");
-    }
+    FOLDER.forget(dir, kept_as(id));
 }
 
 /// The file of a logo's picture, for the web configurator to show.
 pub(crate) fn png(dir: &Path, id: &str) -> Option<Vec<u8>> {
-    std::fs::read(file(dir, id)?).ok()
-}
-
-/// Only an id that `read` makes leads to a file.
-fn file(dir: &Path, id: &str) -> Option<PathBuf> {
-    let name = id.strip_prefix(marks::OWN).filter(|n| n.len() == 16 && n.bytes().all(|b| b.is_ascii_hexdigit()))?;
-    Some(dir.join(FOLDER).join(format!("{name}.png")))
+    FOLDER.read(dir, kept_as(id))
 }
 
 /// What `Logo` draws for `icon`: the picture of an uploaded one, in the size it is needed. Empty for any other, whose
@@ -135,15 +112,11 @@ fn fitted(img: RgbaImage, to: (u32, u32)) -> RgbaImage {
     imageops::resize(&img, side(img.width()), side(img.height()), imageops::FilterType::Triangle)
 }
 
-/// FNV-1a, to tell one picture from another.
-fn hash(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use image::Rgba;
+    use std::path::PathBuf;
 
     const RED: Rgba<u8> = Rgba([230, 20, 30, 255]);
 
@@ -181,15 +154,6 @@ mod tests {
     fn what_is_no_picture_or_an_empty_one_is_refused_in_words() {
         assert!(read(b"GIF89a, or so it says").unwrap_err().contains("PNG, JPG or WebP"));
         assert!(read(&bytes(&RgbaImage::new(20, 20))).unwrap_err().contains("nothing to see"));
-        assert!(read(&bytes(&RgbaImage::from_pixel(LONGEST_SIDE + 1, 1, RED))).is_err(), "far too long a side");
-    }
-
-    #[test]
-    fn a_logo_is_named_after_its_file() {
-        for (file, name) in [("apple-tv_4k.png", "apple tv 4k"), ("C:\\logos\\Sony.Bravia.svg", "Sony Bravia"), ("shield", "shield"), (".png", "Logo"), ("", "Logo")] {
-            assert_eq!(named(file), name);
-        }
-        assert_eq!(named(&"é".repeat(90)).chars().count(), LONGEST_NAME);
     }
 
     #[test]
@@ -207,10 +171,10 @@ mod tests {
         assert_eq!((size(false, 1.0), size(true, 1.0)), ((280, 47), (64, 11)), "in its own shape");
         assert_eq!(picture(&dir, marks::GENERIC.path, true, 1.0).size().width, 0, "a path has no picture");
         for bad in ["own:../../modules", "own:", "own:0123", "0123456789abcdef"] {
-            assert_eq!((png(&dir, bad), file(&dir, bad)), (None, None), "{bad}");
+            assert_eq!(png(&dir, bad), None, "{bad}");
         }
         forget(&dir, &logo.id);
-        assert_eq!((png(&dir, &logo.id), std::fs::read_dir(dir.join(FOLDER)).unwrap().count()), (None, 0));
+        assert_eq!((png(&dir, &logo.id), std::fs::read_dir(dir.join(FOLDER.name)).unwrap().count()), (None, 0));
         let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -148,8 +148,9 @@ fn show(weak: &slint::Weak<AppWindow>, c: &Config) {
         g.set_key(key.as_str().into());
         g.set_address(format!("{ip}:{web}").as_str().into());
         g.set_shell_address(format!("{ip}:{shell}").as_str().into());
-        let link = format!("http://{ip}:{web}/#key={key}");
-        g.set_qr(if on { crate::view::qr::image(&link, QR_SIZE).unwrap_or_default() } else { slint::Image::default() });
+        let link = |to: &str| if on { crate::view::qr::image(&format!("http://{ip}:{web}/#key={key}{to}"), QR_SIZE).unwrap_or_default() } else { slint::Image::default() };
+        g.set_qr(link(""));
+        g.set_qr_to_pictures(link("&tab=bg"));
     });
 }
 

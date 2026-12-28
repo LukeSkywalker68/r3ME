@@ -7,6 +7,34 @@ msgstr ""
 "Language: fi_FI\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+#: ui/globals/backgrounds.slint
+msgid "Home screen"
+msgstr "Aloitusnäyttö"
+
+#: ui/globals/backgrounds.slint ui/globals/menu.slint ui/pages/look.slint
+msgid "Now Playing"
+msgstr "Nyt toistetaan"
+
+#: ui/globals/backgrounds.slint ui/stage/apps-page.slint src/app/integrations.rs
+msgid "Apps"
+msgstr "Sovellukset"
+
+#: ui/globals/backgrounds.slint ui/stage/playing-screen.slint
+msgid "Library"
+msgstr "Kirjasto"
+
+#: ui/globals/backgrounds.slint ui/pages/inputs.slint ui/widgets/mini-screen.slint
+msgid "Activities"
+msgstr "Toiminnot"
+
+#: ui/globals/backgrounds.slint ui/overlays/hold.slint ui/pages/inputs.slint ui/pages/onboarding/global-control.slint ui/widgets/mini-screen.slint src/app/integrations.rs src/app/teaching.rs src/view/mod.rs
+msgid "Inputs"
+msgstr "Tulot"
+
+#: ui/globals/backgrounds.slint ui/overlays/hold.slint ui/pages/menu.slint ui/pages/onboarding/keys.slint ui/widgets/mini-screen.slint src/app/keypad.rs src/app/teaching.rs
+msgid "Menu"
+msgstr "Valikko"
+
 #: ui/globals/cfg.slint ui/globals/menu.slint ui/pages/onboarding/setup.slint src/app/integrations.rs
 msgid "Integrations"
 msgstr "Integraatiot"
@@ -31,9 +59,9 @@ msgstr "Wi-Fi"
 msgid "Hardware"
 msgstr "Laitteisto"
 
-#: ui/globals/menu.slint ui/pages/look.slint
-msgid "Now Playing"
-msgstr "Nyt toistetaan"
+#: ui/globals/menu.slint ui/pages/backgrounds.slint
+msgid "Backgrounds"
+msgstr "Taustakuvat"
 
 #: ui/globals/menu.slint ui/pages/language.slint
 msgid "Language"
@@ -139,14 +167,6 @@ msgstr "Peruuta"
 msgid "{}% Charged"
 msgstr "{} % ladattu"
 
-#: ui/overlays/hold.slint ui/pages/inputs.slint ui/pages/onboarding/global-control.slint ui/widgets/mini-screen.slint src/app/integrations.rs src/app/teaching.rs src/view/mod.rs
-msgid "Inputs"
-msgstr "Tulot"
-
-#: ui/overlays/hold.slint ui/pages/menu.slint ui/pages/onboarding/keys.slint ui/widgets/mini-screen.slint src/app/keypad.rs src/app/teaching.rs
-msgid "Menu"
-msgstr "Valikko"
-
 #: ui/overlays/hold.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint ui/stage/off.slint src/app/integrations.rs src/app/session.rs src/app/teaching.rs src/remote/power_saving.rs src/view/clock.rs src/view/mod.rs
 msgid "Off"
 msgstr "Pois"
@@ -179,6 +199,26 @@ msgstr "Sammuta"
 msgid "“{}”"
 msgstr "”{}”"
 
+#: ui/pages/backgrounds.slint
+msgid "One for all pages"
+msgstr "Sama kaikille sivuille"
+
+#: ui/pages/backgrounds.slint
+msgid "All pages"
+msgstr "Kaikki sivut"
+
+#: ui/pages/backgrounds.slint src/app/integrations.rs src/app/teaching.rs
+msgid "None"
+msgstr "Ei mitään"
+
+#: ui/pages/backgrounds.slint
+msgid "Upload"
+msgstr "Lataa"
+
+#: ui/pages/backgrounds.slint
+msgid "Pictures come from a phone or a computer on the same Wi-Fi. Upload shows how."
+msgstr "Kuvat tulevat puhelimesta tai tietokoneelta samassa Wi-Fi-verkossa. Lataa näyttää miten."
+
 #: ui/pages/display.slint
 msgid "Brightness"
 msgstr "Kirkkaus"
@@ -190,10 +230,6 @@ msgstr "Automaattinen"
 #: ui/pages/display.slint
 msgid "Auto brightness"
 msgstr "Automaattinen kirkkaus"
-
-#: ui/pages/inputs.slint ui/widgets/mini-screen.slint
-msgid "Activities"
-msgstr "Toiminnot"
 
 #: ui/pages/integrations.slint
 msgid "Code"
@@ -412,12 +448,20 @@ msgid "Configurator"
 msgstr "Konfiguraattori"
 
 #: ui/pages/system/configurator.slint
+msgid "Turn it on, then add a picture from a phone or a computer on the same Wi-Fi."
+msgstr "Ota se käyttöön ja lisää sitten kuva puhelimesta tai tietokoneelta samassa Wi-Fi-verkossa."
+
+#: ui/pages/system/configurator.slint
 msgid "Set up integrations and control this remote from a computer on the same Wi-Fi."
 msgstr "Määritä integraatiot ja ohjaa kaukosäädintä tietokoneelta samassa Wi-Fi-verkossa."
 
 #: ui/pages/system/configurator.slint src/app/integrations.rs
 msgid "Key"
 msgstr "Avain"
+
+#: ui/pages/system/configurator.slint
+msgid "Scan it with a phone on the same Wi-Fi to add a picture."
+msgstr "Skannaa se puhelimella samassa Wi-Fi-verkossa lisätäksesi kuvan."
 
 #: ui/pages/system/configurator.slint
 msgid "r3ctl {}"
@@ -524,8 +568,8 @@ msgid "Resetting…"
 msgstr "Palautetaan…"
 
 #: ui/pages/system/reset.slint
-msgid "Integrations, inputs, the sound and haptics switches and the configurator key are erased."
-msgstr "Integraatiot, tulot, ääni- ja värinäkytkimet sekä konfiguraattorin avain poistetaan."
+msgid "Integrations, inputs, your own logos and backgrounds, the sound and haptics switches and the configurator key are erased."
+msgstr "Integraatiot, tulot, omat logosi ja taustakuvasi, ääni- ja värinäkytkimet sekä konfiguraattorin avain poistetaan."
 
 #: ui/pages/system/reset.slint
 msgid "{} starts over with the first-run tour."
@@ -683,10 +727,6 @@ msgstr "Taajuus"
 msgid "Add"
 msgstr "Lisää"
 
-#: ui/stage/apps-page.slint src/app/integrations.rs
-msgid "Apps"
-msgstr "Sovellukset"
-
 #: ui/stage/apps-page.slint
 msgid "Pin the apps you open most, for one touch from here."
 msgstr "Kiinnitä useimmin avaamasi sovellukset, niin ne aukeavat tästä yhdellä kosketuksella."
@@ -706,10 +746,6 @@ msgstr "{}  ·  tauolla"
 #: ui/stage/playing-screen.slint
 msgid "{}  ·  {}"
 msgstr "{}  ·  {}"
-
-#: ui/stage/playing-screen.slint
-msgid "Library"
-msgstr "Kirjasto"
 
 #: ui/widgets/hold-page.slint
 msgid "Back cancels"
@@ -914,10 +950,6 @@ msgstr "Poista tulo"
 #: src/app/integrations.rs
 msgid "Waiting for the source's inputs"
 msgstr "Odotetaan lähteen tuloja"
-
-#: src/app/integrations.rs src/app/teaching.rs
-msgid "None"
-msgstr "Ei mitään"
 
 #: src/app/integrations.rs
 msgid "Add apps"

@@ -105,6 +105,9 @@ struct Inner {
     /// It answers to that.
     answers: watch::Sender<bool>,
     targets: Mutex<Vec<Target>>,
+    /// Apps it knows a better name for: the target, the guess at it, and what it is called.
+    names: Mutex<Vec<[String; 3]>>,
+    learned: watch::Sender<u64>,
     on: watch::Sender<Vec<String>>,
 }
 
@@ -144,6 +147,8 @@ impl FakeDriver {
             refuses: Mutex::default(),
             answers: watch::channel(true).0,
             targets: Mutex::default(),
+            names: Mutex::default(),
+            learned: watch::channel(0).0,
             on: watch::channel(Vec::new()).0,
         }))
     }
@@ -209,6 +214,12 @@ impl FakeDriver {
     /// The apps this one was told to open, by their targets.
     pub fn apps_opened(&self) -> Vec<String> {
         self.0.apps.lock().unwrap().clone()
+    }
+
+    /// It learns that the app `target`, which was `called` this by a guess, has another name.
+    pub fn learn(&self, target: &str, called: &str, name: &str) {
+        self.0.names.lock().unwrap().push([target, called, name].map(String::from));
+        self.0.learned.send_modify(|n| *n += 1);
     }
 
     /// Those of them that were not given up before `answer`.
@@ -366,6 +377,14 @@ impl Driver for FakeDriver {
             inner.there.lock().unwrap().push(target);
             answer
         }))
+    }
+
+    fn app_name(&self, target: &str, called: &str) -> Option<String> {
+        self.0.names.lock().unwrap().iter().find(|[of, guess, _]| of == target && guess == called).map(|[_, _, name]| name.clone())
+    }
+
+    fn learned(&self) -> Option<watch::Receiver<u64>> {
+        Some(self.0.learned.subscribe())
     }
 
     fn targets(&self, _kind: TargetKind) -> Targets<'_> {

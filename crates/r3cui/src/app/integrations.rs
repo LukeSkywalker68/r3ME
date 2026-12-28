@@ -613,6 +613,11 @@ impl Integrations {
         &self.known
     }
 
+    /// These go by other names from here on, by their drivers. `true` when what is kept changed and should be saved.
+    pub(crate) fn renamed(&mut self, all: &[(String, Target)]) -> bool {
+        all.iter().filter(|(driver, to)| self.known.rename(driver, to)).count() > 0
+    }
+
     /// A picker is fetching `driver`'s targets: meanwhile it shows the list from last time.
     pub(crate) fn loading(&mut self, driver: &str, kind: TargetKind) {
         self.asked = Some((driver.to_string(), kind));
@@ -1189,7 +1194,7 @@ impl Integrations {
                 let binding = Binding { driver, target: target.id };
                 let action = match m.global.holds.get(&key) {
                     Some(hold) => HoldAction { binding, ..hold.clone() },
-                    None => HoldAction { binding, name: target.name, mark: default_mark(kind).id.into() },
+                    None => HoldAction::new(binding, &target.name, default_mark(kind).id),
                 };
                 m.set_hold(key, action);
                 self.pop();
@@ -1426,7 +1431,7 @@ impl Integrations {
             Some(Editing::Hold(button)) => match (text.trim(), m.global.holds.get(&button).cloned()) {
                 ("", _) | (_, None) => return Effect::Stay,
                 (name, Some(hold)) => {
-                    m.set_hold(button, HoldAction { name: name.into(), ..hold });
+                    m.set_hold(button, HoldAction { name: name.into(), own_name: true, ..hold });
                 }
             },
             Some(Editing::NewName) => {
@@ -1610,10 +1615,10 @@ fn upload_tile(m: &Modules) -> usize {
     1 + m.logos.len()
 }
 
-/// The marks a key's action can wear, with their sections: all but an owner's artwork, which stands for that owner's
-/// program and nothing else.
+/// The marks a key's action can wear, with their sections: all but Silo's artwork, which by its rules stands for Silo and
+/// nothing else.
 fn action_marks() -> impl Iterator<Item = (&'static str, &'static marks::Mark)> {
-    marks::SECTIONS.iter().flat_map(|s| s.marks.iter().filter(|m| !m.is_art()).map(move |m| (s.label(), m)))
+    marks::SECTIONS.iter().flat_map(|s| s.marks.iter().filter(|m| m.path != marks::SILO_ART).map(move |m| (s.label(), m)))
 }
 
 /// Whether `driver` can be paired, has all it needs to be, and has nothing paired yet.

@@ -1,7 +1,8 @@
 import { Glyph, Icons, Marks } from "../marks/icons.slint";
 import { Theme, Layout, Motion, Type } from "../theme.slint";
-import { FormatMark, NowLook } from "../types.slint";
+import { Behind, FormatMark, NowLook } from "../types.slint";
 import { Bar } from "../widgets/bar.slint";
+import { BehindPage } from "../widgets/behind-page.slint";
 import { AppTile } from "app-tile.slint";
 import { FormatBadge } from "format-badge.slint";
 import { DemoPoster } from "demo-poster.slint";
@@ -77,6 +78,8 @@ export component PlayingScreen inherits Rectangle {
     in property <bool> demo-poster;
     in property <image> backdrop;
     in property <image> grain;
+    // The user's own picture, in place of that backdrop, if there is one.
+    in property <Behind> behind;
     in property <float> progress;
     in property <string> elapsed;
     in property <string> time-left;
@@ -157,9 +160,17 @@ export component PlayingScreen inherits Rectangle {
     }
     changed look => { root.awake = false; }
 
+    // The user's own picture is as dark as it has to be, and a little darker where the controls sit.
+    property <bool> pictured: root.behind.picture.width > 0;
+    if root.pictured && !root.fills: BehindPage {
+        behind: root.behind;
+        Rectangle {
+            background: @linear-gradient(180deg, #00000000 0%, #00000000 42%, #00000080 78%, #000000A6 100%);
+        }
+    }
     // The backdrop arrives already blurred and darkened; the scrim fades it into black
     // where the controls sit.
-    if !root.fills: Rectangle {
+    if !root.pictured && !root.fills: Rectangle {
         width: Layout.screen-w;
         height: Layout.screen-h;
         Image {

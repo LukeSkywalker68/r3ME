@@ -26,8 +26,10 @@ cp "$BRIDGE" "$STAGE/bin/r3cui-bridge.tar.gz"
 # The remote exposes this directory to the UI as UC_CONFIG_HOME: settings.json, and modules.json when there is one
 # (the drivers' setup; a Home Assistant token is pasted into it, so the archive is then private). Copied without
 # keeping times, so a newer archive's modules.json takes over from the one the remote saved.
-cp -r "$HERE/../config" "$STAGE/config"
-[ -f "$STAGE/config/modules.json" ] && echo "including config/modules.json: it may hold tokens, keep the archive private"
+# Nothing else a run on the desktop may have left there, such as uploaded pictures.
+mkdir -p "$STAGE/config"
+cp "$HERE/../config/settings.json" "$STAGE/config/"
+[ -f "$HERE/../config/modules.json" ] && cp "$HERE/../config/modules.json" "$STAGE/config/" && echo "including config/modules.json: it may hold tokens, keep the archive private"
 
 # No symlinks (the installer strips them); keep it a plain tar.
 # One archive in out/ at a time, so the newest is the only one to pick up.

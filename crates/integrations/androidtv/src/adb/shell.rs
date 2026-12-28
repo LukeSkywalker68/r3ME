@@ -42,6 +42,22 @@ pub(crate) fn apps(answer: &str) -> Vec<String> {
     all
 }
 
+/// Asks what these apps are called there: for the string that nearly every app keeps its name in, which the shell can read
+/// since Android 11. The answer has a line for each, `package=name`, with nothing after the sign where that is not to be had.
+pub(crate) fn names(packages: &[String]) -> Option<String> {
+    let all: Vec<&str> = packages.iter().map(String::as_str).filter(|p| is_package(p)).collect();
+    (!all.is_empty()).then(|| format!("for p in {}; do echo \"$p=$(cmd overlay lookup $p $p:string/app_name 2>/dev/null)\"; done", all.join(" ")))
+}
+
+/// The packages in an answer to that, each with its name.
+pub(crate) fn named(answer: &str) -> impl Iterator<Item = (&str, &str)> {
+    // An older box says that it does not know the command.
+    let is_name = |name: &str| !name.is_empty() && !["Unknown command", "Error", "@"].iter().any(|not| name.starts_with(not));
+    // A string that refers to another is told with what that says after it.
+    let lines = answer.lines().filter_map(|line| line.trim().split_once('='));
+    lines.map(|(package, name)| (package, name.rsplit(" -> ").next().unwrap_or(name).trim())).filter(move |(package, name)| is_package(package) && is_name(name))
+}
+
 /// An app's media session, as far as a box tells of it: not how long the title is, and no picture.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Session {
@@ -64,20 +80,29 @@ const PLAIN_PLAYING: u32 = 3;
 /// not it says what that is. The box lists its sessions the most important first.
 pub(crate) fn playing(answer: &str, front: Option<&str>) -> Option<Session> {
     let up = answer.lines().next().and_then(|line| line.split(' ').next()?.parse::<f64>().ok()).map(|seconds| (seconds * 1000.0) as i64);
-    let (mut package, mut state, mut sessions) = ("", None, Vec::new());
+    let (mut package, mut state, mut sessions, mut told) = ("", None, Vec::new(), Vec::new());
     for line in answer.lines().map(str::trim) {
         if let Some(name) = line.strip_prefix("package=") {
             (package, state) = (name, None);
         } else if let Some(text) = line.strip_prefix("state=PlaybackState {") {
             state = State::parse(text);
         } else if let Some(text) = line.strip_prefix("metadata:") {
+            told.push((package, text));
             sessions.extend(state.take().and_then(|state| session(package, &state, text, up)));
         }
     }
     let in_front = |s: &Session| Some(s.package.as_str()) == front;
     let titled = sessions.iter().position(|s| !s.paused && !s.title.is_empty());
     let at = titled.or_else(|| sessions.iter().position(|s| !s.paused && in_front(s))).or_else(|| sessions.iter().position(in_front))?;
-    Some(sessions.swap_remove(at))
+    let mut playing = sessions.swap_remove(at);
+    // An app may have a session apart for its video, which names nothing: another of its own does.
+    if playing.title.is_empty() {
+        let mut of_it = told.iter().filter(|(package, _)| *package == playing.package).map(|(package, text)| described(package, text));
+        if let Some((title, subtitle, song)) = of_it.rfind(|(title, ..)| !title.is_empty()) {
+            (playing.title, playing.subtitle, playing.song) = (title, subtitle, song);
+        }
+    }
+    Some(playing)
 }
 
 struct State {
@@ -114,9 +139,14 @@ fn session(package: &str, state: &State, text: &str, up: Option<i64>) -> Option<
     if !paused && !PLAYS.contains(&state.number) {
         return None;
     }
-    let description = text.split_once("description=").map_or("", |(_, description)| description);
-    let (title, subtitle, song) = if apps::is_music(package) { of_music(description) } else { of_anything(description) };
+    let (title, subtitle, song) = described(package, text);
     Some(Session { package: package.into(), title, subtitle, paused, position: state.position(up), song })
+}
+
+/// The title and the line under it that a session's metadata has, and whose music it is.
+fn described(package: &str, text: &str) -> (String, String, Option<Song>) {
+    let description = text.split_once("description=").map_or("", |(_, description)| description);
+    if apps::is_music(package) { of_music(description) } else { of_anything(description) }
 }
 
 fn said(part: &str) -> &str {
@@ -137,7 +167,9 @@ fn of_music(description: &str) -> (String, String, Option<Song>) {
     let (artist, album) = rest.rsplit_once(", ").unwrap_or((rest, ""));
     let song = Song { artist: said(artist).into(), album: said(album).into() };
     let under = [song.artist.as_str(), song.album.as_str()].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · ");
-    (said(title).into(), under, Some(song).filter(|song| !song.artist.is_empty()))
+    // Without an artist there may still be one in the title: "Santana - Oye Como Va".
+    let title = said(title);
+    (title.into(), under, (!title.is_empty()).then_some(song))
 }
 
 #[cfg(test)]
@@ -167,6 +199,16 @@ mod tests {
         assert_eq!(apps("com.plexapp.android/com.plexapp.plex.activities.SplashActivity\r\n"), ["com.plexapp.android"]);
         assert_eq!(apps("No activities found\n"), Vec::<String>::new());
         assert_eq!(apps("/system/bin/sh: cmd: not found\n"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_box_tells_what_its_apps_are_called() {
+        let of = |packages: &[&str]| names(&packages.iter().map(|p| p.to_string()).collect::<Vec<_>>());
+        assert_eq!(of(&["com.example.club2011", "a.b"]).as_deref(), Some("for p in com.example.club2011 a.b; do echo \"$p=$(cmd overlay lookup $p $p:string/app_name 2>/dev/null)\"; done"));
+        assert_eq!((of(&["a.b; reboot", "$(reboot)", "x"]), of(&[])), (None, None), "nothing a shell could read as more");
+        let all = |answer: &'static str| named(answer).collect::<Vec<_>>();
+        assert_eq!(all("com.example.club2011=Club\r\na.b=@2131820544 -> A = B\nc.d=\n"), [("com.example.club2011", "Club"), ("a.b", "A = B")]);
+        assert_eq!(all("a.b=Two\nlines=1\nc.d=Unknown command: lookup\ne.f=Error: no\ng.h=@2131820544\n"), [("a.b", "Two")]);
     }
 
     fn record(package: &str, state: &str, metadata: &str) -> String {
@@ -213,8 +255,21 @@ mod tests {
         let song = |artist: &str, album: &str| Some((artist.to_string(), album.to_string()));
         assert_eq!(on("com.spotify.tv.android", "Save Your Tears, The Weeknd, Ariana Grande, After Hours (Deluxe)"), ("Save Your Tears".into(), "The Weeknd, Ariana Grande · After Hours (Deluxe)".into(), song("The Weeknd, Ariana Grande", "After Hours (Deluxe)")));
         assert_eq!(on("com.aspiro.tidal", "Oye Como Va, Santana, null"), ("Oye Como Va".into(), "Santana".into(), song("Santana", "")));
-        assert_eq!(on("com.spotify.tv.android", "A podcast, null, null"), ("A podcast".into(), String::new(), None));
+        assert_eq!(on("com.spotify.tv.android", "Santana - Oye Como Va, null, null"), ("Santana - Oye Como Va".into(), String::new(), song("", "")), "whose it is may be in its title");
         assert_eq!(on("com.example.films", "Hello, Dolly!, Gene Kelly, null"), ("Hello, Dolly!".into(), "Gene Kelly".into(), None), "a film is none");
+    }
+
+    #[test]
+    fn a_video_that_names_nothing_is_what_another_session_of_its_app_says() {
+        let spotify = |state: &str, metadata: &str| record("com.spotify.tv.android", state, metadata);
+        let video = spotify(&state("3", 60_000, 1.0, 5_000_250), "size=0, description=null, null, null");
+        let quiet = spotify(&state("1", 0, 0.0, 1), "size=5, description=Oye Como Va, Santana, Abraxas");
+        for all in [[video.clone(), quiet.clone()], [quiet, video.clone()]] {
+            let on = playing(&answer(&all), Some("com.spotify.tv.android")).unwrap();
+            assert_eq!((on.title.as_str(), on.song.map(|s| s.artist), on.paused, on.position), ("Oye Como Va", Some("Santana".to_string()), false, Duration::from_secs(60)));
+        }
+        let other = record("com.aspiro.tidal", &state("1", 0, 0.0, 1), "size=5, description=Europa, Santana, Amigos");
+        assert_eq!(playing(&answer(&[video, other]), Some("com.spotify.tv.android")).unwrap().title, "", "not what another app has");
     }
 
     #[test]

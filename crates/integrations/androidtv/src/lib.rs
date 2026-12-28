@@ -23,6 +23,7 @@ mod channel;
 mod credentials;
 mod endpoint;
 mod error;
+mod names;
 mod pairing;
 pub mod protocol;
 mod secret;

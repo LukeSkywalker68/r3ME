@@ -1,7 +1,8 @@
 //! The marks an input can wear: one file per section of the picker, each mark named once. All are 24x24 filled SVG
 //! path data, drawn by `Logo`. Most are from the simple-icons set (CC0); Bazzite's is its own (Apache-2.0); the
 //! Nintendo 64 and Dreamcast marks are traced from their logos; the Plex, HDMI, TV and controller marks are r3cui's
-//! drawings. Silo's is no path at all but the artwork Silo Media supplies, see `SILO_ART`. Trademarks belong to their owners.
+//! drawings. Those with several colours are no paths but pictures, see `SILO_ART`, `NUVIO_ART` and `EMBY_ART`. Trademarks
+//! belong to their owners.
 //!
 //! A new mark is a `const` in its section's file, added to that file's `SECTION`. A new section is a file and a line
 //! in `SECTIONS`. Ids are kept in `modules.json`, so one in use is never renamed.
@@ -20,9 +21,17 @@ pub struct Mark {
     /// What `modules.json` keeps.
     pub id: &'static str,
     pub name: &'static str,
-    /// Path data, `SILO_ART`, or the id of an uploaded logo.
+    /// Path data, artwork (`ART` and its name), or the id of an uploaded logo.
     pub path: &'static str,
 }
+
+/// What stands in a path's place for a logo of several colours, which is a picture, begins with this.
+const ART: &str = "art:";
+
+/// Nuvio's own logo: `ui/assets/nuvio`.
+pub const NUVIO_ART: &str = "art:nuvio";
+/// Emby's logo in its colours: `ui/assets/emby`.
+pub const EMBY_ART: &str = "art:emby";
 
 /// In a path's place: Silo's own artwork. Silo allows its logo only as supplied (<https://siloserver.org/brand#usage>),
 /// so it is never filled in one colour, dimmed or covered as the paths are. `Logo` and the web configurator show the
@@ -52,6 +61,11 @@ pub fn own(id: &str, name: &str) -> &'static Mark {
     mark
 }
 
+/// Whether this is a brand's artwork, in a path's place.
+pub fn is_art(path: &str) -> bool {
+    path.starts_with(ART)
+}
+
 pub struct Section {
     pub name: &'static str,
     pub marks: &'static [Mark],
@@ -61,9 +75,9 @@ pub struct Section {
 pub const SECTIONS: [Section; 5] = [general::SECTION, consoles::SECTION, pc::SECTION, linux::SECTION, media::SECTION];
 
 impl Mark {
-    /// Whether it is artwork, an owner's or the user's, rather than a path to fill.
+    /// Whether it is artwork, a brand's or the user's, rather than a path to fill.
     pub fn is_art(&self) -> bool {
-        self.path == SILO_ART || self.path.starts_with(OWN)
+        is_art(self.path) || self.path.starts_with(OWN)
     }
 
     /// The name in the current language: brands keep theirs.

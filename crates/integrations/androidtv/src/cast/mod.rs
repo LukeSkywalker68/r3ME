@@ -10,6 +10,7 @@
 mod channel;
 pub mod protocol;
 
+use crate::apps;
 use crate::endpoint::Endpoint;
 use crate::error::{Error, Result};
 use channel::CastChannel;
@@ -269,9 +270,12 @@ impl Receiver<'_> {
         let app_name = self.app.as_ref().map(|app| app.name.clone()).unwrap_or_default();
         if let Some(media) = status.get(key::MEDIA).filter(|m| m.is_object()) {
             let metadata = &media[key::METADATA];
-            let under = [key::SUBTITLE, key::ARTIST, key::SERIES_TITLE].iter().map(|k| text(metadata, k)).find(|line| !line.is_empty()).unwrap_or(app_name);
             let image = metadata[key::IMAGES].as_array().and_then(|images| images.first()).map(|first| text(first, key::URL)).unwrap_or_default();
-            let song = Some(Song { artist: text(metadata, key::ARTIST), album: text(metadata, key::ALBUM) }).filter(|s| !s.artist.is_empty());
+            let is_music = apps::is_music_by_name(&app_name);
+            // A music video is told as any other, with whose it is in the line under it.
+            let artist = [key::ARTIST, key::SUBTITLE].iter().take(if is_music { 2 } else { 1 }).map(|k| text(metadata, k)).find(|a| !a.is_empty()).unwrap_or_default();
+            let under = [key::SUBTITLE, key::ARTIST, key::SERIES_TITLE].iter().map(|k| text(metadata, k)).find(|line| !line.is_empty()).unwrap_or(app_name);
+            let song = Some(Song { artist, album: text(metadata, key::ALBUM) }).filter(|s| is_music || !s.artist.is_empty());
             self.playing = Some(Item { session, title: text(metadata, key::TITLE), subtitle: under, total: seconds(&media[key::DURATION]), image, song });
         } else if self.playing.as_ref().is_none_or(|item| item.session != session) {
             // A status for an item we never saw whole: ask for all of it.

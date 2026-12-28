@@ -21,6 +21,8 @@ const BACKDROP_SIZE: (u32, u32) = (120, 200);
 const APP_ICON_SIDE: u32 = 224;
 /// How much of a wide one's width goes on each side.
 const APP_ICON_SIDES: f32 = 0.09;
+/// How much of an icon a logo takes that comes with nothing behind it.
+const APP_LOGO: f32 = 0.68;
 
 /// An address without the login it may carry (`http://name:password@host/...`), and that login as the header that
 /// sends it. The login never goes out in the address, and never into a log.
@@ -152,10 +154,32 @@ fn whole_on_card(img: &image::DynamicImage, filled: image::RgbImage) -> image::R
     image::imageops::overlay(&mut card, &whole, ((w - whole.width()) / 2).into(), ((h - whole.height()) / 2).into());
     card
 }
+/// A logo with nothing behind it, cut to what can be seen of it: such a picture is mostly empty, where an icon with rounded
+/// corners, or a round one, is mostly full.
+fn bare_logo(img: &image::DynamicImage) -> Option<image::DynamicImage> {
+    let img = img.to_rgba8();
+    let full = img.pixels().filter(|p| p.0[3] > 127).count();
+    if full == 0 || full as f32 / (img.width() * img.height()) as f32 > 0.75 {
+        return None;
+    }
+    let seen = img.enumerate_pixels().filter(|(.., p)| p.0[3] > 8);
+    let (mut left, mut top, mut right, mut bottom) = (u32::MAX, u32::MAX, 0, 0);
+    seen.for_each(|(x, y, _)| (left, top, right, bottom) = (left.min(x), top.min(y), right.max(x), bottom.max(y)));
+    Some(image::DynamicImage::from(image::imageops::crop_imm(&img, left, top, right - left + 1, bottom - top + 1).to_image()))
+}
+
 /// An app's icon as the remote keeps it: square. One that is wider, as those of an Apple TV are, stands in the middle,
 /// with what is at its edges carried on over the rest. Its sides are only ground, and give way for the rest to be larger.
+/// A logo with nothing behind it keeps clear of the edges.
 pub(crate) fn app_icon(img: &image::DynamicImage) -> image::RgbaImage {
     let (side, filter) = (APP_ICON_SIDE, image::imageops::FilterType::Triangle);
+    if let Some(logo) = bare_logo(img) {
+        let room = (side as f32 * APP_LOGO) as u32;
+        let logo = logo.resize(room, room, filter).to_rgba8();
+        let mut icon = image::RgbaImage::new(side, side);
+        image::imageops::overlay(&mut icon, &logo, ((side - logo.width()) / 2).into(), ((side - logo.height()) / 2).into());
+        return icon;
+    }
     let shape = img.width() as f32 / img.height().max(1) as f32;
     if NEARLY.contains(&shape) {
         return img.resize_to_fill(side, side, filter).to_rgba8();
@@ -241,6 +265,20 @@ mod tests {
         let upright = app_icon(&edged(300, 500));
         assert_eq!((upright.get_pixel(112, 3).0, upright.get_pixel(112, 112).0), ([0, 0, 255, 255], [255, 0, 0, 255]), "nothing is taken off that");
         assert_eq!(app_icon(&edged(512, 512)).get_pixel(112, 3).0, [0, 0, 255, 255], "a square one fills it");
+    }
+
+    #[test]
+    fn a_logo_with_nothing_behind_it_keeps_clear_of_the_edges() {
+        // A tilted square that reaches the edges, and a round one.
+        let of = |inside: &dyn Fn(f32, f32) -> bool| {
+            let at = |v: u32| (v as f32 - 127.5) / 128.0;
+            image::DynamicImage::from(image::RgbaImage::from_fn(256, 256, |x, y| image::Rgba(if inside(at(x), at(y)) { [82, 181, 75, 255] } else { [0; 4] })))
+        };
+        let (logo, round) = (app_icon(&of(&|x, y| x.abs() + y.abs() < 1.0)), app_icon(&of(&|x, y| x.hypot(y) < 1.0)));
+        let side = logo.width();
+        let seen = |icon: &image::RgbaImage| (0..side).filter(|x| icon.get_pixel(*x, side / 2).0[3] > 127).count() as f32 / side as f32;
+        assert!((0.62..0.72).contains(&seen(&logo)) && seen(&round) > 0.97, "{} {}", seen(&logo), seen(&round));
+        assert_eq!((logo.get_pixel(side / 2, side / 2).0, logo.get_pixel(2, 2).0[3]), ([82, 181, 75, 255], 0));
     }
 
     #[test]

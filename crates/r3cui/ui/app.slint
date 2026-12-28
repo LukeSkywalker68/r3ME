@@ -4,6 +4,7 @@ import "assets/fonts/Inter-400.ttf";
 import "assets/fonts/Inter-500.ttf";
 import "assets/fonts/JetBrainsMono-500.ttf";
 import { Activity } from "globals/activity.slint";
+import { Backgrounds } from "globals/backgrounds.slint";
 import { Cfg } from "globals/cfg.slint";
 import { Control } from "globals/control.slint";
 import { Fx } from "globals/fx.slint";
@@ -56,6 +57,7 @@ import { SoundPage } from "pages/sound.slint";
 import { TracksPage } from "pages/tracks.slint";
 import { LanguagePage } from "pages/language.slint";
 import { LookPage } from "pages/look.slint";
+import { BackgroundPage, BackgroundsPage } from "pages/backgrounds.slint";
 import { StatisticsPage } from "pages/statistics.slint";
 import { PowerChoicePage } from "pages/power-choice.slint";
 import { JoinFailedPage } from "pages/wifi/join-failed.slint";
@@ -67,7 +69,8 @@ import { WifiNetworkPage } from "pages/wifi/wifi-network.slint";
 import { WifiPage } from "pages/wifi/wifi.slint";
 import { Stage } from "stage/stage.slint";
 import { Theme, Layout, Motion } from "theme.slint";
-import { Capture, Haptic, HomeView, JoinState, NavKey, PhysicalKey, PageId, RemoteModel } from "types.slint";
+import { BehindPage } from "widgets/behind-page.slint";
+import { BackgroundOf, Capture, Haptic, HomeView, JoinState, NavKey, PhysicalKey, PageId, RemoteModel } from "types.slint";
 
 // What Rust reaches: the types and every global.
 export * from "types.slint";
@@ -77,6 +80,7 @@ export { Logos } from "marks/logos.slint";
 export { Codecs } from "marks/codecs.slint";
 export { KeyChars } from "globals/keys.slint";
 export { Activity } from "globals/activity.slint";
+export { Backgrounds } from "globals/backgrounds.slint";
 export { Cfg } from "globals/cfg.slint";
 export { Control } from "globals/control.slint";
 export { Fx } from "globals/fx.slint";
@@ -116,9 +120,25 @@ export component AppWindow inherits Window {
     property <float> boot-depth;
     public function hold-library() { stage.hold-library(); }
     public function run-library() { stage.run-library(); }
-    out property <bool> lava-on: Nav.page == PageId.home && Home.view == HomeView.mark && Pages.page == 0 && Sys.lit;
+    out property <bool> lava-on: Nav.page == PageId.home && Home.view == HomeView.mark && Pages.page == 0 && Sys.lit && !Backgrounds.has(BackgroundOf.home);
     out property <bool> power-overlay: hold.power-overlay;
     out property <bool> power-turning-off: hold.power-turning-off;
+
+    // The page on the screen has a picture of the user's own behind it.
+    out property <bool> on-picture: Nav.page == PageId.inputs ? Backgrounds.has(BackgroundOf.inputs)
+        : Nav.page == PageId.onboarding ? false
+        : Nav.page != PageId.home ? Backgrounds.has(BackgroundOf.menus)
+        : Home.view == HomeView.off ? false
+        : Home.view == HomeView.wall || Pages.page == Pages.of-library ? Backgrounds.has(BackgroundOf.library)
+        : Pages.page == Pages.of-apps ? Backgrounds.has(BackgroundOf.apps)
+        : Backgrounds.has(Home.view == HomeView.playing ? BackgroundOf.playing : BackgroundOf.home);
+    changed on-picture => { Theme.on-picture = root.on-picture; }
+    // Whose picture is behind what is open over the stage, or was last: it is still there as that goes.
+    property <PageId> page: Nav.page;
+    property <BackgroundOf> options-of: BackgroundOf.menus;
+    changed page => {
+        if (root.page != PageId.home) { root.options-of = root.page == PageId.inputs ? BackgroundOf.inputs : BackgroundOf.menus; }
+    }
 
     property <float> recede: Nav.page != PageId.home ? 1 : 0;
     animate recede { duration: Motion.recede; easing: Theme.page-easing; }
@@ -136,9 +156,14 @@ export component AppWindow inherits Window {
     property <int> place: Nav.page != PageId.home ? -1 : Pages.page == Pages.of-library ? 1 : Pages.page == Pages.of-apps ? 2 : 0;
     // The key that is down was pressed there, or it was one to put something away.
     property <int> pressed-at;
+    property <PageId> pressed-on;
     property <bool> spent;
     // What a key does when nothing holds it: the page's own use of it, or the input's.
     function normal-key(text: string, repeat: bool) {
+        // OK that is held presses nothing in what has opened since: it would go on and restart the remote, or type.
+        if (repeat && text == Key.Return && (root.pressed-on != Nav.page || Power.shown || Wifi.join-state == JoinState.joining)) {
+            return;
+        }
         // A join in progress has one thing to offer, and every key but the buttons' own gives it up.
         if (Wifi.join-state == JoinState.joining) {
             if (text == Key.Return || text == Key.Backspace || text == Key.Escape || text == Key.LeftArrow) {
@@ -192,7 +217,9 @@ export component AppWindow inherits Window {
                 return;
             }
             if (text == Key.Return) {
-                Nav.activate(Nav.focus);
+                if (!repeat) {
+                    Nav.activate(Nav.focus);
+                }
                 return;
             }
             if (text == Key.LeftArrow || text == Key.RightArrow) {
@@ -229,6 +256,7 @@ export component AppWindow inherits Window {
             Sys.activity();
             if (!event.repeat) {
                 root.pressed-at = root.place;
+                root.pressed-on = Nav.page;
                 root.spent = false;
             }
             // Nothing acts on a screen that cannot be seen yet.
@@ -359,6 +387,9 @@ export component AppWindow inherits Window {
                 background: Theme.veil;
                 // The stage behind is only scenery while a list is open.
                 TouchArea { mouse-cursor: Theme.cursor; }
+                if Backgrounds.has(root.options-of) && Nav.page != PageId.onboarding: BehindPage {
+                    behind: Backgrounds.of(root.options-of);
+                }
                 // The tour's intro starts from black, with none of that scenery showing through the veil.
                 Rectangle {
                     background: Theme.bg;
@@ -398,6 +429,8 @@ export component AppWindow inherits Window {
                 TracksPage { }
                 LanguagePage { }
                 LookPage { }
+                BackgroundsPage { }
+                BackgroundPage { }
                 StatisticsPage { }
                 PowerChoicePage { }
                 OnboardingPage { }

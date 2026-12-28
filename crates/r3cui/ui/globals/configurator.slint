@@ -1,3 +1,5 @@
+import { PageId } from "../types.slint";
+
 // The r3cui configurator: the switch, the key both servers (web, shell) need, and where to reach the remote.
 export global Configurator {
     in property <bool> on;
@@ -8,10 +10,12 @@ export global Configurator {
     in property <string> shell-address;
     // Opens the web configurator already signed in.
     in property <image> qr;
+    // The same, at the user's own pictures.
+    in property <image> qr-to-pictures;
     // A client is connected right now.
     in property <bool> watched;
-    // Opened from Settings → Integrations rather than System, so Back returns there.
-    in-out property <bool> from-integrations;
+    // The page that led there, which Back returns to: System, Integrations or the choice of a background.
+    in-out property <PageId> opened-from: PageId.system;
     callback toggle();
     callback new-key();
 }

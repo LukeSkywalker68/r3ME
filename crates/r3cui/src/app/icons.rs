@@ -12,13 +12,25 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-pub(crate) const FOLDER: &str = "apps";
+pub(crate) const FOLDER: &str = "app-icons";
+/// Where 0.13.0 kept them. Some had words written over them, so all are asked for anew.
+const FORMER: &str = "apps";
 /// One that nobody told of, as while the box was off, is asked for again after so long.
 const AGAIN: Duration = Duration::from_secs(300);
 
 /// Which icons were asked for: by the app, and when it failed if it did.
 #[derive(Clone, Default)]
 pub(crate) struct Icons(Arc<Mutex<HashMap<String, Option<Instant>>>>);
+
+/// Clears away what an earlier version kept.
+pub(crate) fn tidy(dir: &Path) {
+    let former = dir.join(FORMER);
+    if former.is_dir() {
+        if let Err(e) = std::fs::remove_dir_all(&former) {
+            tracing::warn!("{}: {e}", former.display());
+        }
+    }
+}
 
 impl Icons {
     fn asked(&self) -> MutexGuard<'_, HashMap<String, Option<Instant>>> {
@@ -111,9 +123,22 @@ mod tests {
     }
 
     #[test]
+    fn icons_kept_by_an_earlier_version_are_asked_for_anew() {
+        let dir = std::env::temp_dir().join(format!("r3cui-tidy-{}", std::process::id()));
+        for folder in [FORMER, FOLDER] {
+            std::fs::create_dir_all(dir.join(folder)).unwrap();
+            std::fs::write(dir.join(folder).join("app.com.example.films.png"), "x").unwrap();
+        }
+        tidy(&dir);
+        tidy(&dir);
+        assert!(!dir.join(FORMER).exists() && dir.join(FOLDER).join("app.com.example.films.png").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn only_an_apps_name_leads_to_a_file() {
         let of = |target: &str| file(Path::new("/data"), target);
-        assert_eq!(of("app.com.netflix.ninja"), Some("/data/apps/app.com.netflix.ninja.png".into()));
+        assert_eq!(of("app.com.netflix.ninja"), Some("/data/app-icons/app.com.netflix.ninja.png".into()));
         for bad in ["../../etc/passwd", "app.a/b", ".app", "app.a b", ""] {
             assert!(of(bad).is_none() || bad.is_empty(), "{bad}");
         }

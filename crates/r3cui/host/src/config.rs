@@ -26,6 +26,28 @@ pub struct Modules {
     /// The apps the user has at hand for each box, by its instance id, in their order.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub pins: BTreeMap<String, Vec<Pin>>,
+    /// The pictures the user uploaded to go behind the app's pages, the latest first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub backgrounds: Vec<Background>,
+}
+
+/// A picture the user uploaded to go behind pages. The picture itself is a file of the app's.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Background {
+    /// What tells the picture.
+    pub id: String,
+    pub name: String,
+    /// The pages it is behind, by the names the app has for them. No page has two.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pages: Vec<String>,
+    /// How much darker the user wants it than the app would have it, in percent; below 0, lighter.
+    #[serde(skip_serializing_if = "is_none")]
+    pub darker: i8,
+}
+
+fn is_none(n: &i8) -> bool {
+    *n == 0
 }
 
 /// An app of a box, pinned to the remote.
@@ -80,6 +102,15 @@ pub struct HoldAction {
     pub name: String,
     /// The id of one of `marks`, as an input's `icon` is.
     pub mark: String,
+    /// The user gave it the name, which it keeps then, whatever its target comes to be called.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own_name: bool,
+}
+
+impl HoldAction {
+    pub fn new(binding: Binding, name: &str, mark: &str) -> Self {
+        Self { binding, name: name.into(), mark: mark.into(), own_name: false }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -386,6 +417,45 @@ impl Modules {
         self.logos.len() < before
     }
 
+    /// The same picture again is the one it was, with what it is given now.
+    pub fn add_background(&mut self, new: Background) {
+        self.backgrounds.retain(|b| b.id != new.id);
+        new.pages.iter().for_each(|page| self.clear_background(page));
+        self.backgrounds.insert(0, new);
+    }
+
+    /// One that is there gets other pages, or another light. Whether it is there.
+    pub fn change_background(&mut self, to: Background) -> bool {
+        let Some(at) = self.backgrounds.iter().position(|b| b.id == to.id) else { return false };
+        to.pages.iter().for_each(|page| self.clear_background(page));
+        self.backgrounds[at] = to;
+        true
+    }
+
+    /// Takes a picture away, and from behind its pages. Whether there was one.
+    pub fn remove_background(&mut self, id: &str) -> bool {
+        let before = self.backgrounds.len();
+        self.backgrounds.retain(|b| b.id != id);
+        self.backgrounds.len() < before
+    }
+
+    /// Puts the picture `id` behind a page, in place of the one it had, or none.
+    pub fn set_background(&mut self, page: &str, id: Option<&str>) {
+        self.clear_background(page);
+        if let Some(b) = self.backgrounds.iter_mut().find(|b| Some(b.id.as_str()) == id) {
+            b.pages.push(page.into());
+        }
+    }
+
+    fn clear_background(&mut self, page: &str) {
+        self.backgrounds.iter_mut().for_each(|b| b.pages.retain(|p| p != page));
+    }
+
+    /// The picture behind a page.
+    pub fn background(&self, page: &str) -> Option<&Background> {
+        self.backgrounds.iter().find(|b| b.pages.iter().any(|p| p == page))
+    }
+
     /// The mark with id `id`, built in or uploaded.
     pub fn mark(&self, id: &str) -> Option<&'static marks::Mark> {
         marks::by_id(id).or_else(|| self.logos.iter().find(|l| l.id == id).map(|l| marks::own(&l.id, &l.name)))
@@ -509,6 +579,31 @@ mod tests {
         assert!(!Modules::default().to_json().contains("logos"));
     }
 
+    #[test]
+    fn a_page_has_one_picture_behind_it_at_most() {
+        let mut m = Modules::default();
+        let picture = |id: &str, pages: &[&str]| Background { id: id.into(), name: id.to_uppercase(), pages: pages.iter().map(|p| p.to_string()).collect(), darker: 0 };
+        let behind = |m: &Modules| ["home", "apps", "menus"].map(|p| m.background(p).map(|b| b.name.clone()).unwrap_or_default());
+        m.add_background(picture("a", &["home", "apps"]));
+        m.add_background(picture("b", &["apps", "menus"]));
+        assert_eq!((behind(&m), m.backgrounds[0].id.as_str()), (["A", "B", "B"].map(String::from), "b"), "the latest one takes the page over, and is first");
+        m.set_background("menus", Some("a"));
+        m.set_background("home", None);
+        assert_eq!(behind(&m), ["", "B", "A"]);
+        m.set_background("apps", Some("no-such"));
+        assert_eq!(behind(&m), ["", "", "A"], "one that is not there is none");
+        let again = Modules::parse(&m.to_json()).unwrap();
+        assert_eq!(again, m, "kept in the file");
+        assert_eq!((again.backgrounds.len(), again.to_json().matches("pages").count()), (2, 1), "one behind no page is kept as well");
+        m.add_background(Background { darker: 20, ..picture("a", &["home"]) });
+        assert_eq!((m.backgrounds.len(), m.background("home").map(|b| b.darker), m.background("menus")), (2, Some(20), None), "the same picture again");
+        assert!(m.change_background(picture("b", &["home", "menus"])) && !m.change_background(picture("c", &["home"])));
+        assert_eq!((behind(&m), m.backgrounds[0].id.as_str()), (["B", "", "B"].map(String::from), "a"), "in its place among them");
+        assert!(m.remove_background("b") && !m.remove_background("b"));
+        assert_eq!(behind(&m), ["", "", ""]);
+        assert!(!Modules::default().to_json().contains("backgrounds"));
+    }
+
     fn sample() -> Modules {
         Modules::parse(
             r#"{
@@ -564,7 +659,7 @@ mod tests {
     }
 
     fn movie_night() -> HoldAction {
-        HoldAction { binding: Binding { driver: "homeassistant".into(), target: "script.movie_night".into() }, name: "Movie night".into(), mark: "tv".into() }
+        HoldAction::new(Binding { driver: "homeassistant".into(), target: "script.movie_night".into() }, "Movie night", "tv")
     }
 
     #[test]

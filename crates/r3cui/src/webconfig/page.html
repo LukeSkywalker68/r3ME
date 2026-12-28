@@ -90,6 +90,18 @@ img.brand.own { object-fit: contain; }
 .apps ul { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 6px; } .apps ul:empty { margin: 0; }
 .apps li { display: flex; align-items: center; gap: 6px; } .apps li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .apps li .btn { padding: 6px 11px; } .apps select { width: 100%; }
+.cut { display: flex; flex-wrap: wrap; gap: 20px 28px; padding: 18px 20px; border-top: 1px solid var(--hair); }
+.cut .frame { width: 240px; height: auto; align-self: flex-start; border-radius: 18px; border: 1px solid var(--track); background: #000; touch-action: none; cursor: grab; }
+.cut .frame:active { cursor: grabbing; } .cut .frame:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.cut .side { flex: 1; min-width: 250px; display: flex; flex-direction: column; gap: 18px; }
+.slide { display: grid; gap: 6px; }
+input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--text); cursor: pointer; }
+.looks { display: flex; gap: 12px; } .looks figure { margin: 0; text-align: center; font-size: 12.5px; color: var(--t2); } .looks canvas { display: block; width: 84px; height: auto; border-radius: 10px; border: 1px solid var(--track); margin-bottom: 6px; }
+.where { display: flex; flex-wrap: wrap; gap: 8px; }
+.where button { font: 500 13.5px var(--sans); border-radius: 999px; padding: 8px 14px; border: 1px solid var(--track); background: none; color: var(--t2); cursor: pointer; }
+.where button[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
+.shot { display: flex; gap: 20px; padding: 18px 20px; } .shot img { width: 108px; height: auto; align-self: flex-start; border-radius: 12px; border: 1px solid var(--track); background: var(--bg); }
+.shot .side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 16px; } .shot h2 { font-size: 18px; font-weight: 500; margin: 0; overflow-wrap: anywhere; }
 .foot { display: flex; gap: 10px; justify-content: flex-end; align-items: center; flex-wrap: wrap; padding: 14px 20px; border-top: 1px solid var(--hair); }
 .foot .ask { margin-right: auto; color: var(--t2); font-size: 14px; }
 .note { display: flex; gap: 10px; align-items: flex-start; padding: 12px 20px; border-top: 1px solid var(--hair); font-size: 13.5px; color: var(--t2); }
@@ -104,7 +116,7 @@ img.brand.own { object-fit: contain; }
 .signin h1 { font-size: 26px; font-weight: 500; margin: 0; }
 .signin p { color: var(--t2); margin: 0; max-width: 36ch; }
 .saved { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--raised-2); border: 1px solid var(--hair); color: var(--text); border-radius: 999px; padding: 10px 18px; font-size: 14px; display: flex; gap: 10px; align-items: center; z-index: 20; }
-.banner { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; background: color-mix(in srgb, var(--off) 16%, var(--raised)); border-radius: var(--radius); padding: 12px 16px; margin-bottom: 20px; }
+.banner { position: sticky; top: 8px; z-index: 10; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; background: color-mix(in srgb, var(--off) 16%, var(--raised)); border-radius: var(--radius); padding: 12px 16px; margin-bottom: 20px; }
 .banner span { flex: 1; min-width: 200px; }
 .empty { color: var(--t2); padding: 16px 20px; border-top: 1px solid var(--hair); }
 @media (max-width: 560px) { .row, .bind .row { grid-template-columns: 1fr; gap: 8px; } .chip { margin-left: 0; } .card-head .state { margin-left: 0; } }
@@ -136,10 +148,12 @@ img.brand.own { object-fit: contain; }
       <button role="tab" id="tab-intg" aria-selected="true" aria-controls="p-intg" data-tab="intg">Integrations</button>
       <button role="tab" id="tab-global" aria-selected="false" aria-controls="p-global" data-tab="global">Global control</button>
       <button role="tab" id="tab-inputs" aria-selected="false" aria-controls="p-inputs" data-tab="inputs">Inputs</button>
+      <button role="tab" id="tab-bg" aria-selected="false" aria-controls="p-bg" data-tab="bg">Backgrounds</button>
     </nav>
     <div class="stack" id="p-intg" role="tabpanel" aria-labelledby="tab-intg"></div>
     <div class="stack" id="p-global" role="tabpanel" aria-labelledby="tab-global" hidden></div>
     <div class="stack" id="p-inputs" role="tabpanel" aria-labelledby="tab-inputs" hidden></div>
+    <div class="stack" id="p-bg" role="tabpanel" aria-labelledby="tab-bg" hidden></div>
   </section>
 </div>
 <div class="saved" id="toast" role="status" hidden><span class="dot"></span><span id="toast-text">Saved to the remote</span></div>
@@ -159,8 +173,8 @@ const pickingIcon = new Set();
 const revealed = new Set();
 /* input id -> the logo chosen for it, not yet sent */
 const logoDrafts = new Map();
-/* the id of an uploaded logo -> its picture, which only comes with the token */
-const ownLogos = new Map();
+/* where an uploaded picture is -> the picture, which only comes with the token */
+const uploaded = new Map();
 const busy = new Set();
 
 const $ = (id) => document.getElementById(id);
@@ -183,8 +197,9 @@ function h(tag, attrs, ...kids) {
   return el;
 }
 function svgIcon(path) {
-  /* Silo's own artwork, shown as supplied: https://siloserver.org/brand#usage */
-  if (path === "art:silo") return h("img", { class: "brand art", src: "/art/silo-project-icon.svg", alt: "" });
+  /* Silo's own artwork is shown as supplied: https://siloserver.org/brand#usage */
+  const art = { "art:silo": "silo-project-icon.svg", "art:nuvio": "nuvio-mark.png", "art:emby": "emby-mark.svg" }[path];
+  if (art) return h("img", { class: "brand art", src: "/art/" + art, alt: "" });
   if (isOwn(path)) return ownLogo(path);
   const ns = "http://www.w3.org/2000/svg";
   const s = document.createElementNS(ns, "svg");
@@ -194,11 +209,12 @@ function svgIcon(path) {
 }
 
 function isOwn(id) { return !!id && id.startsWith("own:"); }
-function ownLogo(id) {
-  const img = h("img", { class: "brand own", alt: "" });
-  if (!ownLogos.has(id)) ownLogos.set(id, fetch("/api/logos/" + encodeURIComponent(id), { headers: { Authorization: "Bearer " + token } })
+function ownLogo(id) { return uploadedPicture("/api/logos/" + encodeURIComponent(id), { class: "brand own", alt: "" }); }
+function uploadedPicture(at, attrs) {
+  const img = h("img", attrs);
+  if (!uploaded.has(at)) uploaded.set(at, fetch(at, { headers: { Authorization: "Bearer " + token } })
     .then((r) => r.ok ? r.blob() : null).then((b) => b && URL.createObjectURL(b)).catch(() => null));
-  ownLogos.get(id).then((url) => { if (url) img.src = url; else ownLogos.delete(id); });
+  uploaded.get(at).then((url) => { if (url) img.src = url; else uploaded.delete(at); });
   return img;
 }
 
@@ -242,7 +258,7 @@ async function load() {
   try { setConfig(await api("GET", "/api/config")); showApp(); }
   catch (e) { if (!(e instanceof NetError) && !(e instanceof ApiError && e.status === 401)) signOut(); }
 }
-function showApp() { $("v-signin").hidden = true; $("v-app").hidden = false; }
+function showApp() { $("v-signin").hidden = true; $("v-app").hidden = false; selectTab(tab); }
 
 /* sign-in */
 $("key").addEventListener("keydown", (e) => { if (e.key === "Enter") submitKey(); });
@@ -268,10 +284,14 @@ $("retry").addEventListener("click", () => { token ? load() : submitKey(); });
 
 /* tabs */
 document.querySelectorAll("nav.tabs button").forEach((b) => b.addEventListener("click", () => selectTab(b.dataset.tab)));
+const TABS = ["intg", "global", "inputs", "bg"];
 function selectTab(t) {
   tab = t;
   document.querySelectorAll("nav.tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === t)));
-  for (const n of ["intg", "global", "inputs"]) $("p-" + n).hidden = n !== t;
+  for (const n of TABS) $("p-" + n).hidden = n !== t;
+  /* on a phone not all of them are in sight */
+  const bar = document.querySelector("nav.tabs"), on = $("tab-" + t);
+  bar.scrollLeft = on.offsetLeft - bar.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2;
 }
 
 /* drafts */
@@ -573,25 +593,29 @@ function renderGlobal() {
 const LOGO = { w: 560, h: 280 };
 function sheet(w, h2) { const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h2)); return c; }
 function pen(c) { return c.getContext("2d", { willReadFrequently: true }); }
-async function readLogo(file) {
+/* a file as a sheet with the picture on it: `fit` says by how much a width and a height are to be made smaller */
+async function readPicture(file, fit, take = pen) {
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();
     await new Promise((ok, no) => { img.onload = ok; img.onerror = () => no(new Error("This file is no picture the browser can read.")); img.src = url; });
     /* a drawing has any size, and may name none */
     const w = img.naturalWidth || 600, h2 = img.naturalHeight || 600, drawn = file.type === "image/svg+xml";
-    const k = drawn ? 1200 / Math.max(w, h2) : Math.min(1, 1200 / Math.max(w, h2));
+    const k = drawn ? fit(w, h2) : Math.min(1, fit(w, h2));
     const c = sheet(w * k, h2 * k);
-    pen(c).drawImage(img, 0, 0, c.width, c.height);
-    const d = { name: file.name, src: c, cut: false, white: false };
-    d.ground = groundOf(pen(c).getImageData(0, 0, c.width, c.height));
-    /* white paper is hardly ever meant; a dark logo would not be seen */
-    d.cut = !!d.ground && Math.min(...d.ground) > 225;
-    d.white = darkness(d) > 0.8;
-    makeLogo(d);
-    if (!d.out) throw new Error("There is nothing to see on this picture.");
-    return d;
+    take(c).drawImage(img, 0, 0, c.width, c.height);
+    return c;
   } finally { URL.revokeObjectURL(url); }
+}
+async function readLogo(file) {
+  const c = await readPicture(file, (w, h2) => 1200 / Math.max(w, h2)), d = { name: file.name, src: c, cut: false, white: false };
+  d.ground = groundOf(pen(c).getImageData(0, 0, c.width, c.height));
+  /* white paper is hardly ever meant; a dark logo would not be seen */
+  d.cut = !!d.ground && Math.min(...d.ground) > 225;
+  d.white = darkness(d) > 0.8;
+  makeLogo(d);
+  if (!d.out) throw new Error("There is nothing to see on this picture.");
+  return d;
 }
 /* the one colour all four corners have, if they do */
 function groundOf({ width: w, height: h2, data: p }) {
@@ -789,10 +813,160 @@ function newInputCard() {
     h("div", { class: "foot" }, add));
 }
 
+/* backgrounds */
+/* the picture being cut to the screen, not sent yet: `x` and `y` are the place of it that is in the middle, in its own pixels */
+let cutting = null;
+const CLOSEST = 5;
+/* so many pixels are enough to cut from, whatever the shape: a panorama is not to lose its height for its width */
+const MOST = 2400 * 2400;
+const between = (v, least, most) => Math.min(Math.max(v, least), most);
+function brush(c) { const g = c.getContext("2d"); g.imageSmoothingQuality = "high"; return g; }
+async function startCut(file) {
+  const src = await readPicture(file, (w, h2) => Math.sqrt(MOST / (w * h2)), brush), { pages, pictures } = cfg.backgrounds;
+  /* for the pages that have none yet, which are all of them at first */
+  const free = pages.map((p) => p.id).filter((id) => !pictures.some((p) => p.pages?.includes(id)));
+  cutting = { name: file.name, src, x: src.width / 2, y: src.height / 2, near: 1, darker: 0, pages: new Set(free), draw: () => {} };
+}
+/* how many pixels of the screen one of the picture's takes */
+function scaleOf(d) { const [w, h2] = cfg.backgrounds.screen; return Math.max(w / d.src.width, h2 / d.src.height) * d.near; }
+/* the part of the picture that fills the screen */
+function drawCut(d, c) {
+  const k = scaleOf(d), w = c.width / k, h2 = c.height / k;
+  d.x = between(d.x, w / 2, d.src.width - w / 2); d.y = between(d.y, h2 / 2, d.src.height - h2 / 2);
+  const g = brush(c);
+  /* what can be seen through is black, as on the remote, and not what was drawn before */
+  g.fillStyle = "#000"; g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(d.src, d.x - w / 2, d.y - h2 / 2, w, h2, 0, 0, c.width, c.height);
+}
+/* how light the light parts of a picture are, and how dark the remote makes it for a page, so that what is written there can
+   be read: `light_parts` and `Shading::of` in app/backgrounds.rs */
+function lightParts(c) {
+  const small = sheet(24, 40), g = pen(small); g.imageSmoothingQuality = "high";
+  g.drawImage(c, 0, 0, 24, 40);
+  const p = g.getImageData(0, 0, 24, 40).data, all = [];
+  for (let o = 0; o < p.length; o += 4) all.push((0.3 * p[o] + 0.59 * p[o + 1] + 0.11 * p[o + 2]) / 255);
+  return all.sort((a, b) => a - b)[Math.floor(all.length * 0.9)];
+}
+function shadeOf(page, light, darker) {
+  const own = Math.max(page.least, 1 - page.light / Math.max(light, 0.01)), more = darker / 100;
+  return between(more > 0 ? own + (1 - own) * more : own * (1 + more), 0, 0.94);
+}
+/* a page in small with the picture behind it, and a few strokes for what is on it */
+function drawLook(c, cut, page, light, darker) {
+  const g = brush(c), w = c.width, h2 = c.height, box = (x, y, bw, bh, r, fill) => { g.fillStyle = fill; g.beginPath(); g.roundRect ? g.roundRect(x * w, y * h2, bw * w, bh * h2, r * w) : g.rect(x * w, y * h2, bw * w, bh * h2); g.fill(); };
+  g.drawImage(cut, 0, 0, w, h2);
+  g.fillStyle = "rgba(0,0,0," + shadeOf(page, light, darker) + ")"; g.fillRect(0, 0, w, h2);
+  const TEXT = "#F1F3F3", FAINT = "#F1F3F3A6";
+  box(0.08, 0.035, 0.2, 0.014, 0.01, TEXT);
+  if (page.id === "home") {
+    g.strokeStyle = TEXT; g.lineWidth = w * 0.045; g.beginPath(); g.arc(w / 2, h2 / 2, w * 0.15, 0, 7); g.stroke();
+    box(0.4, 0.88, 0.2, 0.014, 0.01, TEXT);
+  } else if (page.id === "apps") {
+    ["#0E1A9C", "#E5A00D", "#1C1C1E", "#D81F26", "#1C1C1E", "#13B7A6", "#1ED760", "#1C1C1E", "#2A2A2C"].forEach((colour, i) => {
+      const x = 0.1 + 0.29 * (i % 3), y = 0.16 + 0.2 * Math.floor(i / 3);
+      box(x, y, 0.22, 0.22 * w / h2, 0.05, colour); box(x + 0.04, y + 0.155, 0.14, 0.01, 0.01, TEXT);
+    });
+  } else for (let i = 0; i < 6; i++) { box(0.1, 0.16 + 0.12 * i, 0.3 + 0.12 * ((i * 2) % 3), 0.018, 0.01, i ? FAINT : TEXT); box(0.8, 0.16 + 0.12 * i, 0.1, 0.014, 0.01, "#8B9195"); }
+}
+/* the pages, each a button that is pressed while the picture is behind it */
+function wherePages(id, label, on, toggle) {
+  return h("div", {}, h("div", { class: "label", style: "margin-bottom:10px" }, label), h("div", { class: "where", role: "group", "aria-label": label },
+    cfg.backgrounds.pages.map((p) => h("button", { type: "button", id: id + "-" + p.id, "aria-pressed": String(on(p.id)), onclick: () => toggle(p.id) }, p.name))));
+}
+function slider(id, label, attrs) { return h("div", { class: "slide" }, h("label", { for: id }, label), h("input", { id, type: "range", ...attrs })); }
+const BRIGHTNESS = { min: -80, max: 80, step: 5 };
+function cutPanel() {
+  const d = cutting, [w, h2] = cfg.backgrounds.screen;
+  const frame = h("canvas", { class: "frame", width: w, height: h2, tabindex: 0, role: "img", "aria-label": "The part that fills the screen. Drag it to move it, or use the arrow keys." });
+  const looks = ["home", "apps", "menus"].map((id) => cfg.backgrounds.pages.find((p) => p.id === id)).filter(Boolean).map((page) => ({ page, c: h("canvas", { width: 168, height: Math.round(168 * h2 / w) }) }));
+  const near = slider("bg-near", "Size", { min: 0, max: 100, step: 1, value: Math.round(Math.log(d.near) / Math.log(CLOSEST) * 100), oninput: (e) => { d.near = CLOSEST ** (e.target.value / 100); d.draw(); } });
+  const light = slider("bg-light", "Brightness", { ...BRIGHTNESS, value: -d.darker, oninput: (e) => { d.darker = -e.target.value; d.draw(); } });
+  let due = 0;
+  d.draw = () => { due ||= requestAnimationFrame(() => {
+    due = 0; drawCut(d, frame);
+    const parts = lightParts(frame); looks.forEach((l) => drawLook(l.c, frame, l.page, parts, d.darker));
+    near.querySelector("input").value = Math.round(Math.log(d.near) / Math.log(CLOSEST) * 100);
+  }); };
+  const by = (dx, dy) => { const k = scaleOf(d); d.x -= dx / k; d.y -= dy / k; d.draw(); };
+  const zoom = (k) => { d.near = between(d.near * k, 1, CLOSEST); d.draw(); };
+  /* fingers on it: one moves it, two make it larger or smaller as well */
+  const down = new Map(), apart = () => { const [a, b] = [...down.values()]; return b ? Math.hypot(a.x - b.x, a.y - b.y) : 0; };
+  const on = (e) => { const r = frame.getBoundingClientRect(), k = w / r.width; return { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k }; };
+  frame.addEventListener("pointerdown", (e) => { frame.setPointerCapture(e.pointerId); down.set(e.pointerId, on(e)); });
+  frame.addEventListener("pointermove", (e) => {
+    const was = down.get(e.pointerId); if (!was) return;
+    const now = on(e), far = apart(); down.set(e.pointerId, now);
+    by((now.x - was.x) / down.size, (now.y - was.y) / down.size);
+    if (far > 20) zoom(apart() / far);
+  });
+  for (const over of ["pointerup", "pointercancel"]) frame.addEventListener(over, (e) => down.delete(e.pointerId));
+  frame.addEventListener("wheel", (e) => { e.preventDefault(); zoom(Math.exp(-e.deltaY / 400)); }, { passive: false });
+  frame.addEventListener("keydown", (e) => {
+    const step = { ArrowLeft: [16, 0], ArrowRight: [-16, 0], ArrowUp: [0, 16], ArrowDown: [0, -16] }[e.key];
+    if (step) { e.preventDefault(); by(...step); } else if (e.key === "+" || e.key === "=") zoom(1.1); else if (e.key === "-") zoom(1 / 1.1);
+  });
+  d.draw();
+  const send = async (e) => {
+    e.target.disabled = true;
+    drawCut(d, frame);
+    const blob = await new Promise((ok) => frame.toBlob(ok, "image/jpeg", 0.92));
+    /* dropped first: the page is drawn again from the answer */
+    cutting = null;
+    const ok = await mutate("b:new", () => api("POST", "/api/backgrounds?file=" + encodeURIComponent(d.name) + "&darker=" + d.darker + "&pages=" + [...d.pages].join(","), blob), "Picture saved to the remote");
+    if (!ok) { cutting = d; renderPanel("bg"); }
+  };
+  return [
+    h("div", { class: "cut" }, frame,
+      h("div", { class: "side" }, h("div", { class: "hint", style: "color:var(--t2)" }, "Drag the picture to move it. Pinch it or use the slider to make it larger."), near, light,
+        h("div", { class: "looks" }, looks.map((l) => h("figure", {}, l.c, l.page.name))),
+        wherePages("bg-new", "Show it on", (id) => d.pages.has(id), (id) => { d.pages.delete(id) || d.pages.add(id); renderPanel("bg"); }))),
+    h("div", { class: "foot" },
+      h("button", { class: "btn", type: "button", onclick: () => { cutting = null; renderPanel("bg"); } }, "Cancel"),
+      h("button", { class: "btn primary", id: "bg-save", type: "button", onclick: send }, "Save to the remote"))];
+}
+function addPictureCard() {
+  const file = h("input", { type: "file", id: "bg-file", accept: "image/*", hidden: true, "aria-label": "A picture for the background", onchange: async () => {
+    if (!file.files.length) return;
+    setErr("b:new", null);
+    try { await startCut(file.files[0]); renderPanel("bg"); }
+    catch (e) { file.value = ""; setErr("b:new", e.message); }
+  } });
+  return h("section", { class: "card", "aria-labelledby": "h-bg-new" },
+    h("div", { class: "card-head" }, h("h2", { id: "h-bg-new" }, cutting ? "Cut it to the screen" : "Add a picture"),
+      cutting ? null : h("span", { class: "state" }, h("button", { class: "btn primary", id: "bg-choose", type: "button", onclick: () => file.click() }, "Choose a picture")), file),
+    cutting ? cutPanel() : h("div", { class: "empty" }, "A photo or drawing of your own, behind the pages of the remote. It is made dark enough for what is written over it."),
+    errBox("b:new", "pad"));
+}
+let pictureChange = Promise.resolve();
+function pictureCard(p) {
+  const key = "b:" + p.id, at = "/api/backgrounds/" + encodeURIComponent(p.id);
+  // To what the remote has now: it may have been changed there since this page was loaded. And one after the other.
+  const put = (how) => mutate(key, () => (pictureChange = pictureChange.catch(() => {}).then(async () => {
+    const now = (await api("GET", "/api/config")).backgrounds.pictures.find((o) => o.id === p.id);
+    return api("PUT", at, how(now?.pages || []));
+  })), "Saved to the remote");
+  const names = cfg.backgrounds.pages.filter((g) => p.pages?.includes(g.id)).map((g) => g.name);
+  const light = slider("bg-" + p.id + "-light", "Brightness", { ...BRIGHTNESS, value: -(p.darker || 0), onchange: (e) => { const darker = -e.target.value; put(() => ({ darker })); } });
+  const again = () => renderPanel("bg"), asked = confirmRemove.has(key);
+  return h("section", { class: "card", "aria-label": p.name },
+    h("div", { class: "shot" }, uploadedPicture(at, { alt: p.name }),
+      h("div", { class: "side" }, h("h2", {}, p.name),
+        wherePages("bg-" + p.id, "Show it on", (id) => !!p.pages?.includes(id), (id) => {
+          const off = !!p.pages?.includes(id);
+          put((pages) => ({ pages: pages.filter((o) => o !== id).concat(off ? [] : id) }));
+        }), light)),
+    errBox(key, "pad"),
+    asked ? h("div", { class: "foot" }, h("span", { class: "ask" }, "Delete “" + p.name + "”?" + (names.length ? " It goes from: " + names.join(", ") + "." : "")),
+      h("button", { class: "btn", type: "button", onclick: () => { confirmRemove.delete(key); again(); } }, "Cancel"),
+      h("button", { class: "btn danger", type: "button", onclick: () => { confirmRemove.delete(key); mutate(key, () => api("DELETE", at), "Deleted"); } }, "Yes, delete"))
+    : h("div", { class: "foot" }, h("button", { class: "btn danger", type: "button", onclick: () => { confirmRemove.add(key); again(); } }, "Delete")));
+}
+function renderBackgrounds() { $("p-bg").replaceChildren(addPictureCard(), ...cfg.backgrounds.pictures.map(pictureCard)); }
+
 function renderPanel(name) {
   const y = scrollY, ae = document.activeElement, aid = ae && ae.id;
   const start = ae && ae.selectionStart, end = ae && ae.selectionEnd;
-  ({ intg: renderIntegrations, global: renderGlobal, inputs: renderInputs })[name]();
+  ({ intg: renderIntegrations, global: renderGlobal, inputs: renderInputs, bg: renderBackgrounds })[name]();
   if (aid) { const el = document.getElementById(aid); if (el && el !== ae) { el.focus({ preventScroll: true }); try { el.setSelectionRange(start, end); } catch {} } }
   scrollTo(0, y);
 }
@@ -800,12 +974,13 @@ function render() {
   $("model").textContent = cfg.remote.model;
   $("version").textContent = cfg.remote.version;
   const y = scrollY;
-  ["intg", "global", "inputs"].forEach(renderPanel);
+  TABS.forEach(renderPanel);
   selectTab(tab); scrollTo(0, y);
 }
 
 // The remote's QR code carries the key in the fragment, which never goes to the server; it is dropped from the address at once.
-const fromQr = new URLSearchParams(location.hash.slice(1)).get("key");
+const hash = new URLSearchParams(location.hash.slice(1)), fromQr = hash.get("key");
+if (TABS.includes(hash.get("tab"))) tab = hash.get("tab");
 if (fromQr) history.replaceState(null, "", location.pathname + location.search);
 token = store.get();
 if (fromQr) { signOut(); submitKey(fromQr); }

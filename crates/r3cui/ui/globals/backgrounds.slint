@@ -1,0 +1,38 @@
+import { BackgroundOf, Behind, OwnPicture } from "../types.slint";
+import { Control } from "control.slint";
+
+// The user's own pictures behind the pages. They come from a browser, by the web configurator.
+export global Backgrounds {
+    // The pages that can have one, in the order they are offered in, which is that of `app::backgrounds::PAGES`.
+    out property <[BackgroundOf]> pages: [BackgroundOf.home, BackgroundOf.playing, BackgroundOf.apps, BackgroundOf.library, BackgroundOf.inputs, BackgroundOf.menus];
+    // What is behind each of them.
+    in property <[Behind]> behind;
+    // The pictures there are, the latest first, and for each page the place of its own among them, or -1.
+    in property <[OwnPicture]> pictures;
+    in property <[int]> chosen;
+    // Which page one is being picked for, by its place, or `for-all`.
+    in-out property <int> picking;
+    out property <int> for-all: self.pages.length;
+    // A page by its place, or all of them, gets the picture with this id, or none.
+    callback choose(int, string);
+
+    pure public function of(page: BackgroundOf) -> Behind {
+        Backgrounds.behind[page == BackgroundOf.home ? 0 : page == BackgroundOf.playing ? 1 : page == BackgroundOf.apps ? 2 : page == BackgroundOf.library ? 3 : page == BackgroundOf.inputs ? 4 : 5]
+    }
+    pure public function has(page: BackgroundOf) -> bool {
+        Backgrounds.of(page).picture.width > 0
+    }
+    pure public function name(page: BackgroundOf) -> string {
+        page == BackgroundOf.home ? @tr("Home screen") : page == BackgroundOf.playing ? @tr("Now Playing") : page == BackgroundOf.apps ? @tr("Apps")
+            : page == BackgroundOf.library ? @tr("Library") : page == BackgroundOf.inputs ? (Control.activities ? @tr("Activities") : @tr("Inputs")) : @tr("Menu")
+    }
+
+    // The tiles to pick from: none, the pictures, and the way to upload one.
+    out property <int> tiles: self.pictures.length + 2;
+    // The one that is on now, or -1 where not all the pages have the same.
+    pure public function current(page: int) -> int {
+        page < Backgrounds.for-all ? Backgrounds.chosen[page] + 1
+            : Backgrounds.chosen[0] == Backgrounds.chosen[1] && Backgrounds.chosen[1] == Backgrounds.chosen[2] && Backgrounds.chosen[2] == Backgrounds.chosen[3]
+                && Backgrounds.chosen[3] == Backgrounds.chosen[4] && Backgrounds.chosen[4] == Backgrounds.chosen[5] ? Backgrounds.chosen[0] + 1 : -1
+    }
+}

@@ -1,7 +1,10 @@
+import { Backgrounds } from "../globals/backgrounds.slint";
 import { Pages } from "../globals/pages.slint";
 import { Sys } from "../globals/sys.slint";
-import { Logo } from "../marks/icons.slint";
+import { Art, Logo } from "../marks/icons.slint";
 import { Theme, Layout, Type } from "../theme.slint";
+import { BackgroundOf } from "../types.slint";
+import { BehindPage } from "../widgets/behind-page.slint";
 import { Spinner } from "../widgets/spinner.slint";
 
 // Where the library of the app that is open comes: whose it is, until it is there or while it cannot be.
@@ -9,12 +12,16 @@ export component LibraryPlace inherits Rectangle {
     width: Layout.screen-w;
     height: Layout.screen-h;
     background: Theme.bg;
+    property <bool> pictured: Backgrounds.has(BackgroundOf.library);
+    if root.pictured: BehindPage {
+        behind: Backgrounds.of(BackgroundOf.library);
+    }
     Logo {
         x: (parent.width - self.width) / 2;
         y: Layout.centring + 276px;
         size: 110px;
         across: 220px;
-        alone: true;
+        alone: !root.pictured || !Art.has-ground(Pages.library.icon);
         commands: Pages.library.icon;
         tint: Pages.library.tint.alpha > 0 ? Pages.library.tint : Theme.text;
     }
@@ -24,7 +31,7 @@ export component LibraryPlace inherits Rectangle {
         horizontal-alignment: center;
         text: Pages.library.name;
         font-size: 26px;
-        color: Theme.t2;
+        color: root.pictured ? Theme.text : Theme.t2;
     }
     if Pages.library.trouble != "": Text {
         x: Layout.margin;

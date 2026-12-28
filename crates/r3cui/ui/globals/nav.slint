@@ -1,4 +1,5 @@
 import { Capture, Dest, Haptic, InputKind, JoinState, KbPurpose, MenuItem, NavKey, PageId, PowerSetting, ShareState, UpdateState } from "../types.slint";
+import { Backgrounds } from "backgrounds.slint";
 import { Cfg } from "cfg.slint";
 import { Clock } from "clock.slint";
 import { Control } from "control.slint";
@@ -28,7 +29,7 @@ export global Nav {
             : p == PageId.wifi-details || p == PageId.wifi-connect || p == PageId.display || p == PageId.sound || p == PageId.time ? 3
             : p == PageId.wifi-network || p == PageId.keyboard || p == PageId.r3-installing || p == PageId.fw-installing || p == PageId.power-choice || p == PageId.time-region || p == PageId.set-time ? 4
             : p == PageId.join-failed || p == PageId.wifi-forget || p == PageId.time-zone ? 5
-            : p == PageId.r3-update || p == PageId.fw-update || p == PageId.web-config || p == PageId.uninstall || p == PageId.reset || p == PageId.reset-global || p == PageId.configurator || p == PageId.share-logs ? 3
+            : p == PageId.r3-update || p == PageId.fw-update || p == PageId.web-config || p == PageId.uninstall || p == PageId.reset || p == PageId.reset-global || p == PageId.configurator || p == PageId.share-logs || p == PageId.background ? 3
             : 2
     }
     // Whether a hold on a key with an action runs where the remote is now. Turn it on for Settings here.
@@ -153,6 +154,12 @@ export global Nav {
         if (p == PageId.look && !Prefs.looks-from-stage) {
             return { page: PageId.menu, focus: Menu.row(MenuItem.now-playing) };
         }
+        if (p == PageId.backgrounds) {
+            return { page: PageId.menu, focus: Menu.row(MenuItem.backgrounds) };
+        }
+        if (p == PageId.background) {
+            return { page: PageId.backgrounds, focus: Backgrounds.picking };
+        }
         if (p == PageId.r3-update || p == PageId.r3-installing) {
             return { page: PageId.system, focus: Software.action-row };
         }
@@ -160,7 +167,7 @@ export global Nav {
             return { page: PageId.system, focus: Software.firmware-row };
         }
         if (p == PageId.configurator) {
-            return { page: PageId.system, focus: Software.control-row };
+            return Configurator.opened-from == PageId.background ? { page: PageId.background, focus: Backgrounds.tiles - 1 } : { page: PageId.system, focus: Software.control-row };
         }
         if (p == PageId.web-config) {
             return { page: PageId.system, focus: Software.web-row };
@@ -205,8 +212,7 @@ export global Nav {
             Nav.go(PageId.time, Clock.server-row);
         } else if (Nav.page == PageId.keyboard && Kb.purpose != KbPurpose.wifi-password) {
             Nav.go(PageId.integrations, Cfg.focus);
-        } else if (Nav.page == PageId.configurator && Configurator.from-integrations) {
-            Configurator.from-integrations = false;
+        } else if (Nav.page == PageId.configurator && Configurator.opened-from == PageId.integrations) {
             Nav.go(PageId.integrations, Cfg.focus);
         } else if (Nav.page == PageId.keyboard || Nav.page == PageId.join-failed) {
             Wifi.join-state = JoinState.idle;
@@ -236,6 +242,8 @@ export global Nav {
             : Nav.page == PageId.tracks ? Tracks.rows.length
             : Nav.page == PageId.language ? Lang.rows.length
             : Nav.page == PageId.look ? Prefs.looks.length
+            : Nav.page == PageId.backgrounds ? Backgrounds.for-all + 1
+            : Nav.page == PageId.background ? Backgrounds.tiles
             : Nav.page == PageId.power-choice ? PowerSaving.choices(PowerSaving.setting).rows.length
             : Nav.page == PageId.feedback-lab ? Lab.rows.length
             : Nav.page == PageId.system ? Software.system-rows
@@ -248,10 +256,12 @@ export global Nav {
 
     // A page that opens with a grid of tiles: how many of its first items are tiles, and in how many columns.
     pure function tiles() -> int {
-        Nav.page == PageId.system ? Software.system-tiles : Nav.page == PageId.look ? Prefs.looks.length : 0
+        Nav.page == PageId.system ? Software.system-tiles : Nav.page == PageId.look ? Prefs.looks.length
+            : Nav.page == PageId.backgrounds ? Backgrounds.for-all : Nav.page == PageId.background ? Backgrounds.tiles : 0
     }
     pure function columns() -> int {
-        Nav.page == PageId.system ? Software.system-columns : Nav.page == PageId.look ? Prefs.looks.length : 1
+        Nav.page == PageId.system ? Software.system-columns : Nav.page == PageId.look ? Prefs.looks.length
+            : Nav.page == PageId.backgrounds || Nav.page == PageId.background ? 3 : 1
     }
 
     // A picker of tiles, which says itself where each key goes from a tile.
@@ -271,7 +281,10 @@ export global Nav {
         } else if (Nav.has-header-action() && (Nav.focus == Nav.header-action || (Nav.focus < Nav.columns() && d < 0))) {
             Nav.focus = d < 0 ? Nav.header-action : 0;
         } else if (Nav.focus < Nav.tiles()) {
-            Nav.focus = Nav.focus + d * Nav.columns() < 0 ? Nav.focus : min(Nav.focus + d * Nav.columns(), Nav.tiles());
+            // Off the last row of tiles it goes on to what is under them, if anything is.
+            let last-row = floor((Nav.tiles() - 1) / Nav.columns());
+            let stays = Nav.focus + d * Nav.columns() < 0 || (d > 0 && Nav.rows() <= Nav.tiles() && floor(Nav.focus / Nav.columns()) == last-row);
+            Nav.focus = stays ? Nav.focus : min(Nav.focus + d * Nav.columns(), min(Nav.tiles(), Nav.rows() - 1));
         } else if (Nav.focus == Nav.tiles() && d < 0 && Nav.tiles() > 0) {
             Nav.focus = Nav.tiles() - Nav.columns();
         } else if (Nav.page == PageId.system && Nav.focus >= Software.reset-row) {
@@ -299,7 +312,7 @@ export global Nav {
             return false;
         }
         let column = Math.mod(Nav.focus, Nav.columns());
-        if (column + d < 0 || column + d >= Nav.columns()) {
+        if (column + d < 0 || column + d >= Nav.columns() || Nav.focus + d >= Nav.tiles()) {
             return d > 0;
         }
         Nav.focus += d;
@@ -317,6 +330,8 @@ export global Nav {
         } else if (i == Menu.row(MenuItem.now-playing)) {
             Prefs.looks-from-stage = false;
             Nav.go(PageId.look, Prefs.look-row);
+        } else if (i == Menu.row(MenuItem.backgrounds)) {
+            Nav.go(PageId.backgrounds, 0);
         } else if (i == Menu.row(MenuItem.language)) {
             Nav.go(PageId.language, Lang.current-row);
         } else if (i == Menu.row(MenuItem.system)) {
@@ -360,7 +375,7 @@ export global Nav {
         } else if (i == Software.firmware-row) {
             Nav.go(PageId.fw-update, 0);
         } else if (i == Software.control-row) {
-            Configurator.from-integrations = false;
+            Configurator.opened-from = PageId.system;
             Nav.go(PageId.configurator, 0);
         } else if (i == Software.web-row) {
             Software.open-web();
@@ -516,6 +531,19 @@ export global Nav {
             Prefs.pick-look(i);
             // Back to what plays, to see it.
             if (Prefs.looks-from-stage) {
+                Nav.back();
+            }
+        } else if (Nav.page == PageId.backgrounds) {
+            Backgrounds.picking = i;
+            Nav.go(PageId.background, max(0, Backgrounds.current(i)));
+        } else if (Nav.page == PageId.background) {
+            // The last one, or past it: there may be fewer than there were.
+            if (i >= Backgrounds.tiles - 1) {
+                Configurator.opened-from = PageId.background;
+                Nav.go(PageId.configurator, 0);
+            } else {
+                Fx.haptic(Haptic.select);
+                Backgrounds.choose(Backgrounds.picking, i == 0 ? "" : Backgrounds.pictures[i - 1].id);
                 Nav.back();
             }
         } else if (Nav.page == PageId.power-choice) {

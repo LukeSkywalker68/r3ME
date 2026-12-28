@@ -1,34 +1,38 @@
+import { Backgrounds } from "../globals/backgrounds.slint";
 import { Nav } from "../globals/nav.slint";
 import { Playback } from "../globals/playback.slint";
 import { Prefs } from "../globals/prefs.slint";
-import { Glyph, Icons } from "../marks/icons.slint";
-import { Theme, Layout, Motion, Type } from "../theme.slint";
-import { NowLook, PageId } from "../types.slint";
+import { Theme, Layout, Type } from "../theme.slint";
+import { BackgroundOf, Behind, NowLook, PageId } from "../types.slint";
 import { Layer } from "../widgets/layer.slint";
 import { PageHeader } from "../widgets/page-header.slint";
+import { SmallScreen } from "../widgets/small-screen.slint";
 
 // One look of Now Playing in small, with the picture of what plays while there is one: where that is, and where the title,
 // the bar and the buttons are.
-component LookTile inherits Rectangle {
+component LookTile inherits SmallScreen {
     in property <NowLook> look;
-    in property <bool> focused;
-    in property <bool> chosen;
-    callback tapped();
+    name: Prefs.look-name(root.look);
     property <bool> whole: root.look == NowLook.whole;
     property <bool> bare: root.look == NowLook.picture;
     property <bool> has-picture: Playback.poster.width > 0 && Playback.poster.height > 0;
     property <float> shape: root.has-picture ? Playback.poster.width / Playback.poster.height : 2 / 3;
     property <bool> tall: root.shape < 0.85;
+    property <Behind> behind: Backgrounds.of(BackgroundOf.playing);
     // Where the lines begin, of the screen's height.
-    property <length> lines: screen.height * (root.whole ? 0.69 : root.bare && root.tall ? 0.915 : root.bare ? 0.75 : root.tall ? 0.58 : 0.64);
+    property <length> lines: root.screen-h * (root.whole ? 0.69 : root.bare && root.tall ? 0.915 : root.bare ? 0.75 : root.tall ? 0.58 : 0.64);
 
-    screen := Rectangle {
-        y: 0;
-        width: root.width;
-        height: self.width * Layout.screen-h / Layout.screen-w;
-        border-radius: 18px;
-        clip: true;
-        background: Theme.raised;
+    Rectangle {
+        if root.behind.picture.width > 0: Image {
+            width: 100%;
+            height: 100%;
+            source: root.behind.picture;
+            image-fit: cover;
+        }
+        if root.behind.picture.width > 0: Rectangle {
+            background: #000000;
+            opacity: root.behind.shade;
+        }
         picture := Rectangle {
             property <length> room: root.lines - 14px;
             width: root.whole ? min(parent.width * 0.94, self.room * root.shape) : parent.width;
@@ -93,40 +97,6 @@ component LookTile inherits Rectangle {
             border-width: 2px;
             border-color: Theme.text;
         }
-        // Over the picture, so that it shows on any.
-        Rectangle {
-            border-radius: parent.border-radius;
-            border-width: root.focused ? Layout.focus-ring : 1px;
-            border-color: root.focused ? Theme.accent : Theme.hair;
-            animate border-width { duration: Motion.fade; }
-        }
-        if root.chosen: Rectangle {
-            x: parent.width - self.width - 8px;
-            y: 8px;
-            width: 28px;
-            height: 28px;
-            border-radius: 14px;
-            background: Theme.text;
-            Glyph {
-                size: 20px;
-                commands: Icons.check;
-                tint: Theme.bg;
-            }
-        }
-    }
-    Text {
-        y: screen.height + 14px;
-        width: parent.width;
-        horizontal-alignment: center;
-        wrap: word-wrap;
-        text: Prefs.look-name(root.look);
-        font-size: Type.small;
-        font-weight: root.chosen ? 600 : 400;
-        color: root.focused || root.chosen ? Theme.text : Theme.t2;
-    }
-    TouchArea {
-        mouse-cursor: Theme.cursor;
-        clicked => { root.tapped(); }
     }
 }
 

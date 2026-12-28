@@ -1,0 +1,7 @@
+nuvio-mark.png is the logo of Nuvio (https://nuvio.tv), the work of the NuvioMedia project.
+
+It is made from composeApp/src/androidMain/res/drawable-nodpi/ic_splash_logo.webp in
+https://github.com/NuvioMedia/NuvioMobile, cut to its edges and made smaller, and not altered otherwise. That project is
+published under the GNU General Public License, version 3.
+
+The name and the logo belong to Nuvio. They are shown here only to refer to it.

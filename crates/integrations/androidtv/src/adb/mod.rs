@@ -17,7 +17,7 @@ use crate::cast::CastMedia;
 use crate::endpoint::Endpoint;
 use crate::state::{Link, TvState};
 use key::Key;
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::net::TcpStream;
@@ -35,6 +35,10 @@ const IDLE: Duration = Duration::from_secs(30);
 const LASTED: Duration = Duration::from_secs(5);
 /// How long to wait before trying again, from the first failure to the last.
 const RETRY: [Duration; 4] = [Duration::from_secs(5), Duration::from_secs(15), Duration::from_secs(30), Duration::from_secs(60)];
+/// How many apps are asked about at a time: what is asked has to fit into one message.
+const NAMES: usize = 40;
+/// How often a box is asked what its apps are called, when the connection is lost over it.
+const NAME_ROUNDS: u8 = 3;
 /// A position this far from where it should be by now is another one, and not only told late.
 const DRIFT: Duration = Duration::from_millis(1500);
 
@@ -77,14 +81,15 @@ pub struct AdbHandle {
     commands: mpsc::UnboundedSender<Command>,
 }
 
-/// Starts on the current tokio runtime, by the key the box was paired with. `None` when that is no key for ADB.
-pub fn follow(endpoint: &Endpoint, key_pem: &str, tv: watch::Receiver<TvState>) -> Option<AdbHandle> {
+/// Starts on the current tokio runtime, by the key the box was paired with. `learned` goes up as the box tells what its
+/// apps are called. `None` when that is no key for ADB.
+pub fn follow(endpoint: &Endpoint, key_pem: &str, tv: watch::Receiver<TvState>, learned: Arc<watch::Sender<u64>>) -> Option<AdbHandle> {
     let key = Key::from_pem(key_pem)?;
     let (access_tx, access) = watch::channel(Access::default());
     let (playing_tx, playing) = watch::channel(None);
     let (wanted, is_wanted) = watch::channel(false);
     let (commands, queued) = mpsc::unbounded_channel();
-    let follower = Follower { endpoint: endpoint.clone(), key, tv, access: access_tx, playing: playing_tx, wanted: is_wanted, commands: queued, waiting: VecDeque::new() };
+    let follower = Follower { endpoint: endpoint.clone(), key, tv, access: access_tx, playing: playing_tx, wanted: is_wanted, commands: queued, waiting: VecDeque::new(), learned, named: HashSet::new(), to_ask: NAME_ROUNDS };
     tokio::spawn(follower.run());
     Some(AdbHandle { access, playing, wanted: Arc::new(wanted), commands })
 }
@@ -136,6 +141,11 @@ struct Follower {
     commands: mpsc::UnboundedReceiver<Command>,
     /// What was asked and is not done yet. One that is dropped is not answered, which tells whoever asked.
     waiting: VecDeque<Command>,
+    learned: Arc<watch::Sender<u64>>,
+    /// The apps it was asked the names of.
+    named: HashSet<String>,
+    /// How often it may still be asked those of all its apps by itself: until it has told them, or was given up on.
+    to_ask: u8,
 }
 
 /// Why a connection was left.
@@ -302,7 +312,7 @@ impl Follower {
         let mut look = Instant::now();
         loop {
             while let Some(command) = self.waiting.pop_front() {
-                if let Err((e, command)) = perform(connection, command).await {
+                if let Err((e, command)) = self.perform(connection, command).await {
                     // An older connection may have died long ago, as while the remote slept.
                     if first == 0 {
                         self.waiting.push_front(command);
@@ -312,6 +322,14 @@ impl Follower {
                 first = first.saturating_sub(1);
                 // An app just opened, or a key just pressed, is soon seen.
                 look = look.min(Instant::now() + LOOK_EVERY / 2);
+            }
+            // Some may be pinned by a guess at their name, so that is asked for once, when nobody waits for anything.
+            if self.to_ask > 0 {
+                self.to_ask -= 1;
+                if let Err(e) = self.apps(connection).await {
+                    return Left::Lost(e);
+                }
+                continue;
             }
             let looking = *self.wanted.borrow_and_update();
             if !looking {
@@ -333,6 +351,47 @@ impl Follower {
                 () = sleep(IDLE), if !looking => return Left::Idle,
             }
         }
+    }
+
+    /// The packages of the apps the box has. What it calls those that are not known here is asked the first time.
+    async fn apps(&mut self, connection: &mut Connection<TcpStream>) -> std::io::Result<Vec<String>> {
+        let all = shell::apps(&connection.shell(shell::APPS).await?);
+        let new: Vec<String> = all.iter().filter(|p| !apps::is_known(p) && !self.named.contains(*p)).cloned().collect();
+        for some in new.chunks(NAMES) {
+            let Some(line) = shell::names(some) else { continue };
+            let told = connection.shell(&line).await?;
+            if shell::named(&told).filter(|(package, name)| apps::learn(package, apps::By::Box, name)).count() > 0 {
+                self.learned.send_modify(|n| *n += 1);
+            }
+            self.named.extend(some.iter().cloned());
+        }
+        self.to_ask = 0;
+        Ok(all)
+    }
+
+    /// Does what was asked, and says how it went. Something that nobody waits for any more is not done, and what the
+    /// connection was lost over is given back.
+    async fn perform(&mut self, connection: &mut Connection<TcpStream>, command: Command) -> Result<(), (std::io::Error, Command)> {
+        if command.is_given_up() {
+            return Ok(());
+        }
+        match command {
+            Command::Apps(answer) => match self.apps(connection).await {
+                Ok(all) => drop(answer.send(all)),
+                Err(e) => return Err((e, Command::Apps(answer))),
+            },
+            Command::Open(package, answer) => {
+                let said = match shell::open(&package) {
+                    Some(line) => connection.shell(&line).await,
+                    None => Ok(String::new()),
+                };
+                match said {
+                    Ok(said) => drop(answer.send(shell::opened(&said))),
+                    Err(e) => return Err((e, Command::Open(package, answer))),
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Asks what plays, unless the box is off.
@@ -357,22 +416,3 @@ impl Follower {
     }
 }
 
-/// Does what was asked, and says how it went. Something that nobody waits for any more is not done, and what the
-/// connection was lost over is given back.
-async fn perform(connection: &mut Connection<TcpStream>, command: Command) -> Result<(), (std::io::Error, Command)> {
-    let line = match &command {
-        _ if command.is_given_up() => None,
-        Command::Apps(_) => Some(shell::APPS.to_string()),
-        Command::Open(package, _) => shell::open(package),
-    };
-    let said = match line {
-        Some(line) => connection.shell(&line).await,
-        None => Ok(String::new()),
-    };
-    match (said, command) {
-        (Err(e), command) => return Err((e, command)),
-        (Ok(said), Command::Apps(answer)) => drop(answer.send(shell::apps(&said))),
-        (Ok(said), Command::Open(_, answer)) => drop(answer.send(shell::opened(&said))),
-    }
-    Ok(())
-}

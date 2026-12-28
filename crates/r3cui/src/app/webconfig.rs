@@ -3,10 +3,12 @@
 //! session answers the server with these.
 
 use crate::app::global::own_mark;
+use crate::app::backgrounds::{self, Shading};
+use crate::app::kept;
 use crate::app::logos::{self, Picture};
 use crate::app::swatch::{self, SWATCHES};
 use crate::app::integrations::{add_one, addable, global_driver, name_of, pins_apps, providers, role_kind, set_field, short, slot_drivers, spec_of, GLOBAL_ROLES};
-use host::config::{Binding, Modules, Role, Slot, NOTHING};
+use host::config::{Background, Binding, Modules, Role, Slot, NOTHING};
 use host::known::KnownTargets;
 use host::{Host, Pin};
 use r3cui_sdk::api::{Driver, FieldKind, Health, Paired, Pairing, Target, TargetKind, Targets};
@@ -30,6 +32,10 @@ pub(crate) enum Call {
     /// A picture uploaded for an input, which wears it from here on, and the name of its file.
     AddLogo { input: String, file: String, picture: Picture },
     RemoveLogo(String),
+    /// A picture uploaded to go behind pages.
+    AddBackground { file: String, set: BackgroundPatch, picture: backgrounds::Picture },
+    Background(String, BackgroundPatch),
+    RemoveBackground(String),
     Paired(String, Paired),
     /// The driver itself, to ask for its targets or to pair, which take a while.
     Driver(String),
@@ -60,6 +66,9 @@ pub(crate) fn change(host: &Host, call: &Call) -> Option<Result<Modules, String>
         Call::RemoveInput(id) => remove_input(host, id),
         Call::AddLogo { input, file, picture } => add_logo(host, input, file, picture),
         Call::RemoveLogo(id) => remove_logo(host, id),
+        Call::AddBackground { file, set, picture } => add_background(host, file, set, picture),
+        Call::Background(id, patch) => background(host, id, patch),
+        Call::RemoveBackground(id) => remove_background(host, id),
         Call::Paired(id, fields) => paired(host, id, fields.clone()),
         Call::Config | Call::Driver(_) | Call::Ask(..) | Call::Targets { .. } => return None,
     })
@@ -77,6 +86,7 @@ pub(crate) struct Config {
     /// The marks and colours an input can be given, as the remote's own pickers offer them.
     marks: Vec<MarkSection>,
     swatches: Vec<SwatchView>,
+    backgrounds: BackgroundsView,
 }
 
 #[derive(Debug, Serialize)]
@@ -110,6 +120,49 @@ struct SwatchView {
     name: &'static str,
     /// `#RRGGBB`.
     hex: String,
+}
+
+/// The pictures the user uploaded to go behind pages, and which pages there are.
+#[derive(Debug, Serialize)]
+struct BackgroundsView {
+    /// What a picture is cut to: the remote's screen, in pixels.
+    screen: (u32, u32),
+    pages: Vec<PageView>,
+    pictures: Vec<Background>,
+}
+
+#[derive(Debug, Serialize)]
+struct PageView {
+    id: &'static str,
+    name: &'static str,
+    #[serde(flatten)]
+    shading: Shading,
+}
+
+fn backgrounds_view(host: &Host) -> BackgroundsView {
+    use crate::BackgroundOf::{Apps, Home, Inputs, Library, Menus, Playing};
+    let name = |of| match of {
+        Home => "Home screen",
+        Playing => "Now Playing",
+        Apps => "Apps",
+        Library => "Library",
+        Inputs if host.has_activities() => "Activities",
+        Inputs => "Inputs",
+        Menus => "Menus",
+    };
+    BackgroundsView {
+        screen: crate::remote::model::get().screen(),
+        pages: backgrounds::PAGES.into_iter().map(|of| PageView { id: backgrounds::page_id(of), name: name(of), shading: backgrounds::shading(of) }).collect(),
+        pictures: host.modules().backgrounds.clone(),
+    }
+}
+
+/// What a browser may change about a background; what it leaves out stays.
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct BackgroundPatch {
+    pub(crate) darker: Option<i8>,
+    /// All the pages it is to be behind.
+    pub(crate) pages: Option<Vec<String>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -422,6 +475,7 @@ pub(crate) fn config(host: &Host, known: &KnownTargets, version: &str) -> Config
         inputs,
         new_input: NewInputChoices { remote_choices: choices(slot_drivers(host, Slot::Remote)), ui_choices: choices(slot_drivers(host, Slot::Ui)) },
         marks: mark_sections(m),
+        backgrounds: backgrounds_view(host),
         swatches: SWATCHES.iter().map(|s| SwatchView { id: s.id, name: s.name(), hex: format!("#{:02X}{:02X}{:02X}", s.rgb.0, s.rgb.1, s.rgb.2) }).collect(),
     }
 }
@@ -522,7 +576,7 @@ fn add_logo(host: &Host, input: &str, file: &str, picture: &Picture) -> Result<M
     if m.logos.len() >= logos::MOST && m.logos.iter().all(|l| l.id != picture.id) {
         return Err(format!("The remote keeps {} logos. Delete one first.", logos::MOST));
     }
-    m.add_logo(&picture.id, &logos::named(file));
+    m.add_logo(&picture.id, &kept::named(file, "Logo"));
     m.set_icon(input, Some(picture.id.clone()));
     Ok(m)
 }
@@ -530,6 +584,45 @@ fn add_logo(host: &Host, input: &str, file: &str, picture: &Picture) -> Result<M
 fn remove_logo(host: &Host, id: &str) -> Result<Modules, String> {
     let mut m = host.modules().clone();
     if m.remove_logo(id) { Ok(m) } else { Err("There is no such logo".into()) }
+}
+
+/// `b` with what is to be changed about it.
+fn set(mut b: Background, patch: &BackgroundPatch) -> Result<Background, String> {
+    if let Some(darker) = patch.darker {
+        if !(-100..=100).contains(&darker) {
+            return Err("It can be 100 percent darker or lighter at most".into());
+        }
+        b.darker = darker;
+    }
+    if let Some(pages) = &patch.pages {
+        if let Some(unknown) = pages.iter().find(|p| !backgrounds::is_page(p)) {
+            return Err(format!("There is no page {unknown}"));
+        }
+        // In the order they are offered in, and each once.
+        b.pages = backgrounds::PAGES.into_iter().map(backgrounds::page_id).filter(|id| pages.iter().any(|p| p == id)).map(str::to_string).collect();
+    }
+    Ok(b)
+}
+
+fn add_background(host: &Host, file: &str, patch: &BackgroundPatch, picture: &backgrounds::Picture) -> Result<Modules, String> {
+    let mut m = host.modules().clone();
+    if m.backgrounds.len() >= backgrounds::MOST && m.backgrounds.iter().all(|b| b.id != picture.id) {
+        return Err(format!("The remote keeps {} pictures. Delete one first.", backgrounds::MOST));
+    }
+    m.add_background(set(Background { id: picture.id.clone(), name: kept::named(file, backgrounds::UNNAMED), ..Default::default() }, patch)?);
+    Ok(m)
+}
+
+fn background(host: &Host, id: &str, patch: &BackgroundPatch) -> Result<Modules, String> {
+    let mut m = host.modules().clone();
+    let b = m.backgrounds.iter().find(|b| b.id == id).cloned().ok_or("There is no such picture")?;
+    m.change_background(set(b, patch)?);
+    Ok(m)
+}
+
+fn remove_background(host: &Host, id: &str) -> Result<Modules, String> {
+    let mut m = host.modules().clone();
+    if m.remove_background(id) { Ok(m) } else { Err("There is no such picture".into()) }
 }
 
 fn can_fill(host: &Host, slot: Slot, driver: Option<&str>) -> Result<(), String> {
@@ -746,6 +839,40 @@ mod tests {
         (0..logos::MOST).for_each(|i| m.add_logo(&format!("own:{i}"), "x"));
         host.apply(m);
         assert!(change(&host, &logo(&ids[0])).unwrap().is_err_and(|e| e.contains("Delete one first")));
+    }
+
+    #[tokio::test]
+    async fn an_uploaded_background_goes_behind_the_pages_it_is_for() {
+        let (mut host, _fakes) = host();
+        let shown = |host: &Host| json_of(host)["backgrounds"].clone();
+        assert_eq!((&shown(&host)["pictures"], &shown(&host)["screen"]), (&json!([]), &json!([480, 800])));
+        assert_eq!(shown(&host)["pages"][4]["name"], "Inputs");
+        assert!(shown(&host)["pages"][5]["least"].as_f64() > shown(&host)["pages"][0]["least"].as_f64(), "what the browser's preview goes by");
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(48, 80, image::Rgb([200, 0, 0])).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let picture = backgrounds::read(png.get_ref()).unwrap();
+        let set = |darker: Option<i8>, pages: Option<&[&str]>| BackgroundPatch { darker, pages: pages.map(|p| p.iter().map(|p| p.to_string()).collect()) };
+        let add = |set: BackgroundPatch| Call::AddBackground { file: "our_beach.jpg".into(), set, picture: picture.clone() };
+        for wrong in [set(Some(101), None), set(None, Some(&["home", "cellar"]))] {
+            assert!(change(&host, &add(wrong)).unwrap().is_err());
+        }
+        host.apply(change(&host, &add(set(None, Some(&["menus", "home", "home"])))).unwrap().unwrap());
+        assert_eq!(shown(&host)["pictures"], json!([{ "id": picture.id, "name": "our beach", "pages": ["home", "menus"] }]), "each once, in their order");
+
+        let patch = |set: BackgroundPatch| Call::Background(picture.id.clone(), set);
+        host.apply(change(&host, &patch(set(Some(-30), None))).unwrap().unwrap());
+        assert_eq!(shown(&host)["pictures"][0], json!({ "id": picture.id, "name": "our beach", "pages": ["home", "menus"], "darker": -30 }), "what is left out stays");
+        host.apply(change(&host, &patch(set(None, Some(&[])))).unwrap().unwrap());
+        assert_eq!(shown(&host)["pictures"][0], json!({ "id": picture.id, "name": "our beach", "darker": -30 }), "kept, behind none");
+        assert!(change(&host, &Call::Background("no-such".into(), set(None, None))).unwrap().is_err());
+
+        let mut m = host.modules().clone();
+        (0..backgrounds::MOST).for_each(|i| m.add_background(Background { id: format!("{i}"), ..Default::default() }));
+        host.apply(m);
+        assert!(change(&host, &add(set(None, None))).unwrap().is_ok(), "that one is there already");
+        host.apply(change(&host, &Call::RemoveBackground(picture.id.clone())).unwrap().unwrap());
+        assert!(change(&host, &Call::RemoveBackground(picture.id.clone())).unwrap().is_err());
+        assert!(change(&host, &add(set(None, None))).unwrap().is_err_and(|e| e.contains("Delete one first")));
     }
 
     #[tokio::test]

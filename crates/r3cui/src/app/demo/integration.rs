@@ -62,7 +62,7 @@ pub fn modules() -> Modules {
     }
     m.set_slot(SILO, Slot::Ui, Some(id.clone()));
     for (button, (target, name), mark) in data::HOLDS {
-        m.set_hold(button, HoldAction { binding: Binding { driver: id.clone(), target: target.into() }, name: name.into(), mark: mark.into() });
+        m.set_hold(button, HoldAction::new(Binding { driver: id.clone(), target: target.into() }, name, mark));
     }
     m
 }

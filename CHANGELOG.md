@@ -1,5 +1,363 @@
 # Changelog
 
+R3ME, the Remote 3 Media Edition, began on 27 December 2026 as a fork of [r3cui](https://github.com/jackhric/r3cui) by jackhric, from its version 0.7.0. This is what changed since then.
+What changed in r3cui before that is [further down](#r3cui-before-the-fork).
+
+## 0.14.0 (28 December 2026)
+
+### New
+
+- **Backgrounds:** Put a photo or drawing of your own behind the home screen, Now Playing, the apps, the library, the list of inputs or activities, and the menus.
+- **Backgrounds:** Upload it with your phone or a computer: cut it to the screen, see how the pages will look, and pick the pages it is for.
+- **Backgrounds:** Under Backgrounds in the menu, pick another picture for a page, or one for all pages, on the remote itself.
+- **Backgrounds:** A picture is made as dark as its page needs to be read, and you can make each one brighter or darker.
+- **App names:** With Developer access, apps on a Shield or Android TV go by the name the TV itself gives them, and several hundred well-known ones are known without it.
+
+### Changed
+
+- **Logos:** Nuvio and Emby have their official logos, in their own colours, everywhere on the remote and on its web page.
+- **Logos:** Silo's logo fills the whole round button in the list of inputs, and its tile on Now Playing, with the blue of Silo's own icon.
+- **Pinned apps:** A logo that comes without a background keeps clear of the edges of its tile.
+- **Guide:** The guide to Silo says how to have the library a swipe away from your TV's own screen.
+
+### Fixed
+
+- **Keys:** OK that is held in the menus presses once, and no longer goes on in what opens, such as on Restart behind the power button.
+- **App names:** The NBA app is called NBA, not "Nba2011". Names guessed before, on pinned apps and held keys, are put right by themselves.
+- **Pinned apps:** Emby's icon no longer has "ANDROID TV" written across it, and Nuvio has its icon also when it did not come from Google Play.
+- **Covers:** For a music video, as in Spotify on the Shield, the remote now looks for the cover of its song.
+
+## 0.13.0 (28 December 2026)
+
+### New
+
+- **Library page:** Swipe left on the input or activity of a Shield, Android TV or Apple TV for the library of the app that is open there.
+- **Library page:** The library page is that of Silo, Plex, Jellyfin, Emby, Stremio or Nuvio, and changes by itself with the app on the TV.
+- **Library page:** What you pick on the library page starts on that TV and on no other, even if Play on names another one.
+- **Library page:** On the library page the keys move through the library; on the other pages they still go to the TV.
+- **Library page:** Back leads to the first page again, from the library once you are at its beginning.
+- **Library page:** Dots at the foot of the screen show which page you are on.
+- **Library page:** What plays on the TV stands at the foot of the library page, with a pause button; a tap on it leads back.
+- **Library page:** Until a library has come, its page shows the app's logo, and says why if the library cannot be reached.
+- **Pinned apps:** Swipe on to the last page for the apps you pinned, with their icons; a tap opens one on the TV.
+- **Pinned apps:** Opening a pinned app wakes a sleeping TV first, and leads on to the app's library if the remote has one.
+- **Pinned apps:** Tap Add to pin an app; hold a pinned one to move it up or down or to take it off.
+- **Pinned apps:** If a pinned app does not open, the remote says why, such as that it is not installed or needs Developer access.
+- **Pinned apps:** You can also add, sort and take off pinned apps in the browser, or on the remote under Manage integrations.
+- **Pinned apps:** For an Apple TV, the apps to pick from are the ones it really has.
+- **Pinned apps:** Tap another app before the first has opened, and only the last one opens.
+- **Now Playing:** Now Playing has three looks to choose from: Edge to edge, Whole picture and Only the picture.
+- **Now Playing:** Hold the picture, or open Now Playing in the menu, to pick a look; each preview shows what plays at that moment.
+- **Now Playing:** In Only the picture, a touch brings the buttons, with Library where there is one, and they go after some seconds.
+- **Now Playing:** On the Now Playing screen of a TV box, a tap on the picture opens the library of the app that is open.
+- **Now Playing:** Whole picture leaves the picture uncovered, with all the buttons in one row under it.
+- **Covers:** Songs without a cover, as from Spotify or TIDAL on the Shield and some on the Eversolo or Denon, get one from Deezer.
+- **Apple TV:** A held key can now open an app on the Apple TV, as it already could on the Shield.
+- **Apple TV:** When Silo, Plex or another app is not installed on the Apple TV, the remote now says so.
+- **Emby:** Emby opens on the Apple TV too, when you pick its input or a title.
+- **Play on:** When titles go to another TV than the one you came from, because of Play on, the remote says so.
+- **Library:** On the input of Silo, Plex or another library, a swipe to the right goes one list back.
+- **Guide:** The guide has new parts on the library and apps pages, the three looks, and a TV that your server calls something else.
+
+### Changed
+
+- **Now Playing:** Unless you pick another look, Now Playing shows the picture as wide as the screen, a poster with title and buttons over its lower part.
+- **Now Playing:** Except in Only the picture, subtitles and audio tracks are now round buttons without words.
+- **Now Playing:** A long title on Now Playing is set smaller before it is cut off.
+- **Play on:** Silo, Plex and the other libraries open and start titles on the TV whose input you were on last, unless Play on names one.
+- **Updates:** The System page looks for a new version each time you open it, where it used to look only once a day.
+- **Updates:** If you install while the remote is still looking, it waits for the answer and takes the newest version.
+- **Shield:** Under a song on the Shield, the album now stands beside the artist.
+- **Eversolo:** On the Eversolo, music sent by Spotify or TIDAL shows their logo where no cover is found, instead of only a name.
+- **Menus:** Holding Left in the menus goes back one page, instead of several.
+
+### Fixed
+
+- **Now Playing:** A title paused in Silo, Plex, Jellyfin or Emby stays on the remote when the Shield's screensaver starts, where it used to vanish.
+- **Now Playing:** What plays in Plex, Jellyfin or Emby in another room no longer shows as if it played on the TV in front of you.
+- **Now Playing:** A long line under the title, such as artists and album, ends in dots instead of running off the screen.
+- **Shield:** Songs by several artists show the right title and artists on the Shield; some of the artists used to end up in the title.
+- **Shield:** Picking an input or a title while the Shield is still waking up no longer switches it off again.
+- **Shield:** An app on a held key also opens when the Shield sleeps or the remote has only just woken.
+- **Shield:** On the Shield, Qobuz, Amazon Music, Pandora and the screensaver go by their own names, where it said Music, Mp3 or Dreamx.
+- **Shield:** While you search with the Shield's own keyboard, the remote keeps showing the app, where it used to say Service.
+- **Shield:** With Developer access, the Shield's own apps are listed also just after the remote wakes, no longer only the usual ones.
+- **Plex, Jellyfin:** With a Shield and another Android TV, a title in Plex, Jellyfin or Emby no longer starts on the wrong one.
+- **Jellyfin:** Jellyfin opens on the Shield when you pick its input or a title, if Developer access is on; if not, the remote says so.
+- **Keys:** A key that leaves the menu or puts a message away no longer also reaches the TV when you hold it a moment too long.
+- **Library:** A finger that slips sideways in the library no longer opens or plays the title under it.
+- **Emby:** What Emby plays on the Apple TV shows with the poster and details from your server, as with Plex and Jellyfin.
+- **Kodi:** On the Shield, Kodi 22 or later opens without Developer access too.
+- **Updates:** The look for a new version no longer stays at Checking after the connection was lost.
+- **Settings:** A list to pick from no longer fills with another device's entries, when those come late or were asked for in the browser.
+- **Inputs:** In the list of inputs, Emby's logo has its own green, where it was white.
+
+## 0.12.0 (28 December 2026)
+
+### New
+
+- **Activities:** When several activities are on at the same time, the card of each of them says so.
+- **Inputs:** Over the cards stands a picture with their title, Inputs or Activities; it gets lower for more of them, so that four fit.
+
+### Changed
+
+- **Inputs:** Holding Home shows the inputs or activities as large cards with their logo, name and whether they are on, instead of thin rows.
+- **Logos:** Logos on the cards are in colour: the one you gave the input, or else the one they are known by.
+- **Tour:** The tour on first use shows the same cards on its small screen.
+
+## 0.11.0 (28 December 2026)
+
+### New
+
+- **Now Playing:** When somebody else watches on the TV of your input, their name stands over the picture, such as "Kids is watching".
+- **Now Playing:** Under "Now Playing shows" you pick whose playback counts, for Silo, Plex, Jellyfin and Emby.
+- **Now Playing:** "Now Playing shows" can also be set on a Shield, Android TV or Apple TV, for that TV alone.
+- **Plex:** Under Profile the remote can have the library of anybody in your Plex Home, with their PIN if they have one.
+- **Jellyfin, Emby:** Under Profile an administrator of a Jellyfin or Emby server can give the remote the library of any other user.
+- **Starting titles:** When a title does not start because the remote cannot tell who is on the TV, it says so and names the setting for it.
+- **Guide:** The README explains what is shown when several people use one server.
+
+### Changed
+
+- **Now Playing:** With Silo, Plex, Jellyfin or Emby open on the TV of your input, Now Playing follows that TV, even if Play on names another.
+
+### Fixed
+
+- **Now Playing:** Now Playing no longer shows what others on your server play elsewhere: only what is on your input's TV, or what you play yourself.
+- **Now Playing:** A picture that loads slowly no longer ends up over that of the title after it, as could happen with an Apple TV.
+- **Starting titles:** A title you pick no longer starts on a TV that may be somebody else's, such as one of the same name in another house.
+- **Play on:** Play on no longer lists other people's devices in other houses.
+
+## 0.10.0 (28 December 2026)
+
+### New
+
+- **Now Playing:** An input or activity named after a device shows what that device plays: "Watch Shield" the Shield, "Music on Eversolo" the track with its cover.
+- **Now Playing:** The input of a Shield or Apple TV shows the poster and time left of what Silo, Plex, Jellyfin, Emby, Stremio or Nuvio plays there.
+- **Now Playing:** Netflix, YouTube and other apps show their logo or name and how far you are, even when they do not tell the title.
+- **Now Playing:** The input of a TV box lets you skip and change audio tracks and subtitles in Silo, Plex, Jellyfin and Emby, as the app allows.
+- **Now Playing:** Without a picture, the screen and the lit keys take the colour of the app that plays.
+- **Now Playing:** Where no length is known, the screen says beside the time that it is paused.
+- **Plex:** Your Plex library is on the remote, and a tap plays a title on the TV, even with Plex still closed there.
+- **Plex:** With several Plex servers on your account, you can pick the one the remote uses.
+- **Plex:** The remote finds your Plex server at home first, and from outside if you have remote access turned on.
+- **Jellyfin, Emby:** Your Jellyfin or Emby library is on the remote, and a tap plays a title in its app on the TV.
+- **Stremio:** Stremio shows your library, what you have started and the lists of your add-ons; a tap opens the title in the app on the TV.
+- **Nuvio:** Nuvio has the usual lists of films and series and your add-ons' lists; a tap opens a title on a Shield or Android TV.
+- **Library:** The first list, the keys and touch work in Plex, Jellyfin and Emby as in Silo, down to skipping and the next episode.
+- **Library:** Plex, Jellyfin, Emby and Stremio begin with what you were watching; Jellyfin and Emby also list what comes next and your favorites.
+- **Library:** A series in Plex, Jellyfin or Emby opens at the first episode you have not watched; in Stremio, at the one you were last in.
+- **Starting titles:** A Shield or Android TV opens Plex, Emby, Stremio or Nuvio by itself when you pick a title or go to that app's input.
+- **Starting titles:** An Apple TV opens Plex, Jellyfin's app Swiftfin or Stremio by itself in the same way.
+- **Starting titles:** If Plex, Jellyfin, Emby, Stremio or Nuvio wants a choice on the TV, the arrows and OK go there; Home brings them back.
+- **Starting titles:** A film or episode in Plex, Jellyfin or Emby goes on where you left it.
+- **Sign-in:** Plex, Jellyfin and Stremio sign in with a code, so no password is kept; Emby takes a user name and password, as Jellyfin can.
+- **Inputs:** An input whose buttons were never given to a device sends them to the one it is named after, or whose screen it shows.
+- **Play on:** Under Play on you pick which TV the titles of Plex, Jellyfin, Emby, Stremio or Nuvio go to.
+- **Logos:** Stremio and Nuvio are among the logos you can give an input.
+- **Logos:** An input or activity named after Plex, Jellyfin, Emby, Stremio, Nuvio or the Eversolo gets that logo by itself.
+- **Held keys:** A held key can open Stremio and Nuvio on a Shield or Android TV, also without Developer access.
+- **Guide:** The README explains Now Playing and how to set up Plex, Jellyfin, Emby, Stremio and Nuvio.
+
+### Changed
+
+- **Inputs:** An input's Screen and Remote start on Automatic, which names the device found; for an empty screen, pick Nothing.
+- **Resting screen:** While nothing plays, the screen shows the coloured logo of the app open on a Shield or Android TV, instead of the input's.
+- **Now Playing:** Album covers and video pictures keep their own shape; before, their sides were cut off to fit the shape of a film poster.
+
+### Fixed
+
+- **Integrations:** After you change an integration's settings, its screen comes back at once; before, it stayed empty until the remote slept or you changed inputs.
+- **App names:** Apps such as HBO Max, Hulu, Peacock and Crunchyroll go by their own names; before, some were called things like "Livingroomplus".
+- **Guide:** The guide to your own logos names the right tile: Configure, not Configurator.
+
+## 0.9.0 (28 December 2026)
+
+### New
+
+- **Silo:** Above the cards, a big picture goes through up to five titles of the highlighted one: a library's newest, what you started, or your watchlist.
+- **Silo:** For a title you started, the big picture also says how much of it is left.
+- **Silo:** A tap on the big picture opens the list it is about.
+- **Logos:** You can upload your own logo for each input and activity from a browser on your Wi-Fi, as PNG, JPG, WebP or SVG.
+- **Logos:** Before you save a logo, the browser shows how it will look on the remote's black screen.
+- **Logos:** A logo's background can be taken off and a dark logo turned white; what the picture seems to need is already switched on.
+- **Logos:** Your logos show in their own colours in the input list, the top bar, the home screen and while an activity starts.
+- **Logos:** On the remote, your logos come first among an input's icons, so several inputs can share one.
+- **Logos:** A plus among an input's icons on the remote leads to where you upload a logo.
+- **Logos:** Deleting a logo gives the inputs that wear it their automatic icon back.
+- **Guide:** The guide has a chapter on your own logos, with pictures.
+
+### Changed
+
+- **Silo:** Silo's first page shows your libraries as wide cards, two to a row, with their pictures whole; before, each was cropped to an upright tile.
+- **Silo:** A library without a picture of its own, which borrows its newest title's, now has its name on the card.
+- **Silo:** The counts in your libraries say movies and shows, instead of films and series.
+
+### Fixed
+
+- **Battery:** Left alone, the remote stays dark; before, its screen came on about every 40 seconds, which emptied the battery about twice as fast.
+- **Battery:** The restarts that looked random came from a nearly empty battery, which the remote no longer wastes while it lies unused.
+- **Key light:** The keys no longer flash dark for a moment as the remote wakes.
+- **Silo:** When Silo's first page is refreshed, it stays as it is on the screen; before, it came in afresh each time.
+
+## 0.8.2 (28 December 2026)
+
+### New
+
+- **Updates:** When a check comes to nothing, the System page says why, such as no connection or too many requests.
+- **Updates:** When GitHub asks for a pause, the remote says for how many minutes, and then checks again by itself.
+
+### Fixed
+
+- **Updates:** The update check works even when other programs at home have used up GitHub's hourly limit; before, it only said it couldn't check.
+- **Installer:** The installers for Mac, Linux and Windows no longer fail on GitHub's hourly limit when they look for the newest version.
+
+## 0.8.1 (28 December 2026)
+
+### New
+
+- **Silo:** Picking an input with Silo as its screen also wakes the TV's box and opens Silo there, once everything for it is on.
+- **Silo:** The TV may be on another profile: it borrows the remote's for the title, which goes on where you left it.
+- **Silo:** If your Silo Server has no Redis, the remote now also controls a TV at home, and shows what it plays.
+- **Silo:** When a TV refuses a title, the remote shows the TV's own reason, such as that a Watch Party has to be left first.
+- **Silo:** When Silo is not open and no box can open it, the remote says what to set up for that.
+- **Silo:** Play on also offers TVs found at home that the server does not list.
+- **Now Playing:** Now Playing also follows TVs on another profile or with an older Silo app, with pause, skip, audio tracks and subtitles.
+
+### Changed
+
+- **Silo:** With Play on left empty, a title goes only to the TV of the input you are on; before, to the one used last.
+- **Silo:** With several boxes, Silo opens on the one set under Play on, else the input's own, else the one where it was last open.
+- **Now Playing:** What a TV at home starts or stops shows on the remote at once; before, only once the server had heard of it.
+- **Now Playing:** Something outside your library, such as a live channel, shows under its own name on Now Playing; before, it only said Playing.
+- **Guide:** The guide says how to have the remote open Silo on the TV, and what a TV on another network or a Roku needs.
+
+### Fixed
+
+- **Silo:** With Silo open on a Shield or other Android TV, titles start there even with an older app; before, the remote said to open Silo.
+- **Silo:** When the box opens Silo but not the title, the remote starts the title itself; before, nothing played.
+- **Silo:** While a title is starting, only your last choice counts; before, the remote went on with every title you tapped, even the same one twice.
+- **Silo:** Long messages over the library take more lines; before, they were cut off.
+- **Silo:** After a change to Silo's settings, the old connection ends; before, it went on in the background.
+- **TV boxes:** Opening Silo or a title on the Shield or Apple TV also works right after the remote wakes; before, the order could get lost.
+
+## 0.8.0 (27 December 2026)
+
+### New
+
+- **Activities:** The activities you made for the original UI work as inputs, without setting them up again: hold Home and pick one.
+- **Activities:** While an activity starts or turns off, the screen shows the step and the device it is at; any key puts that away.
+- **Activities:** When an activity stops early, the screen says at which step and why, such as a device not answering; pick it again to retry.
+- **Activities:** Holding Power turns off every activity that is on; held again, it starts the one you used last.
+- **Activities:** The keys do what they do in the activity, and you can send them to another device instead.
+- **Activities:** An activity can have a screen of its own, such as Silo, for its library and what plays.
+- **Activities:** The volume can stay with your receiver, which shows how loud it is, or use the activity's own volume keys.
+- **Activities:** Picking an activity that is already on goes back to it without running its steps again.
+- **Activities:** Activities you change in the web configurator, or start elsewhere, show in r3ME by themselves.
+- **Silo:** With Silo closed on the TV, the remote wakes the Shield, Android TV or Apple TV and opens your title there.
+- **Silo:** What plays stands at the foot of the library while you browse: tap it to go back, or pause it there.
+- **Silo:** Hold a title to only read about it, without playing it.
+- **Silo:** While something plays, another title takes a second tap, so that a stray finger does not end your film.
+- **Silo:** If your Silo Server has no Redis, titles can now be started too, through the TV's box, though the remote does not see what plays.
+- **Silo:** Films in several parts can be started from the remote too, through the TV's box.
+- **Key actions:** A held key can start or stop an activity, or turn all of them off.
+- **Icons:** Inputs and activities named after watching TV, playing a game or listening get a fitting icon by themselves.
+- **Guide:** The guide has a chapter on activities, with pictures of picking one, one starting and one that stopped.
+
+### Changed
+
+- **Silo:** One tap on a film or episode plays it, and one on a series or library opens it; before, it took two.
+
+### Fixed
+
+- **Power:** When a device changes by itself soon after you switched it, the remote shows that at once; before, it could take two minutes.
+- **Silo:** Picking the title that already plays leads back to it; before, it was stopped and started again.
+- **Silo:** A tap on the text about a title counts for that title; before, it picked a poster hidden behind the text.
+- **Inputs:** With no input on, the list of inputs opens with the first one highlighted; before, none was.
+
+## 0.7.0 (27 December 2026)
+
+### New
+
+- **Silo:** You can browse your Silo library on the remote itself: films and series as a wall of posters, with seasons and episodes.
+- **Silo:** Press OK on a title and it plays on your TV, from where you left off.
+- **Silo:** While a Silo title plays, the remote shows its poster, the time left and when it ends, with buttons to pause and skip.
+- **Silo:** You can switch a Silo title's audio track and subtitles from the remote; on the same network as the TV it plays on meanwhile.
+- **Silo:** The Next key skips an intro or the credits when the TV offers it, and otherwise goes to the next episode.
+- **Silo:** The library opens on Continue Watching, your libraries and your watchlist.
+- **Silo:** Under the posters you read the highlighted title's year, length, rating, age rating, genres, story and how far you are.
+- **Silo:** In a series the highlight starts at the season and the episode you have yet to watch.
+- **Silo:** The library works by touch: tap a title to highlight it, tap again to open it, and drag to scroll.
+- **Silo:** The keys can stay on your TV box while you browse the Silo library by touch.
+- **Silo:** While something plays you can open the library, with Back, Menu or a tap on the poster, and start something else.
+- **Silo:** You sign in by scanning a code and approving it in Silo; no password is kept on the remote.
+- **Silo:** You can choose whose Silo profile the remote uses, also one locked with a PIN.
+- **Silo:** You can choose which TV titles play on; otherwise it is the one used last, or the first with Silo open.
+- **Silo:** A title you started on the TV itself shows on the remote too, and can be controlled from there.
+- **Silo:** While Silo plays, OK pauses, left and right skip ten seconds, the channel keys five minutes, Previous starts over and Stop ends it.
+- **Silo:** Episodes show their own picture, with number and title under it.
+- **Silo:** The channel keys jump from letter to letter through a library.
+- **Silo:** The name and size of the list you are in stand at the top, and a tap there goes back.
+- **Silo:** Your Silo server may be at home or on the internet.
+- **Silo:** When the TV cannot play one version of a film, the remote tries another version by itself.
+- **Silo:** A line on the screen says that a title is starting, or why it did not start.
+- **Silo:** In Silo's lists of devices and sessions you find the remote as "r3ME remote".
+- **Denon AVR:** You can add a Denon or Marantz receiver directly, without Home Assistant, for its volume, inputs and power.
+- **Denon AVR:** The input list carries the names you gave on the receiver, without the inputs you removed there.
+- **Denon AVR:** The remote's keys work the receiver's own menus: Menu opens and closes its menu, and Home opens its option menu.
+- **Denon AVR:** What the receiver plays from the network, Bluetooth or USB shows with artist and cover, and the remote's keys pause and skip it.
+- **Denon AVR:** A held key can pick a sound mode, Quick Select, HDMI output, eco mode or display brightness on the receiver.
+- **Denon AVR:** Pick an input while the receiver is off, and it switches on first.
+- **Denon AVR:** The volume goes no higher than the limit you set on the receiver.
+- **Eversolo:** You can add an Eversolo streamer, for its volume, inputs and power.
+- **Eversolo:** The screen shows the Eversolo's track with cover, time left and sound quality, such as 24 bit / 96 kHz.
+- **Eversolo:** The Eversolo can be switched off and on again from the remote.
+- **Eversolo:** The remote's keys play, pause and change tracks on the Eversolo, and Menu changes the meters on its display.
+- **Eversolo:** A held key can switch the Eversolo's output, or turn its display on and off.
+- **Eversolo:** Music from a phone or another app on the Eversolo shows too, not only that of its own player.
+- **Shield:** The Nvidia Shield has an entry of its own, so it and another Android TV box work side by side.
+- **Shield:** A held key can open an app on the Shield or another Android TV box, such as Silo, Netflix or YouTube.
+- **Shield:** On the Shield a held key can also open its settings, all apps, the recent apps or the context menu.
+- **Shield:** With the optional developer access, a held key can open any app that is installed on the box, not only the well-known ones.
+- **Shield:** With developer access the screen also shows what plays in apps that otherwise say nothing.
+- **Shield:** The settings say what developer access still waits for, such as your permission on the TV.
+- **Infrared:** You can add any device with an infrared remote: its keys are learned from that old remote.
+- **Infrared:** A learned key can be tried at once, learned again or forgotten, and Next key goes on with the one after it.
+- **Infrared:** The remote can also learn inputs such as "HDMI 1", and keys of your own that a held key then sends.
+- **Infrared:** You can choose what sends the infrared: a dock, one of its outputs, the remote itself or a Global Caché blaster.
+- **Infrared:** For power the remote can learn one key, or separate ones for on and off.
+- **Infrared:** Infrared can be added several times, each device under its own name.
+- **Infrared:** An infrared device does not tell its volume, so the screen shows a plus or minus instead of a number.
+- **Infrared:** Sliding along the touch strip turns an infrared device up or down, one press at a time.
+- **Key actions:** Hold a key to open an app, switch an output or send a command, not only to run something in Home Assistant.
+- **Installer:** The installer for Mac and Linux offers to save a backup of the remote's settings first.
+- **Installer:** Without a whole backup the installer says why, and goes on only when you type yes.
+- **Guides:** The README has a guide for each new device, from Silo to infrared, and pictures of the screens.
+- **Guides:** The README also says how to save a backup by hand, and how to put the remote's old settings back from it.
+- **Inputs:** An input named Silo gets Silo's own logo, and you can pick that logo for any other input.
+- **Web page:** The remote's web page can add the new devices too, and sign in to Silo; keys are learned on the remote itself.
+- **Languages:** The new settings are translated into all 13 other languages; headings in Silo's library and messages from the devices stay in English.
+
+### Changed
+
+- **Kodi:** Kodi is no longer among the devices you can add, and one set up before stops working; Silo takes its place.
+- **Global control:** Volume and inputs no longer need Home Assistant: a receiver, a streamer or an infrared device can take them, and power too.
+- **Updates:** Updates in the System menu now come from r3ME instead of the original project.
+- **Installer:** The install scripts for Mac, Linux and Windows now fetch r3ME instead of the original.
+- **Android TV:** More apps on Android TV go by their proper name, such as Apple TV, Max and Emby.
+- **Now Playing:** When the length of what plays is not known, the screen shows the time gone, and no empty bar or skip buttons.
+- **Inputs:** The screen and keys turn orange for an input your receiver calls Silo, and green for one it calls Shield.
+- **Inputs:** An input named Shield gets Nvidia's logo by itself; it used to get Android's.
+- **Welcome tour:** The welcome tour shows Silo and the new devices, and no longer Kodi.
+
+### Fixed
+
+- **Shield:** On a Shield, Prime Video is shown by its own name and no longer as "Nvidia".
+- **Now Playing:** With an Apple TV or Android TV, the playing screen no longer has audio and subtitle buttons that lead to an empty list.
+- **Inputs:** An input you added yourself stays chosen when the receiver switches off or drops out for a moment; before, the remote left it.
+
+# r3cui before the fork
+
 ## [0.7.0](https://github.com/jackhric/r3cui/compare/v0.6.0...v0.7.0) (2026-12-15)
 
 

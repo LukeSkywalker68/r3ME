@@ -5,6 +5,7 @@ export component VolumeChip inherits HorizontalLayout {
     in property <int> volume;
     in property <bool> muted;
     in property <length> size: 24px;
+    in property <color> tint: Theme.t2;
     alignment: center;
     spacing: 10px;
     VerticalLayout {
@@ -14,13 +15,14 @@ export component VolumeChip inherits HorizontalLayout {
         Glyph {
             size: root.size * 1.3;
             commands: root.muted ? Icons.muted : Icons.speaker;
+            tint: root.tint;
         }
     }
     Text {
         text: root.volume;
         font-size: root.size;
         font-weight: 300;
-        color: Theme.t2;
+        color: root.tint;
         vertical-alignment: center;
     }
 }

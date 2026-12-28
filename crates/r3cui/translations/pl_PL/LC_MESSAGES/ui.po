@@ -7,6 +7,34 @@ msgstr ""
 "Language: pl_PL\n"
 "Plural-Forms: nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
 
+#: ui/globals/backgrounds.slint
+msgid "Home screen"
+msgstr "Ekran główny"
+
+#: ui/globals/backgrounds.slint ui/globals/menu.slint ui/pages/look.slint
+msgid "Now Playing"
+msgstr "Teraz odtwarzane"
+
+#: ui/globals/backgrounds.slint ui/stage/apps-page.slint src/app/integrations.rs
+msgid "Apps"
+msgstr "Aplikacje"
+
+#: ui/globals/backgrounds.slint ui/stage/playing-screen.slint
+msgid "Library"
+msgstr "Biblioteka"
+
+#: ui/globals/backgrounds.slint ui/pages/inputs.slint ui/widgets/mini-screen.slint
+msgid "Activities"
+msgstr "Aktywności"
+
+#: ui/globals/backgrounds.slint ui/overlays/hold.slint ui/pages/inputs.slint ui/pages/onboarding/global-control.slint ui/widgets/mini-screen.slint src/app/integrations.rs src/app/teaching.rs src/view/mod.rs
+msgid "Inputs"
+msgstr "Wejścia"
+
+#: ui/globals/backgrounds.slint ui/overlays/hold.slint ui/pages/menu.slint ui/pages/onboarding/keys.slint ui/widgets/mini-screen.slint src/app/keypad.rs src/app/teaching.rs
+msgid "Menu"
+msgstr "Menu"
+
 #: ui/globals/cfg.slint ui/globals/menu.slint ui/pages/onboarding/setup.slint src/app/integrations.rs
 msgid "Integrations"
 msgstr "Integracje"
@@ -31,9 +59,9 @@ msgstr "Wi-Fi"
 msgid "Hardware"
 msgstr "Sprzęt"
 
-#: ui/globals/menu.slint ui/pages/look.slint
-msgid "Now Playing"
-msgstr "Teraz odtwarzane"
+#: ui/globals/menu.slint ui/pages/backgrounds.slint
+msgid "Backgrounds"
+msgstr "Tła"
 
 #: ui/globals/menu.slint ui/pages/language.slint
 msgid "Language"
@@ -139,14 +167,6 @@ msgstr "Anuluj"
 msgid "{}% Charged"
 msgstr "Naładowano {}%"
 
-#: ui/overlays/hold.slint ui/pages/inputs.slint ui/pages/onboarding/global-control.slint ui/widgets/mini-screen.slint src/app/integrations.rs src/app/teaching.rs src/view/mod.rs
-msgid "Inputs"
-msgstr "Wejścia"
-
-#: ui/overlays/hold.slint ui/pages/menu.slint ui/pages/onboarding/keys.slint ui/widgets/mini-screen.slint src/app/keypad.rs src/app/teaching.rs
-msgid "Menu"
-msgstr "Menu"
-
 #: ui/overlays/hold.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint ui/stage/off.slint src/app/integrations.rs src/app/session.rs src/app/teaching.rs src/remote/power_saving.rs src/view/clock.rs src/view/mod.rs
 msgid "Off"
 msgstr "Wyłączone"
@@ -179,6 +199,26 @@ msgstr "Wyłącz"
 msgid "“{}”"
 msgstr "„{}”"
 
+#: ui/pages/backgrounds.slint
+msgid "One for all pages"
+msgstr "Jedno dla wszystkich stron"
+
+#: ui/pages/backgrounds.slint
+msgid "All pages"
+msgstr "Wszystkie strony"
+
+#: ui/pages/backgrounds.slint src/app/integrations.rs src/app/teaching.rs
+msgid "None"
+msgstr "Brak"
+
+#: ui/pages/backgrounds.slint
+msgid "Upload"
+msgstr "Prześlij"
+
+#: ui/pages/backgrounds.slint
+msgid "Pictures come from a phone or a computer on the same Wi-Fi. Upload shows how."
+msgstr "Obrazy pochodzą z telefonu lub komputera w tej samej sieci Wi-Fi. Prześlij pokazuje jak."
+
 #: ui/pages/display.slint
 msgid "Brightness"
 msgstr "Jasność"
@@ -190,10 +230,6 @@ msgstr "Automatycznie"
 #: ui/pages/display.slint
 msgid "Auto brightness"
 msgstr "Automatyczna jasność"
-
-#: ui/pages/inputs.slint ui/widgets/mini-screen.slint
-msgid "Activities"
-msgstr "Aktywności"
 
 #: ui/pages/integrations.slint
 msgid "Code"
@@ -412,12 +448,20 @@ msgid "Configurator"
 msgstr "Konfigurator"
 
 #: ui/pages/system/configurator.slint
+msgid "Turn it on, then add a picture from a phone or a computer on the same Wi-Fi."
+msgstr "Włącz go, a potem dodaj obraz z telefonu lub komputera w tej samej sieci Wi-Fi."
+
+#: ui/pages/system/configurator.slint
 msgid "Set up integrations and control this remote from a computer on the same Wi-Fi."
 msgstr "Konfiguruj integracje i steruj pilotem z komputera w tej samej sieci Wi-Fi."
 
 #: ui/pages/system/configurator.slint src/app/integrations.rs
 msgid "Key"
 msgstr "Klucz"
+
+#: ui/pages/system/configurator.slint
+msgid "Scan it with a phone on the same Wi-Fi to add a picture."
+msgstr "Zeskanuj go telefonem w tej samej sieci Wi-Fi, aby dodać obraz."
 
 #: ui/pages/system/configurator.slint
 msgid "r3ctl {}"
@@ -524,8 +568,8 @@ msgid "Resetting…"
 msgstr "Resetowanie…"
 
 #: ui/pages/system/reset.slint
-msgid "Integrations, inputs, the sound and haptics switches and the configurator key are erased."
-msgstr "Integracje, wejścia, przełączniki dźwięku i wibracji oraz klucz konfiguratora zostaną usunięte."
+msgid "Integrations, inputs, your own logos and backgrounds, the sound and haptics switches and the configurator key are erased."
+msgstr "Integracje, wejścia, własne loga i tła, przełączniki dźwięku i wibracji oraz klucz konfiguratora zostaną usunięte."
 
 #: ui/pages/system/reset.slint
 msgid "{} starts over with the first-run tour."
@@ -683,10 +727,6 @@ msgstr "Pasmo"
 msgid "Add"
 msgstr "Dodaj"
 
-#: ui/stage/apps-page.slint src/app/integrations.rs
-msgid "Apps"
-msgstr "Aplikacje"
-
 #: ui/stage/apps-page.slint
 msgid "Pin the apps you open most, for one touch from here."
 msgstr "Przypnij najczęściej otwierane aplikacje, aby uruchamiać je stąd jednym dotknięciem."
@@ -706,10 +746,6 @@ msgstr "{}  ·  wstrzymano"
 #: ui/stage/playing-screen.slint
 msgid "{}  ·  {}"
 msgstr "{}  ·  {}"
-
-#: ui/stage/playing-screen.slint
-msgid "Library"
-msgstr "Biblioteka"
 
 #: ui/widgets/hold-page.slint
 msgid "Back cancels"
@@ -914,10 +950,6 @@ msgstr "Usuń wejście"
 #: src/app/integrations.rs
 msgid "Waiting for the source's inputs"
 msgstr "Czekanie na wejścia źródła"
-
-#: src/app/integrations.rs src/app/teaching.rs
-msgid "None"
-msgstr "Brak"
 
 #: src/app/integrations.rs
 msgid "Add apps"

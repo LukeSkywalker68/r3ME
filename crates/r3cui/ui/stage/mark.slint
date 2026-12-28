@@ -1,3 +1,4 @@
+import { Backgrounds } from "../globals/backgrounds.slint";
 import { Cfg } from "../globals/cfg.slint";
 import { Control } from "../globals/control.slint";
 import { Fx } from "../globals/fx.slint";
@@ -5,23 +6,28 @@ import { Health } from "../globals/health.slint";
 import { Nav } from "../globals/nav.slint";
 import { Art, Icons, Logo } from "../marks/icons.slint";
 import { Theme, Layout } from "../theme.slint";
-import { PageId } from "../types.slint";
+import { BackgroundOf, PageId } from "../types.slint";
+import { BehindPage } from "../widgets/behind-page.slint";
 import { NoticeScreen } from "../widgets/notice.slint";
 import { Spinner } from "../widgets/spinner.slint";
 import { VolumeChip } from "volume-chip.slint";
 import { WarningRow } from "warning-row.slint";
 
 export component MarkView inherits Rectangle {
-    // The colour wash behind the mark, faded out at the top and bottom so the navbar
-    // and the volume line sit on plain black.
-    Image {
+    // The user's own picture, or else a colour wash, faded out at the top and bottom so the navbar and the volume line sit on
+    // plain black.
+    property <bool> pictured: Backgrounds.has(BackgroundOf.home);
+    if root.pictured: BehindPage {
+        behind: Backgrounds.of(BackgroundOf.home);
+    }
+    if !root.pictured: Image {
         width: Layout.screen-w;
         height: Layout.screen-h;
         source: Fx.lava;
         image-fit: fill;
         image-rendering: pixelated;
     }
-    Rectangle {
+    if !root.pictured: Rectangle {
         height: 150px;
         y: 0;
         background: @linear-gradient(180deg, #000000 0%, #000000 30%, #00000000 100%);
@@ -29,7 +35,7 @@ export component MarkView inherits Rectangle {
     Rectangle {
         y: Layout.screen-h - self.height;
         height: 170px;
-        background: @linear-gradient(180deg, #00000000 0%, #000000 55%, #000000 100%);
+        background: root.pictured ? @linear-gradient(180deg, #00000000 0%, #00000099 100%) : @linear-gradient(180deg, #00000000 0%, #000000 55%, #000000 100%);
     }
 
     // With no inputs there is no mark to show: say why and where to go.
@@ -46,6 +52,8 @@ export component MarkView inherits Rectangle {
     property <bool> of-app: Control.app-mark != "";
     property <string> mark: root.of-app ? Control.app-mark : Control.input-icon;
     property <bool> art: Art.is(root.mark);
+    // A grey that sits back on the black would drown in a picture.
+    property <color> still: root.pictured ? Theme.text : Theme.t2-muted;
     if !root.no-inputs && !root.art: Path {
         y: Layout.centring + 330px;
         width: 140px;
@@ -53,19 +61,20 @@ export component MarkView inherits Rectangle {
         viewbox-width: 24;
         viewbox-height: 24;
         commands: root.mark;
-        fill: root.of-app ? Control.app-tint : !Control.switching ? Theme.t2-muted : @linear-gradient(110deg,
-            Theme.t2-muted 0%,
-            Theme.t2-muted clamp(parent.sheen - 0.18, 0, 1) * 100%,
+        fill: root.of-app ? Control.app-tint : !Control.switching ? root.still : @linear-gradient(110deg,
+            root.still 0%,
+            root.still clamp(parent.sheen - 0.18, 0, 1) * 100%,
             #9DA3A6 clamp(parent.sheen, 0, 1) * 100%,
-            Theme.t2-muted clamp(parent.sheen + 0.18, 0, 1) * 100%,
-            Theme.t2-muted 100%);
+            root.still clamp(parent.sheen + 0.18, 0, 1) * 100%,
+            root.still 100%);
     }
-    // Artwork stands as its owner supplies it: no sheen, but a spinner under it while the input is switching.
+    // Artwork stands as its owner supplies it: no sheen, but a spinner under it while the input is switching. On a picture
+    // that is the square icon, which brings its own ground.
     if !root.no-inputs && root.art: Logo {
         y: Layout.centring + 330px;
         size: 140px;
         across: 280px;
-        alone: true;
+        alone: !root.pictured || !Art.has-ground(root.mark);
         commands: root.mark;
     }
     if !root.no-inputs && root.art && Control.switching: Spinner {
@@ -80,7 +89,7 @@ export component MarkView inherits Rectangle {
         horizontal-alignment: center;
         text: Control.app;
         font-size: 26px;
-        color: Theme.t2;
+        color: root.pictured ? Theme.text : Theme.t2;
         overflow: elide;
     }
     // An input with no mark of its own needs its name to be told apart.
@@ -90,7 +99,7 @@ export component MarkView inherits Rectangle {
         horizontal-alignment: center;
         text: Control.input;
         font-size: 26px;
-        color: Theme.t2;
+        color: root.pictured ? Theme.text : Theme.t2;
     }
     if Control.inputs.length > 0: TouchArea {
         mouse-cursor: Theme.cursor;
@@ -113,6 +122,7 @@ export component MarkView inherits Rectangle {
         y: Layout.screen-h - 100px;
         height: 40px;
         size: 32px;
+        tint: root.pictured ? Theme.text : Theme.t2;
         volume: Control.volume;
         muted: Control.muted;
     }

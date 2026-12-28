@@ -37,8 +37,8 @@ pub static NUVIO: Spec = Spec {
     id: "nuvio",
     name: "Nuvio",
     trademark: Trademark::None,
-    // The same drawing as `marks`, after Nuvio's own.
-    icon: "M7.61 1.54L20.13 8.75A3.75 3.75 0 0 1 20.14 15.24L7.62 22.50A3.75 3.75 0 0 1 1.99 19.25L1.99 4.79A3.75 3.75 0 0 1 7.61 1.54zM6.81 8.62L6.81 15.38A1.52 1.52 0 0 0 9.10 16.70L14.91 13.32A1.52 1.52 0 0 0 14.91 10.68L9.10 7.30A1.52 1.52 0 0 0 6.81 8.62zM9.99 10.08L12.26 11.43A0.66 0.66 0 0 1 12.26 12.57L9.99 13.92A0.66 0.66 0 0 1 8.99 13.36L8.99 10.64A0.66 0.66 0 0 1 9.99 10.08z",
+    // Its own artwork, as in `marks`.
+    icon: "art:nuvio",
     fields: &[PLAY_ON_FIELD, SEEN_FIELD, Field { key: field::ADDONS, label: "Add-ons", kind: FieldKind::Text, required: false, default: None }],
     provides: PROVIDES,
     address: None,

@@ -7,6 +7,34 @@ msgstr ""
 "Language: sv_SE\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+#: ui/globals/backgrounds.slint
+msgid "Home screen"
+msgstr "Startskärm"
+
+#: ui/globals/backgrounds.slint ui/globals/menu.slint ui/pages/look.slint
+msgid "Now Playing"
+msgstr "Spelas nu"
+
+#: ui/globals/backgrounds.slint ui/stage/apps-page.slint src/app/integrations.rs
+msgid "Apps"
+msgstr "Appar"
+
+#: ui/globals/backgrounds.slint ui/stage/playing-screen.slint
+msgid "Library"
+msgstr "Bibliotek"
+
+#: ui/globals/backgrounds.slint ui/pages/inputs.slint ui/widgets/mini-screen.slint
+msgid "Activities"
+msgstr "Aktiviteter"
+
+#: ui/globals/backgrounds.slint ui/overlays/hold.slint ui/pages/inputs.slint ui/pages/onboarding/global-control.slint ui/widgets/mini-screen.slint src/app/integrations.rs src/app/teaching.rs src/view/mod.rs
+msgid "Inputs"
+msgstr "Ingångar"
+
+#: ui/globals/backgrounds.slint ui/overlays/hold.slint ui/pages/menu.slint ui/pages/onboarding/keys.slint ui/widgets/mini-screen.slint src/app/keypad.rs src/app/teaching.rs
+msgid "Menu"
+msgstr "Meny"
+
 #: ui/globals/cfg.slint ui/globals/menu.slint ui/pages/onboarding/setup.slint src/app/integrations.rs
 msgid "Integrations"
 msgstr "Integrationer"
@@ -31,9 +59,9 @@ msgstr "WiFi"
 msgid "Hardware"
 msgstr "Hårdvara"
 
-#: ui/globals/menu.slint ui/pages/look.slint
-msgid "Now Playing"
-msgstr "Spelas nu"
+#: ui/globals/menu.slint ui/pages/backgrounds.slint
+msgid "Backgrounds"
+msgstr "Bakgrunder"
 
 #: ui/globals/menu.slint ui/pages/language.slint
 msgid "Language"
@@ -139,14 +167,6 @@ msgstr "Avbryt"
 msgid "{}% Charged"
 msgstr "{}% laddat"
 
-#: ui/overlays/hold.slint ui/pages/inputs.slint ui/pages/onboarding/global-control.slint ui/widgets/mini-screen.slint src/app/integrations.rs src/app/teaching.rs src/view/mod.rs
-msgid "Inputs"
-msgstr "Ingångar"
-
-#: ui/overlays/hold.slint ui/pages/menu.slint ui/pages/onboarding/keys.slint ui/widgets/mini-screen.slint src/app/keypad.rs src/app/teaching.rs
-msgid "Menu"
-msgstr "Meny"
-
 #: ui/overlays/hold.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint ui/stage/off.slint src/app/integrations.rs src/app/session.rs src/app/teaching.rs src/remote/power_saving.rs src/view/clock.rs src/view/mod.rs
 msgid "Off"
 msgstr "Av"
@@ -179,6 +199,26 @@ msgstr "Stäng av"
 msgid "“{}”"
 msgstr "”{}”"
 
+#: ui/pages/backgrounds.slint
+msgid "One for all pages"
+msgstr "Samma för alla sidor"
+
+#: ui/pages/backgrounds.slint
+msgid "All pages"
+msgstr "Alla sidor"
+
+#: ui/pages/backgrounds.slint src/app/integrations.rs src/app/teaching.rs
+msgid "None"
+msgstr "Inget"
+
+#: ui/pages/backgrounds.slint
+msgid "Upload"
+msgstr "Ladda upp"
+
+#: ui/pages/backgrounds.slint
+msgid "Pictures come from a phone or a computer on the same Wi-Fi. Upload shows how."
+msgstr "Bilder kommer från en telefon eller dator på samma WiFi. Ladda upp visar hur."
+
 #: ui/pages/display.slint
 msgid "Brightness"
 msgstr "Ljusstyrka"
@@ -190,10 +230,6 @@ msgstr "Automatisk"
 #: ui/pages/display.slint
 msgid "Auto brightness"
 msgstr "Automatisk ljusstyrka"
-
-#: ui/pages/inputs.slint ui/widgets/mini-screen.slint
-msgid "Activities"
-msgstr "Aktiviteter"
 
 #: ui/pages/integrations.slint
 msgid "Code"
@@ -412,12 +448,20 @@ msgid "Configurator"
 msgstr "Konfigurator"
 
 #: ui/pages/system/configurator.slint
+msgid "Turn it on, then add a picture from a phone or a computer on the same Wi-Fi."
+msgstr "Slå på den och lägg sedan till en bild från en telefon eller dator på samma WiFi."
+
+#: ui/pages/system/configurator.slint
 msgid "Set up integrations and control this remote from a computer on the same Wi-Fi."
 msgstr "Ställ in integrationer och styr fjärrkontrollen från en dator på samma WiFi."
 
 #: ui/pages/system/configurator.slint src/app/integrations.rs
 msgid "Key"
 msgstr "Nyckel"
+
+#: ui/pages/system/configurator.slint
+msgid "Scan it with a phone on the same Wi-Fi to add a picture."
+msgstr "Skanna den med en telefon på samma WiFi för att lägga till en bild."
 
 #: ui/pages/system/configurator.slint
 msgid "r3ctl {}"
@@ -524,8 +568,8 @@ msgid "Resetting…"
 msgstr "Återställer…"
 
 #: ui/pages/system/reset.slint
-msgid "Integrations, inputs, the sound and haptics switches and the configurator key are erased."
-msgstr "Integrationer, ingångar, reglagen för ljud och haptik och konfiguratorns nyckel raderas."
+msgid "Integrations, inputs, your own logos and backgrounds, the sound and haptics switches and the configurator key are erased."
+msgstr "Integrationer, ingångar, dina egna logotyper och bakgrunder, reglagen för ljud och haptik och konfiguratorns nyckel raderas."
 
 #: ui/pages/system/reset.slint
 msgid "{} starts over with the first-run tour."
@@ -683,10 +727,6 @@ msgstr "Band"
 msgid "Add"
 msgstr "Lägg till"
 
-#: ui/stage/apps-page.slint src/app/integrations.rs
-msgid "Apps"
-msgstr "Appar"
-
 #: ui/stage/apps-page.slint
 msgid "Pin the apps you open most, for one touch from here."
 msgstr "Fäst apparna du öppnar mest, så är de ett tryck bort här."
@@ -706,10 +746,6 @@ msgstr "{}  ·  pausad"
 #: ui/stage/playing-screen.slint
 msgid "{}  ·  {}"
 msgstr "{}  ·  {}"
-
-#: ui/stage/playing-screen.slint
-msgid "Library"
-msgstr "Bibliotek"
 
 #: ui/widgets/hold-page.slint
 msgid "Back cancels"
@@ -914,10 +950,6 @@ msgstr "Radera ingång"
 #: src/app/integrations.rs
 msgid "Waiting for the source's inputs"
 msgstr "Väntar på källans ingångar"
-
-#: src/app/integrations.rs src/app/teaching.rs
-msgid "None"
-msgstr "Inget"
 
 #: src/app/integrations.rs
 msgid "Add apps"

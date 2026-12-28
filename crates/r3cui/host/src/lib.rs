@@ -13,7 +13,7 @@ pub mod registry;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 
-pub use config::{Binding, Modules, Role, Slot, Store};
+pub use config::{Background, Binding, Modules, Role, Slot, Store};
 pub use beside::Page;
 pub use config::{HoldAction, Pin};
 pub use host::{Host, KeyHold};

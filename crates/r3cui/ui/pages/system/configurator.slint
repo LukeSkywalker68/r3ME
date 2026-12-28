@@ -11,6 +11,8 @@ import { Row } from "../../widgets/row.slint";
 // Set up integrations and control the remote from a computer: the switch, and the key both the web page and r3ctl need.
 export component ConfiguratorPage inherits Layer {
     page: PageId.configurator;
+    // The way there was to upload a picture.
+    property <bool> for-pictures: Configurator.opened-from == PageId.background;
 
     PageHeader {
         title: @tr("Configurator");
@@ -22,7 +24,7 @@ export component ConfiguratorPage inherits Layer {
         if !Configurator.on: Text {
             horizontal-alignment: center;
             wrap: word-wrap;
-            text: @tr("Set up integrations and control this remote from a computer on the same Wi-Fi.");
+            text: root.for-pictures ? @tr("Turn it on, then add a picture from a phone or a computer on the same Wi-Fi.") : @tr("Set up integrations and control this remote from a computer on the same Wi-Fi.");
             font-size: Type.body;
             color: Theme.text-dim;
         }
@@ -43,7 +45,7 @@ export component ConfiguratorPage inherits Layer {
             Image {
                 width: self.source.width * 1px;
                 height: self.source.height * 1px;
-                source: Configurator.qr;
+                source: root.for-pictures ? Configurator.qr-to-pictures : Configurator.qr;
                 image-rendering: pixelated;
             }
         }
@@ -57,9 +59,10 @@ export component ConfiguratorPage inherits Layer {
         if Configurator.on: Gap { size: Layout.gap-s; }
         if Configurator.on: Text {
             horizontal-alignment: center;
-            text: @tr("r3ctl {}", Configurator.shell-address);
-            font-size: Type.small;
-            color: Theme.t3;
+            wrap: word-wrap;
+            text: root.for-pictures ? @tr("Scan it with a phone on the same Wi-Fi to add a picture.") : @tr("r3ctl {}", Configurator.shell-address);
+            font-size: root.for-pictures ? Type.body : Type.small;
+            color: root.for-pictures ? Theme.text-dim : Theme.t3;
         }
         if Configurator.watched: Text {
             horizontal-alignment: center;

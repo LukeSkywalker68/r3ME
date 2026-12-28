@@ -1,0 +1,270 @@
+import { Backgrounds } from "../globals/backgrounds.slint";
+import { Nav } from "../globals/nav.slint";
+import { Glyph, Icons } from "../marks/icons.slint";
+import { Theme, Layout, Motion, Type } from "../theme.slint";
+import { BackgroundOf, Behind, PageId, RowSize } from "../types.slint";
+import { Layer } from "../widgets/layer.slint";
+import { PageHeader } from "../widgets/page-header.slint";
+import { Row } from "../widgets/row.slint";
+import { ScrollEdges } from "../widgets/scroll-edges.slint";
+import { SmallScreen } from "../widgets/small-screen.slint";
+
+// A page in a few strokes, enough to tell it from the others.
+component Sketch inherits Rectangle {
+    in property <BackgroundOf> of;
+    property <color> ink: #F1F3F3E0;
+    property <color> block: #F1F3F38C;
+    property <color> faint: #F1F3F359;
+    property <length> w: root.width;
+    property <length> h: root.height;
+
+    if root.of == BackgroundOf.home: Rectangle {
+        y: root.h * 0.5 - self.height / 2;
+        width: root.w * 0.34;
+        height: self.width;
+        border-radius: self.width / 2;
+        border-width: 5px;
+        border-color: root.ink;
+    }
+    if root.of == BackgroundOf.home: Rectangle {
+        y: root.h * 0.88;
+        width: root.w * 0.18;
+        height: 4px;
+        border-radius: 2px;
+        background: root.faint;
+    }
+
+    if root.of == BackgroundOf.playing: Rectangle {
+        y: root.h * 0.16;
+        width: root.w * 0.62;
+        height: self.width;
+        border-radius: 4px;
+        background: root.block;
+    }
+    if root.of == BackgroundOf.playing: Rectangle {
+        y: root.h * 0.6;
+        width: root.w * 0.5;
+        height: 6px;
+        border-radius: 3px;
+        background: root.ink;
+    }
+    if root.of == BackgroundOf.playing: Rectangle {
+        y: root.h * 0.69;
+        width: root.w * 0.82;
+        height: 3px;
+        background: root.faint;
+    }
+    if root.of == BackgroundOf.playing: Rectangle {
+        y: root.h * 0.77;
+        width: 24px;
+        height: 24px;
+        border-radius: 12px;
+        background: root.ink;
+    }
+
+    for i in root.of == BackgroundOf.apps ? 9 : 0: Rectangle {
+        x: root.w * (0.1 + 0.29 * mod(i, 3));
+        y: root.h * 0.2 + floor(i / 3) * root.w * 0.32;
+        width: root.w * 0.22;
+        height: self.width;
+        border-radius: 6px;
+        background: root.block;
+    }
+
+    for i in root.of == BackgroundOf.library ? 6 : 0: Rectangle {
+        x: root.w * (0.08 + 0.29 * mod(i, 3));
+        y: root.h * (0.15 + 0.28 * floor(i / 3));
+        width: root.w * 0.26;
+        height: root.h * 0.245;
+        background: root.block;
+    }
+    for i in root.of == BackgroundOf.library ? 3 : 0: Rectangle {
+        x: root.w * 0.08;
+        y: root.h * 0.76 + i * 13px;
+        width: root.w * (0.62 - 0.12 * i);
+        height: i == 0 ? 6px : 4px;
+        border-radius: 2px;
+        background: i == 0 ? root.ink : root.faint;
+    }
+
+    if root.of == BackgroundOf.inputs: Rectangle {
+        y: root.h * 0.2;
+        width: root.w * 0.46;
+        height: 7px;
+        border-radius: 3px;
+        background: root.ink;
+    }
+    for i in root.of == BackgroundOf.inputs ? 3 : 0: Rectangle {
+        y: root.h * (0.36 + 0.18 * i);
+        width: root.w * 0.86;
+        height: root.h * 0.145;
+        border-radius: 5px;
+        background: #26272AE6;
+        Rectangle {
+            x: 7px;
+            width: 14px;
+            height: 14px;
+            border-radius: 7px;
+            background: root.block;
+        }
+        Rectangle {
+            x: 29px;
+            width: parent.width * 0.44;
+            height: 4px;
+            border-radius: 2px;
+            background: root.ink;
+        }
+    }
+
+    for i in root.of == BackgroundOf.menus ? 6 : 0: Rectangle {
+        x: root.w * 0.12;
+        y: root.h * (0.16 + 0.13 * i) + (i == 0 ? 0px : 6px);
+        width: root.w * (i == 0 ? 0.34 : 0.62 - 0.1 * mod(i * 2, 3));
+        height: i == 0 ? 6px : 5px;
+        border-radius: 2.5px;
+        background: i == 0 ? root.ink : root.block;
+    }
+}
+
+// The pages that can have a picture of the user's own, each in small with the one it has. And a way to give all of them one.
+export component BackgroundsPage inherits Layer {
+    page: PageId.backgrounds;
+    property <int> at: Nav.page == root.page ? Nav.focus : -1;
+    property <length> across: (Layout.content-w - 2 * Layout.gap-m) / 3;
+    // Room for a name of two lines.
+    property <length> down: root.across * Layout.screen-h / Layout.screen-w + 54px;
+
+    PageHeader {
+        title: @tr("Backgrounds");
+        back => { Nav.back(); }
+    }
+    for of[i] in Backgrounds.pages: tile := SmallScreen {
+        property <Behind> behind: Backgrounds.of(of);
+        x: Layout.margin + mod(i, 3) * (root.across + Layout.gap-m);
+        y: Layout.list-top + Layout.gap-s + floor(i / 3) * root.down;
+        width: root.across;
+        height: root.down;
+        name: Backgrounds.name(of);
+        focused: root.at == i;
+        tapped => { Nav.activate(i); }
+        if tile.behind.picture.width > 0: Image {
+            width: 100%;
+            height: 100%;
+            source: tile.behind.picture;
+            image-fit: cover;
+        }
+        if tile.behind.picture.width > 0: Rectangle {
+            background: #000000;
+            opacity: tile.behind.shade;
+        }
+        Sketch {
+            y: 0;
+            width: tile.width;
+            height: tile.screen-h;
+            of: of;
+        }
+    }
+    Row {
+        y: Layout.screen-h - Layout.bottom-inset - self.height;
+        size: RowSize.compact;
+        top-line: true;
+        choice: { label: @tr("One for all pages"), chevron: true };
+        focused: root.at == Backgrounds.for-all;
+        tapped => { Nav.activate(Backgrounds.for-all); }
+    }
+}
+
+// The pictures to pick from for one of those pages, or for all: none, the uploaded ones, and the way to upload another.
+export component BackgroundPage inherits Layer {
+    page: PageId.background;
+    property <length> across: (Layout.content-w - 2 * Layout.gap-m) / 3;
+    property <length> high: root.across * Layout.screen-h / Layout.screen-w;
+    property <length> pitch: root.high + Layout.gap-m;
+    property <length> room: Layout.screen-h - Layout.list-top;
+    property <length> whole-h: ceil(Backgrounds.tiles / 3) * root.pitch - Layout.gap-m + Layout.gap-s + Layout.bottom-inset;
+    property <bool> scrolls: root.whole-h > root.room;
+    property <int> at: Nav.page == root.page ? Nav.focus : -1;
+
+    // The tile in focus is kept in view, with a part of the next row under it to show that there is more.
+    function reveal() {
+        if (root.at < 0) { return; }
+        let top = Layout.gap-s + floor(root.at / 3) * root.pitch;
+        if (!root.scrolls || root.at < 3) {
+            list.content-y = 0;
+        } else if (top + list.content-y < root.pitch / 4) {
+            list.content-y = min(0px, root.pitch / 4 - top);
+        } else if (top + root.high + root.pitch / 4 + list.content-y > root.room) {
+            list.content-y = max(root.room - root.whole-h, root.room - top - root.high - root.pitch / 4);
+        }
+    }
+    changed at => { root.reveal(); }
+    // One may be deleted in the browser meanwhile.
+    property <int> tiles: Backgrounds.tiles;
+    changed tiles => {
+        if (root.at >= root.tiles) { Nav.focus = root.tiles - 1; }
+        root.reveal();
+    }
+
+    PageHeader {
+        title: Backgrounds.picking < Backgrounds.for-all ? Backgrounds.name(Backgrounds.pages[Backgrounds.picking]) : @tr("All pages");
+        back => { Nav.back(); }
+    }
+    list := Flickable {
+        y: Layout.list-top;
+        width: Layout.screen-w;
+        height: root.room;
+        content-height: max(root.whole-h, root.room);
+        interactive: root.scrolls;
+        animate content-y { duration: Motion.list-scroll; easing: ease-out; }
+        for i in Backgrounds.tiles: tile := SmallScreen {
+            property <bool> none: i == 0;
+            property <bool> uploads: i == Backgrounds.tiles - 1;
+            x: Layout.margin + mod(i, 3) * (root.across + Layout.gap-m);
+            y: Layout.gap-s + floor(i / 3) * root.pitch;
+            width: root.across;
+            height: root.high;
+            focused: root.at == i;
+            chosen: Backgrounds.current(Backgrounds.picking) == i;
+            tapped => { Nav.activate(i); }
+            if !tile.none && !tile.uploads: Image {
+                width: 100%;
+                height: 100%;
+                source: Backgrounds.pictures[i - 1].picture;
+                image-fit: cover;
+            }
+            if tile.none || tile.uploads: VerticalLayout {
+                alignment: center;
+                spacing: Layout.gap-s;
+                if tile.uploads: Glyph {
+                    x: (parent.width - self.width) / 2;
+                    size: 36px;
+                    commands: Icons.add;
+                    tint: Theme.t2;
+                }
+                Text {
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                    text: tile.none ? @tr("None") : @tr("Upload");
+                    font-size: Type.body;
+                    color: Theme.text-dim;
+                }
+            }
+        }
+        if Backgrounds.pictures.length == 0: Text {
+            x: Layout.margin;
+            y: Layout.gap-s + root.pitch + Layout.gap-m;
+            width: Layout.content-w;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            text: @tr("Pictures come from a phone or a computer on the same Wi-Fi. Upload shows how.");
+            font-size: Type.body;
+            color: Theme.t2;
+        }
+    }
+    if root.scrolls: ScrollEdges {
+        y: Layout.list-top;
+        height: root.room;
+        content-h: root.whole-h;
+        content-y: list.content-y;
+    }
+}

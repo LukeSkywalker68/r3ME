@@ -1,6 +1,7 @@
 import { Theme, Layout } from "../theme.slint";
 
-// Over a scrolling list or grid: it fades out at an edge that has more beyond it, and a thin bar shows where you are.
+// Over a scrolling list or grid: it fades out at an edge that has more beyond it, and a thin bar shows where you are. Over a
+// picture of the user's own there is no black to fade into: there it is only cut off.
 // Give it the scroller's place and height.
 export component ScrollEdges inherits Rectangle {
     in property <length> content-h;
@@ -11,14 +12,14 @@ export component ScrollEdges inherits Rectangle {
         y: 0;
         height: 40px;
         background: @linear-gradient(180deg, Theme.bg 0%, #00000000 100%);
-        opacity: root.content-y < 0 ? 1 : 0;
+        opacity: root.content-y < 0 && !Theme.on-picture ? 1 : 0;
         animate opacity { duration: 150ms; }
     }
     Rectangle {
         y: root.height - self.height;
         height: 56px;
         background: @linear-gradient(180deg, #00000000 0%, Theme.bg 100%);
-        opacity: root.content-y > root.height - root.content-h ? 1 : 0;
+        opacity: root.content-y > root.height - root.content-h && !Theme.on-picture ? 1 : 0;
         animate opacity { duration: 150ms; }
     }
     Rectangle {

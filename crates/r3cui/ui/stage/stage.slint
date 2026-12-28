@@ -1,3 +1,4 @@
+import { Backgrounds } from "../globals/backgrounds.slint";
 import { Control } from "../globals/control.slint";
 import { Fx } from "../globals/fx.slint";
 import { Home } from "../globals/home.slint";
@@ -6,7 +7,7 @@ import { Pages } from "../globals/pages.slint";
 import { Playback } from "../globals/playback.slint";
 import { Sys } from "../globals/sys.slint";
 import { Theme, Layout, Type, Motion } from "../theme.slint";
-import { Capture, HomeView, LibMode } from "../types.slint";
+import { BackgroundOf, Capture, HomeView, LibMode } from "../types.slint";
 import { Library } from "library.slint";
 import { MarkView } from "mark.slint";
 import { OffView } from "off.slint";
@@ -88,6 +89,7 @@ export component Stage inherits Rectangle {
         play-pause => { Control.play-pause(); }
         wall-style: Lib.wall-style;
         cards: Lib.cards;
+        behind: Backgrounds.of(BackgroundOf.library);
         scene-under: Lib.scene-under;
         scene-over: Lib.scene-over;
         scene-over-shown: Lib.scene-over-shown;

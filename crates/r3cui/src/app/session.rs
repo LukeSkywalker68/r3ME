@@ -11,7 +11,7 @@ use crate::AppWindow;
 use crate::app::global::{self, slide, Global};
 use crate::app::icons::Icons;
 use crate::app::integrations::{Effect, Integrations};
-use crate::app::logos;
+use crate::app::{backgrounds, logos};
 use crate::app::model::{InputEntry, Model};
 use crate::app::software::{self, Software};
 use crate::app::voice::{self as voice_key, VoiceKey};
@@ -25,6 +25,7 @@ use crate::remote::health;
 use crate::remote::system::{load_settings, System};
 use crate::remote::link::Link;
 use crate::remote::wifi::{Outcome, Request, Wifi};
+use crate::view::backgrounds::Backgrounds;
 use crate::view::library::Wall;
 use crate::view::screen::Screen;
 use crate::{Menu, MenuItem, PageId, PowerAction};
@@ -66,6 +67,8 @@ pub(crate) struct Frontend {
     poster_run: Newest,
     /// The icons of the apps pinned for TV boxes.
     icons: Icons,
+    /// The user's own pictures behind the pages.
+    backgrounds: Backgrounds,
     put_away: PutAway,
     /// r3cui's and the firmware's updates, and the web configurator.
     software: Software,
@@ -100,10 +103,15 @@ impl Frontend {
     /// The saved setup, or a first one from the old settings, or none. Within a tokio runtime.
     pub(crate) fn start(weak: slint::Weak<AppWindow>) -> Self {
         let store = store();
-        let modules = first_modules(&store);
+        let mut modules = first_modules(&store);
+        backgrounds::find(&data_dir(), &mut modules);
         tracing::info!(drivers = ?modules.drivers.keys().collect::<Vec<_>>(), "modules from {}", store.path.display());
+        crate::app::icons::tidy(&data_dir());
         let known = KnownTargets::load(&store.known_path());
-        Self { host: Host::new(crate::app::registry::registry(), modules), store: Some(store), global: Global::default(), wall: Wall::new(weak), settings: Integrations::with_known(known), pairer: None, waiting: None, artwork: Artwork::default(), poster_run: Newest::default(), icons: Icons::default(), put_away: PutAway::default(), software: Software::new(crate::remote::selfupdate::current_version(), move || software::kept_pin(&data_dir())) }
+        // Now, and not once the core is there: they are what the screen looks like.
+        let mut backgrounds = Backgrounds::default();
+        backgrounds.show(&weak, data_dir(), &modules.backgrounds);
+        Self { host: Host::new(crate::app::registry::registry(), modules), store: Some(store), global: Global::default(), wall: Wall::new(weak), settings: Integrations::with_known(known), pairer: None, waiting: None, artwork: Artwork::default(), poster_run: Newest::default(), icons: Icons::default(), backgrounds, put_away: PutAway::default(), software: Software::new(crate::remote::selfupdate::current_version(), move || software::kept_pin(&data_dir())) }
     }
 
     /// Back to a first run after the data folder was wiped: the drivers are stopped and set up again as a first launch
@@ -113,6 +121,7 @@ impl Frontend {
         let modules = first_modules(store);
         self.settings = Integrations::with_known(KnownTargets::load(&store.known_path()));
         self.icons.forget();
+        self.backgrounds.forget();
         self.give_up();
         self.host.apply(modules);
     }
@@ -126,7 +135,7 @@ impl Frontend {
             text.and_then(|t| Modules::parse(&t)).unwrap_or_else(|e| panic!("{}: {e}", path.to_string_lossy()))
         });
         let modules = own.unwrap_or_else(crate::app::demo::integration::modules);
-        Self { host: Host::new(crate::app::registry::registry(), modules), store: None, global: Global::default(), wall: Wall::new(weak), settings: Integrations::default(), pairer: None, waiting: None, artwork: Artwork::default(), poster_run: Newest::default(), icons: Icons::default(), put_away: PutAway::default(), software: Software::new(crate::remote::selfupdate::current_version(), demo_pins()) }
+        Self { host: Host::new(crate::app::registry::registry(), modules), store: None, global: Global::default(), wall: Wall::new(weak), settings: Integrations::default(), pairer: None, waiting: None, artwork: Artwork::default(), poster_run: Newest::default(), icons: Icons::default(), backgrounds: Backgrounds::default(), put_away: PutAway::default(), software: Software::new(crate::remote::selfupdate::current_version(), demo_pins()) }
     }
 
     /// A browser's request to the web configurator.
@@ -146,16 +155,23 @@ impl Frontend {
         match webconfig::change(&self.host, &call) {
             Some(Err(why)) => return Answer::Failed(why),
             Some(Ok(modules)) => {
-                // The picture first: a logo that is listed is there.
-                if let Call::AddLogo { picture, .. } = &call {
-                    if let Err(e) = logos::keep(&data_dir(), picture) {
-                        tracing::warn!("logo {}: {e}", picture.id);
-                        return Answer::Failed("The remote could not save the picture.".into());
-                    }
+                // The picture first: one that is listed is there.
+                let kept = match &call {
+                    Call::AddLogo { picture, .. } => logos::keep(&data_dir(), picture),
+                    Call::AddBackground { picture, .. } => backgrounds::keep(&data_dir(), picture),
+                    _ => Ok(()),
+                };
+                if let Err(e) = kept {
+                    tracing::warn!("an uploaded picture: {e}");
+                    return Answer::Failed("The remote could not save the picture.".into());
                 }
                 self.apply(modules);
-                if let Call::RemoveLogo(id) = &call {
-                    logos::forget(&data_dir(), id);
+                match &call {
+                    // Read anew also if it is one that was there, whose file may have been lost.
+                    Call::AddBackground { .. } => self.backgrounds.forget(),
+                    Call::RemoveLogo(id) => logos::forget(&data_dir(), id),
+                    Call::RemoveBackground(id) => backgrounds::FOLDER.forget(&data_dir(), id),
+                    _ => {}
                 }
             }
             None => {}
@@ -172,10 +188,16 @@ impl Frontend {
         }
     }
 
-    /// Saves what the drivers have renewed by themselves, such as a login session.
+    /// Saves what the drivers have renewed by themselves, such as a login session, and what they have learned of the names of
+    /// apps.
     fn keep_renewed(&mut self) {
-        if self.host.keep_renewed() {
+        let named = self.host.keep_names();
+        if self.host.keep_renewed() || !named.is_empty() {
             self.save_modules(self.host.modules());
+        }
+        // The lists to pick from have them too, from last time.
+        if self.settings.renamed(&named) {
+            self.save_known();
         }
     }
 
@@ -209,6 +231,17 @@ impl Frontend {
     pub(crate) fn apply(&mut self, modules: Modules) {
         self.save_modules(&modules);
         self.host.apply(modules);
+    }
+
+    /// A picture picked on the screen to go behind these pages, or none.
+    fn put_behind(&mut self, pages: &[crate::BackgroundOf], picture: Option<&str>) {
+        let mut modules = self.host.modules().clone();
+        for page in pages {
+            modules.set_background(backgrounds::page_id(*page), picture);
+        }
+        if modules != *self.host.modules() {
+            self.apply(modules);
+        }
     }
 
     /// An input picked on the screen. A hand-made one is only remembered here; the device is told nothing. Any other
@@ -355,6 +388,7 @@ impl Session<'_> {
             self.front.icons.want(weak, &self.front.host, &on);
         }
         self.sync_poster(weak, stage.media.as_ref(), m.app_mark);
+        self.front.backgrounds.show(weak, data_dir(), &self.front.host.modules().backgrounds);
         show_settings(weak, self.front.settings.page(&self.front.host));
         show_software(weak, self.front.software.view(Instant::now(), self.system.battery));
         crate::view::language::show(weak);
@@ -561,7 +595,7 @@ impl Session<'_> {
             Effect::Leave => ui(weak, |app| app.go_to(PageId::Menu, app.global::<Menu>().invoke_row(MenuItem::Integrations))),
             Effect::Home => ui(weak, |app| app.go_to(PageId::Home, 0)),
             Effect::OpenConfigurator => ui(weak, |app| {
-                app.global::<Configurator>().set_from_integrations(true);
+                app.global::<Configurator>().set_opened_from(PageId::Integrations);
                 app.go_to(PageId::Configurator, 0);
             }),
         }
@@ -1103,6 +1137,7 @@ pub(crate) async fn serve(
                         }
                     }
                     UiAction::Integrations(action) => session.settings(weak, action, &later_tx),
+                    UiAction::Background { pages, picture } => front.put_behind(&pages, picture.as_deref()),
                     UiAction::Reset => front.reset(),
                     UiAction::Software(action) => software::run(front.software.act(action, Instant::now()), &link, &later_tx, weak),
                     UiAction::PowerSaving(setting, index) => {

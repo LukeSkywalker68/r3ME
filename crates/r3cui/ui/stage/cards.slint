@@ -56,11 +56,14 @@ export component CardWall inherits Rectangle {
     in property <string> line;
     in property <int> scene;
     in property <int> scenes;
+    // The user's own picture is behind the cards, rather than black.
+    in property <bool> pictured;
     callback touch-title(int);
     callback touch-open();
     callback aside(length);
     callback let-go(length);
 
+    property <color> at-foot: root.pictured ? #000000B8 : #000000;
     property <length> picture-h: 372px;
     // From one card to the next, across and down, and the first row's place under the picture.
     property <length> across: 222px;
@@ -147,6 +150,12 @@ export component CardWall inherits Rectangle {
         y: root.picture-h;
         height: root.height - self.y;
         clip: true;
+        // The big picture's black foot goes over into the one behind the cards.
+        if root.pictured: Rectangle {
+            y: 0;
+            height: 130px;
+            background: @linear-gradient(180deg, #000000 0%, #0000008C 40%, #00000000 100%);
+        }
         for it[n] in root.items: card := Rectangle {
             property <int> i: root.first + n;
             property <bool> on: self.i == root.at;
@@ -184,8 +193,8 @@ export component CardWall inherits Rectangle {
         // Rows go under the picture's black foot, and out at the bottom of the screen. The last edge of the row above, which
         // ends just inside, is not to show.
         Rectangle { y: 0; height: 12px; background: @linear-gradient(180deg, #000000 0%, #000000 45%, #00000000 100%); visible: root.scroll > 0; }
-        Rectangle { y: parent.height - root.foot - self.height; height: 30px; background: @linear-gradient(180deg, #00000000 0%, #000000 100%); }
-        Rectangle { y: parent.height - self.height; height: root.foot; background: #000000; }
+        Rectangle { y: parent.height - root.foot - self.height; height: 30px; background: @linear-gradient(180deg, #00000000 0%, root.at-foot 100%); }
+        Rectangle { y: parent.height - self.height; height: root.foot; background: root.at-foot; }
     }
 
     // A finger: a tap on a card opens it, and one on the big picture what that is about. A longer touch only highlights a

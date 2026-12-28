@@ -5,7 +5,8 @@ import { Glyph, Icons, Marks } from "../marks/icons.slint";
 import { Tap } from "../widgets/tap.slint";
 import { CardWall } from "cards.slint";
 
-import { Haptic, LibItem, LibMode, WallStyle } from "../types.slint";
+import { Behind, Haptic, LibItem, LibMode, WallStyle } from "../types.slint";
+import { BehindPage } from "../widgets/behind-page.slint";
 
 // Prototype library views for the Movies and TV menus, fed by a driver's library. Exploration only:
 // `mode` picks the variation.
@@ -383,6 +384,9 @@ export component Library inherits Rectangle {
     in property <int> scene;
     in property <int> scenes;
     in property <color> accent: Theme.accent;
+    // The user's own picture behind it, if there is one.
+    in property <Behind> behind;
+    property <bool> pictured: root.behind.picture.width > 0;
     property <float> pos: root.at;
     animate pos { duration: 320ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
     property <LibItem> current: root.at < root.first || root.at >= root.first + root.items.length ? { } : root.items[root.at - root.first];
@@ -401,6 +405,10 @@ export component Library inherits Rectangle {
     public function run() {
         root.entering = true;
         root.entrance = 1;
+    }
+
+    if root.pictured && root.mode == LibMode.wall: BehindPage {
+        behind: root.behind;
     }
 
     // 1: the river on its own, behind the menu's name.
@@ -645,6 +653,7 @@ export component Library inherits Rectangle {
         line: root.scene-line;
         scene: root.scene;
         scenes: root.scenes;
+        pictured: root.pictured;
         touch-title(i) => { root.touch-title(i); }
         touch-open => { root.touch-open(); }
         aside(by) => { root.aside(by); }

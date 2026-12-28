@@ -46,7 +46,8 @@ Eversolo streamers, the Nvidia Shield and infrared were added. On the remote it 
 - On a Shield or an Apple TV, swipe on to [the library of the app that is open there](#the-library-and-your-apps-a-swipe-away),
   and to the apps you pinned
 - Runs the activities you made for the original UI, with their buttons, and shows how far each one is
-- Takes your own logos for inputs and activities
+- Takes [your own logos](#your-own-logos) for inputs and activities, and [your own pictures](#your-own-backgrounds) as
+  backgrounds
 - Learns the keys of any infrared remote, and learns them again when one does not take
 - Hold a key to open an app, switch an output or send a command
 - Easy input switching for receivers and TVs: hold Home and pick one
@@ -109,7 +110,8 @@ What a TV box shows depends on the app in front of it:
 A Shield or Android TV does not say how long a title in Netflix or YouTube is, so there is no bar for those.
 
 Some songs come without a cover: those in Spotify, TIDAL and other music apps on a Shield or Android TV, and some on an Eversolo
-or a Denon. The remote then looks one up by the artist and the title, at Deezer, and sends nothing else there.
+or a Denon. The remote then looks one up by the artist and the title, at Deezer, and sends nothing else there. A music video, as
+Spotify can play them on a TV, gets the cover of its song.
 
 ### Three looks to choose from
 
@@ -190,6 +192,9 @@ the remote, such as Netflix, your apps are the second page.
   such as "Android" or "Shield". The other way round, with two Shields of which only one is set up here, give the other one a name
   there without that word, such as "Bedroom": the remote may take it for this one otherwise.
 - The icons come from the Apple TV itself, or else once from Google Play or the App Store.
+- The names are mostly those the TV shows under its own icons. A Shield or another Android TV tells them from Android 11 on, with
+  [Developer access](#nvidia-shield); without that the remote knows several hundred by itself, and asks Google Play for the others you
+  pin.
 
 ## Silo
 
@@ -209,11 +214,13 @@ Silo's app on your TV (Apple TV, Android TV or Roku), signed in to the same serv
 1. Add **Silo**, and enter your server's **Address**, such as `silo.example.org`.
 2. The remote shows a code. Scan it with your phone, or open the address under it, check that the codes are the same, and
    choose **Approve sign-in**. No password is kept on the remote.
-3. Under **Integrations**, **Inputs**, give your TV's input Silo as its **Screen**. As its **Remote**, pick Silo to have the
-   keys browse the library on the remote, or your TV box to have them move around on the TV; the library is then used by
-   touch.
-4. To have the remote open Silo on the TV, add the TV's box too: an [Nvidia Shield](#nvidia-shield), another Android TV or an
-   Apple TV. Without it, open Silo on the TV yourself.
+3. Add the TV's box too: an [Nvidia Shield](#nvidia-shield), another Android TV or an Apple TV, and leave its input's **Screen** on
+   Automatic. It then shows what Silo plays there, with [the library a swipe away](#the-library-and-your-apps-a-swipe-away) while
+   Silo is open on the TV. Pin Silo among the apps there to open it from the remote.
+4. To have Silo opened on the TV and its library on the remote as soon as you pick an input, give that input Silo as its
+   **Screen**, under **Integrations**, **Inputs**. Do the same if you have no such box, and open Silo on the TV yourself then. As
+   its **Remote**, pick Silo to have the keys browse the library on the remote, or your TV box to have them move around on the TV;
+   the library is then used by touch.
 
 <p align="center">
   <img alt="Signing in: a code to approve in Silo" src="docs/images/silo/sign-in.png" width="23%">
@@ -360,6 +367,34 @@ Inputs and activities can wear any logo you like.
    dark logo. Then press **Use this logo**.
 
 On the remote your logos come first among the icons of an input, so several inputs can share one.
+
+## Your own backgrounds
+
+Put a photo or a drawing of your own behind the remote's pages: the home screen, Now Playing, the apps, the library, the list of
+inputs or activities, and the menus. All of them can have the same one, or each another.
+
+<p align="center">
+  <img alt="The home screen with a picture of one's own behind the logo of the app that is open" src="docs/images/backgrounds/home.png" width="23%">
+  <img alt="The pinned apps over the same picture" src="docs/images/backgrounds/apps.png" width="23%">
+  <img alt="Backgrounds in the menu: each page in small, with the picture it has" src="docs/images/backgrounds/pages.png" width="23%">
+</p>
+
+1. On the remote, hold **Menu**, open **Backgrounds** and pick a page, or **One for all pages**. Then pick **Upload**. If the
+   configurator is off, turn it on there.
+2. Scan the code with your phone, or open the address in a browser on the same Wi-Fi, under **Backgrounds**.
+3. Press **Choose a picture**. Drag it to the part you want to see, make it larger if you like, and look at how the pages will be.
+4. Under **Show it on**, pick the pages. Then press **Save to the remote**, and it is there at once.
+
+<p align="center">
+  <img alt="Cutting a picture to the remote's screen in the browser, with a preview of three pages" src="docs/images/backgrounds/upload.png" width="60%">
+</p>
+
+- The remote makes a picture as dark as the page needs to be read: a bright one more than a dark one, and a menu more than the
+  home screen. **Brightness** in the browser changes that for each picture.
+- On Now Playing your picture shows around an album's cover, and around a film's poster in the look
+  [Whole picture](#three-looks-to-choose-from). In the other two, a poster fills the screen.
+- Once they are there you can pick another picture on the remote itself, or **None** for the black again.
+- Only the part you cut out goes to the remote, and it stays there. There is room for 24 pictures.
 
 ## Denon AVR
 

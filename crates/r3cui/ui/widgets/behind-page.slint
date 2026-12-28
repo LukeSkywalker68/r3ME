@@ -1,0 +1,31 @@
+import { Layout } from "../theme.slint";
+import { Behind } from "../types.slint";
+
+// The user's own picture behind a page, as dark as what is over it needs. It keeps its place on the screen while the page is
+// turned: pages with the same picture move over it.
+export component BehindPage inherits Rectangle {
+    in property <Behind> behind;
+    x: 0;
+    y: 0;
+    width: Layout.screen-w;
+    height: Layout.screen-h;
+    clip: true;
+    Image {
+        x: -root.absolute-position.x;
+        y: 0;
+        width: Layout.screen-w;
+        height: Layout.screen-h;
+        source: root.behind.picture;
+        image-fit: cover;
+    }
+    Rectangle {
+        background: #000000;
+        opacity: root.behind.shade;
+    }
+    // Under the clock.
+    Rectangle {
+        y: 0;
+        height: 120px;
+        background: @linear-gradient(180deg, #00000099 0%, #00000000 100%);
+    }
+}

@@ -122,7 +122,7 @@ like, to Power under Global control. The code is random, so in a steps file use 
 `cargo run -p r3cui -- --demo` (or `UC_DEMO=1`, or `--record` without `--live`) runs the real session with nothing
 to connect to: an in-memory setup (`app::demo::integration::modules()`) puts the Demo driver behind global volume and source
 and every input's remote, and behind Silo's screen, and a made-up remote stands in for the core (battery, Wi-Fi to
-join; keys `c` charger, `z` asleep, `x` every driver down). Nothing is written to `config/`. All the made-up values
+join; keys `c` charger, `z` asleep, `x` every driver down). Nothing is written to `config/` but the pictures uploaded in the web configurator. All the made-up values
 are in `crates/r3cui/src/app/demo/data.rs`; the `--shots` stills read the same ones. `R3CUI_LANGUAGE=de_DE` starts it in
 another language, as the remote's own setting would: take the tour in it to see that the longer words still fit.
 

@@ -5,6 +5,34 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: ui/globals/backgrounds.slint
+msgid "Home screen"
+msgstr ""
+
+#: ui/globals/backgrounds.slint ui/globals/menu.slint ui/pages/look.slint
+msgid "Now Playing"
+msgstr ""
+
+#: ui/globals/backgrounds.slint ui/stage/apps-page.slint src/app/integrations.rs
+msgid "Apps"
+msgstr ""
+
+#: ui/globals/backgrounds.slint ui/stage/playing-screen.slint
+msgid "Library"
+msgstr ""
+
+#: ui/globals/backgrounds.slint ui/pages/inputs.slint ui/widgets/mini-screen.slint
+msgid "Activities"
+msgstr ""
+
+#: ui/globals/backgrounds.slint ui/overlays/hold.slint ui/pages/inputs.slint ui/pages/onboarding/global-control.slint ui/widgets/mini-screen.slint src/app/integrations.rs src/app/teaching.rs src/view/mod.rs
+msgid "Inputs"
+msgstr ""
+
+#: ui/globals/backgrounds.slint ui/overlays/hold.slint ui/pages/menu.slint ui/pages/onboarding/keys.slint ui/widgets/mini-screen.slint src/app/keypad.rs src/app/teaching.rs
+msgid "Menu"
+msgstr ""
+
 #: ui/globals/cfg.slint ui/globals/menu.slint ui/pages/onboarding/setup.slint src/app/integrations.rs
 msgid "Integrations"
 msgstr ""
@@ -29,8 +57,8 @@ msgstr ""
 msgid "Hardware"
 msgstr ""
 
-#: ui/globals/menu.slint ui/pages/look.slint
-msgid "Now Playing"
+#: ui/globals/menu.slint ui/pages/backgrounds.slint
+msgid "Backgrounds"
 msgstr ""
 
 #: ui/globals/menu.slint ui/pages/language.slint
@@ -137,14 +165,6 @@ msgstr ""
 msgid "{}% Charged"
 msgstr ""
 
-#: ui/overlays/hold.slint ui/pages/inputs.slint ui/pages/onboarding/global-control.slint ui/widgets/mini-screen.slint src/app/integrations.rs src/app/teaching.rs src/view/mod.rs
-msgid "Inputs"
-msgstr ""
-
-#: ui/overlays/hold.slint ui/pages/menu.slint ui/pages/onboarding/keys.slint ui/widgets/mini-screen.slint src/app/keypad.rs src/app/teaching.rs
-msgid "Menu"
-msgstr ""
-
 #: ui/overlays/hold.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint ui/stage/off.slint src/app/integrations.rs src/app/session.rs src/app/teaching.rs src/remote/power_saving.rs src/view/clock.rs src/view/mod.rs
 msgid "Off"
 msgstr ""
@@ -177,6 +197,26 @@ msgstr ""
 msgid "“{}”"
 msgstr ""
 
+#: ui/pages/backgrounds.slint
+msgid "One for all pages"
+msgstr ""
+
+#: ui/pages/backgrounds.slint
+msgid "All pages"
+msgstr ""
+
+#: ui/pages/backgrounds.slint src/app/integrations.rs src/app/teaching.rs
+msgid "None"
+msgstr ""
+
+#: ui/pages/backgrounds.slint
+msgid "Upload"
+msgstr ""
+
+#: ui/pages/backgrounds.slint
+msgid "Pictures come from a phone or a computer on the same Wi-Fi. Upload shows how."
+msgstr ""
+
 #: ui/pages/display.slint
 msgid "Brightness"
 msgstr ""
@@ -187,10 +227,6 @@ msgstr ""
 
 #: ui/pages/display.slint
 msgid "Auto brightness"
-msgstr ""
-
-#: ui/pages/inputs.slint ui/widgets/mini-screen.slint
-msgid "Activities"
 msgstr ""
 
 #: ui/pages/integrations.slint
@@ -410,11 +446,19 @@ msgid "Configurator"
 msgstr ""
 
 #: ui/pages/system/configurator.slint
+msgid "Turn it on, then add a picture from a phone or a computer on the same Wi-Fi."
+msgstr ""
+
+#: ui/pages/system/configurator.slint
 msgid "Set up integrations and control this remote from a computer on the same Wi-Fi."
 msgstr ""
 
 #: ui/pages/system/configurator.slint src/app/integrations.rs
 msgid "Key"
+msgstr ""
+
+#: ui/pages/system/configurator.slint
+msgid "Scan it with a phone on the same Wi-Fi to add a picture."
 msgstr ""
 
 #: ui/pages/system/configurator.slint
@@ -522,7 +566,7 @@ msgid "Resetting…"
 msgstr ""
 
 #: ui/pages/system/reset.slint
-msgid "Integrations, inputs, the sound and haptics switches and the configurator key are erased."
+msgid "Integrations, inputs, your own logos and backgrounds, the sound and haptics switches and the configurator key are erased."
 msgstr ""
 
 #: ui/pages/system/reset.slint
@@ -681,10 +725,6 @@ msgstr ""
 msgid "Add"
 msgstr ""
 
-#: ui/stage/apps-page.slint src/app/integrations.rs
-msgid "Apps"
-msgstr ""
-
 #: ui/stage/apps-page.slint
 msgid "Pin the apps you open most, for one touch from here."
 msgstr ""
@@ -703,10 +743,6 @@ msgstr ""
 
 #: ui/stage/playing-screen.slint
 msgid "{}  ·  {}"
-msgstr ""
-
-#: ui/stage/playing-screen.slint
-msgid "Library"
 msgstr ""
 
 #: ui/widgets/hold-page.slint
@@ -911,10 +947,6 @@ msgstr ""
 
 #: src/app/integrations.rs
 msgid "Waiting for the source's inputs"
-msgstr ""
-
-#: src/app/integrations.rs src/app/teaching.rs
-msgid "None"
 msgstr ""
 
 #: src/app/integrations.rs

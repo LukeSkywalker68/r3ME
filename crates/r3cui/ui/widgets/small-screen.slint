@@ -1,0 +1,56 @@
+import { Glyph, Icons } from "../marks/icons.slint";
+import { Theme, Layout, Motion, Type } from "../theme.slint";
+
+// A page in small, one of several side by side to pick from: what is on it is the children. The one in focus has a ring, and
+// the one that is on a tick. Its name is under it.
+export component SmallScreen inherits Rectangle {
+    in property <string> name;
+    in property <bool> focused;
+    in property <bool> chosen;
+    out property <length> screen-h: root.width * Layout.screen-h / Layout.screen-w;
+    callback tapped();
+
+    Rectangle {
+        y: 0;
+        width: root.width;
+        height: root.screen-h;
+        border-radius: 18px;
+        clip: true;
+        background: Theme.raised;
+        @children
+        // Over the picture, so that it shows on any.
+        Rectangle {
+            border-radius: parent.border-radius;
+            border-width: root.focused ? Layout.focus-ring : 1px;
+            border-color: root.focused ? Theme.accent : Theme.hair;
+            animate border-width { duration: Motion.fade; }
+        }
+        if root.chosen: Rectangle {
+            x: parent.width - self.width - 8px;
+            y: 8px;
+            width: 28px;
+            height: 28px;
+            border-radius: 14px;
+            background: Theme.text;
+            Glyph {
+                size: 20px;
+                commands: Icons.check;
+                tint: Theme.bg;
+            }
+        }
+    }
+    if root.name != "": Text {
+        y: root.screen-h + 14px;
+        width: parent.width;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+        text: root.name;
+        font-size: Type.small;
+        font-weight: root.chosen ? 600 : 400;
+        color: root.focused || root.chosen ? Theme.text : Theme.t2;
+    }
+    TouchArea {
+        mouse-cursor: Theme.cursor;
+        clicked => { root.tapped(); }
+    }
+}

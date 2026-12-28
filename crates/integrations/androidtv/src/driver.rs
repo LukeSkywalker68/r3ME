@@ -16,6 +16,7 @@ use crate::cast::{self, CastMedia};
 use crate::{connect, AndroidTvHandle, Credentials, Direction, Endpoint, KeyCode, Link, TvState};
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
@@ -134,6 +135,8 @@ pub struct AndroidTv {
     power: PowerPort,
     endpoint: Option<Endpoint>,
     credentials: Option<Credentials>,
+    /// Goes up as something is learned of what apps are called.
+    learned: Arc<watch::Sender<u64>>,
 }
 
 impl AndroidTv {
@@ -147,7 +150,8 @@ impl AndroidTv {
         let (remote, mut keys) = mpsc::unbounded_channel();
         let (stage, ui_intents, ui) = port(Stage::default());
         let (power_view, mut power_intents, power) = port(None);
-        let this = |status, reached| Self { spec, reached, status, remote: remote.clone(), ui: ui.clone(), power: power.clone(), endpoint: endpoint.clone(), credentials: credentials.clone() };
+        let learned = Arc::new(watch::channel(0).0);
+        let this = |status, reached| Self { spec, reached, status, remote: remote.clone(), ui: ui.clone(), power: power.clone(), endpoint: endpoint.clone(), credentials: credentials.clone(), learned: learned.clone() };
         let Some(at) = endpoint.clone() else { return this(watch::channel(Status::with(Health::NotSetUp, "Address missing")).1, None) };
         let Some(creds) = credentials.clone() else { return this(watch::channel(Status::new(Health::NotPaired)).1, None) };
         let tv = match connect(at.clone(), &creds) {
@@ -157,13 +161,13 @@ impl AndroidTv {
                 return this(watch::channel(Status::with(Health::NotPaired, "Credentials unusable")).1, None);
             }
         };
-        let adb = debugging.then(|| adb::follow(&at, &creds.key_pem, tv.watch())).flatten();
+        let adb = debugging.then(|| adb::follow(&at, &creds.key_pem, tv.watch(), learned.clone())).flatten();
         if debugging && adb.is_none() {
             tracing::warn!("{} {}: the pairing's key is none for ADB: pair again to use it", spec.id, at.host);
         }
         let (status_tx, status) = watch::channel(Status::new(Health::Connecting));
         tokio::spawn(tell_status(tv.watch(), adb.as_ref().map(AdbHandle::access), status_tx));
-        tokio::spawn(show(tv.clone(), cast::follow(at), adb.clone(), ui_intents, stage));
+        tokio::spawn(show(tv.clone(), cast::follow(at), adb.clone(), learned.subscribe(), ui_intents, stage));
         follow(tv.watch(), power_view, |s: &TvState| (s.link == Link::Up).then_some(Power { on: s.on }));
         tokio::spawn({
             let tv = tv.clone();
@@ -218,7 +222,7 @@ async fn tell_status(mut state: watch::Receiver<TvState>, mut access: Option<wat
 
 /// Keeps the stage, and takes what is done on it. What plays is only followed while its screen is looked at: from the
 /// Cast receiver, or while that says nothing, over ADB.
-async fn show(tv: AndroidTvHandle, casting: cast::CastHandle, adb: Option<AdbHandle>, mut intents: mpsc::UnboundedReceiver<UiIntent>, stage: watch::Sender<Stage>) {
+async fn show(tv: AndroidTvHandle, casting: cast::CastHandle, adb: Option<AdbHandle>, mut names: watch::Receiver<u64>, mut intents: mpsc::UnboundedReceiver<UiIntent>, stage: watch::Sender<Stage>) {
     let (mut state, mut cast, mut told) = (tv.watch(), casting.watch(), adb.as_ref().map(AdbHandle::playing));
     let mut shown = false;
     // The app in front, or under the screensaver.
@@ -240,6 +244,8 @@ async fn show(tv: AndroidTvHandle, casting: cast::CastHandle, adb: Option<AdbHan
         let more = tokio::select! {
             r = state.changed() => r.is_ok(),
             r = cast.changed() => r.is_ok(),
+            // The one in front may be called something else now.
+            r = names.changed() => r.is_ok(),
             more = changed(&mut told) => more,
             () = stage.closed() => false,
             intent = intents.recv() => {
@@ -331,7 +337,7 @@ impl Reached {
         let is_there = |now: &str| apps::is_same(now, package) || is_own && before != Some(now);
         let there = state.wait_for(|s| s.current_app.as_deref().map_or(is_own, is_there));
         let came = tokio::time::timeout(if is_own { OWN_WITHIN } else { COMES_WITHIN }, there).await.is_ok_and(|s| s.is_ok());
-        came || before.is_some_and(|app| !apps::is_known(app))
+        came || before.is_some_and(|app| apps::may_be(app, package))
     }
 
     async fn run(&self, extra: Extra) {
@@ -427,7 +433,32 @@ impl Driver for AndroidTv {
 
     fn app_icon(&self, target: &str) -> Option<Picture> {
         let Some(Action::Open(package)) = action_of(target) else { return None };
-        Some(Box::pin(async move { tokio::task::spawn_blocking(move || apps::icon(&package)).await.unwrap_or(Err(NoAnswer)) }))
+        let learned = self.learned.clone();
+        Some(Box::pin(async move {
+            let before = apps::sure_name(&package);
+            let icon = {
+                let package = package.clone();
+                tokio::task::spawn_blocking(move || apps::icon(&package)).await.unwrap_or(Err(NoAnswer))
+            };
+            // Its store tells what it is called too.
+            if apps::sure_name(&package) != before {
+                learned.send_modify(|n| *n += 1);
+            }
+            icon
+        }))
+    }
+
+    fn app_name(&self, target: &str, called: &str) -> Option<String> {
+        let package = TargetKind::App.name_in(target)?;
+        apps::sure_name(package).filter(|name| name != called && apps::was_only(package, called))
+    }
+
+    fn pinned_name(&self, target: &str, called: &str) -> Option<String> {
+        apps::since_called(TargetKind::App.name_in(target)?, called)
+    }
+
+    fn learned(&self) -> Option<watch::Receiver<u64>> {
+        Some(self.learned.subscribe())
     }
 
     fn targets(&self, kind: TargetKind) -> Targets<'_> {
@@ -971,6 +1002,51 @@ mod tests {
         assert_eq!(adb.opened().len(), 2);
     }
 
+    #[tokio::test]
+    async fn the_box_tells_what_its_apps_are_called_and_a_guess_is_put_right() {
+        let (tv, credentials) = paired().await;
+        let adb = FakeAdb::start().await;
+        adb.set_user(FakeUser::Allows);
+        adb.set_apps(&["com.example.hoops.club2011/.Main", "com.example.quiet.thing/.Main", "com.netflix.ninja/.MainActivity"]);
+        adb.set_labels(&[("com.example.hoops.club2011", "Club Hoops"), ("com.netflix.ninja", "N")]);
+        let d = AndroidTv::at(&SHIELD, Some(tv.endpoint().with_adb_port(adb.port())), Some(credentials), true);
+        // Without being asked for its apps, as some may be pinned already.
+        let mut learned = d.learned().unwrap();
+        until(&mut learned, |n| *n > 0).await;
+        let club = "app.com.example.hoops.club2011";
+        assert_eq!(d.app_name(club, "Club2011").as_deref(), Some("Club Hoops"));
+        assert_eq!((d.app_name(club, "Club Hoops"), d.app_name(club, "My club"), d.app_name("app.com.example.quiet.thing", "Thing")), (None, None, None), "it is right, or the user's own, or not known");
+        assert_eq!(names(&d.targets(TargetKind::App).await), ["Club Hoops", "Netflix", "Thing"]);
+        assert_eq!(adb.named(), 1, "each is asked about once");
+        tv.set_app("com.example.hoops.club2011");
+        until(&mut d.ui().unwrap().view.clone(), |s| s.app.as_ref().is_some_and(|a| a.name == "Club Hoops")).await;
+        // One that was pinned under a name before, and is not told of again.
+        assert_eq!(d.pinned_name("app.com.example.quiet.thing", "Thing"), None);
+        assert_eq!(names(&d.targets(TargetKind::App).await), ["Club Hoops", "Netflix", "Thing"]);
+        assert_eq!((d.pinned_name("app.com.example.quiet.thing", "Quiet films"), d.pinned_name(club, "Its store's name").as_deref()), (None, Some("Club Hoops")));
+        assert_eq!(names(&d.targets(TargetKind::App).await), ["Club Hoops", "Netflix", "Quiet films"]);
+
+        // It is in front already as its name comes to be known.
+        let late = "com.example.late.late2020";
+        tv.set_app(late);
+        until(&mut d.ui().unwrap().view.clone(), |s| s.app.as_ref().is_some_and(|a| a.name == "Late2020")).await;
+        adb.set_apps(&["com.example.late.late2020/.Main"]);
+        adb.set_labels(&[(late, "The late one")]);
+        d.targets(TargetKind::App).await;
+        until(&mut d.ui().unwrap().view.clone(), |s| s.app.as_ref().is_some_and(|a| a.name == "The late one")).await;
+
+        // A box too old to tell, and one that has something new.
+        let old = FakeAdb::start().await;
+        old.set_user(FakeUser::Allows);
+        old.set_apps(&["com.example.older.box/.Main"]);
+        let d = AndroidTv::at(&SPEC, Some(tv.endpoint().with_adb_port(old.port())), d.credentials.clone(), true);
+        eventually("it is asked", || old.named() == 1).await;
+        assert_eq!(names(&d.targets(TargetKind::App).await), ["Box"]);
+        old.set_apps(&["com.example.older.box/.Main", "com.example.older.newcomer/.Main"]);
+        old.set_labels(&[("com.example.older.newcomer", "New one")]);
+        assert_eq!(names(&d.targets(TargetKind::App).await), ["Box", "New one"]);
+    }
+
     const JELLYFIN: &str = "org.jellyfin.androidtv";
 
     /// The driver, let in by a box that has Jellyfin, which opens in no other way.
@@ -1088,7 +1164,7 @@ mod tests {
         let (tv, credentials) = paired().await;
         let d = driver(&tv, &credentials).await;
         let mut stage = d.ui().unwrap().view.clone();
-        for (there, went) in [("com.example.appletv.edition", Ok(())), ("com.google.android.youtube.tv", Err("Android TV cannot open it. Is the app installed there?".to_string()))] {
+        for (there, went) in [("com.example.appletv.edition", Ok(())), ("com.apple.atve.sony.appletv", Ok(())), ("com.google.android.youtube.tv", Err("Android TV cannot open it. Is the app installed there?".to_string()))] {
             tv.set_app(there);
             until(&mut stage, |s| s.app.as_ref().is_some_and(|a| a.id == there)).await;
             assert_eq!(d.open_app("app.com.apple.atve.androidtv.appletv").unwrap().await, went, "{there}");

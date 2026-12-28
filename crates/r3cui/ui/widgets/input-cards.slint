@@ -1,28 +1,33 @@
 import { Art, Logo } from "../marks/icons.slint";
 import { Theme, Layout, Motion } from "../theme.slint";
-import { Choice, Dot } from "../types.slint";
+import { Behind, Choice, Dot } from "../types.slint";
+import { BehindPage } from "behind-page.slint";
 
 // One input: its logo on a round black ground, its name, and whether it is on.
 component InputCard inherits Rectangle {
     in property <Choice> choice;
     in property <bool> focused;
+    // A picture shows through it a little.
+    in property <bool> sheer;
     callback tapped();
 
     property <bool> on: root.choice.dot == Dot.up;
+    property <bool> filled: Art.has-ground(root.choice.icon);
     border-radius: Layout.card-radius;
-    background: touch.pressed ? Theme.raised-on : Theme.raised-hi;
+    background: (touch.pressed ? Theme.raised-on : Theme.raised-hi).with-alpha(root.sheer ? 0.84 : 1);
     Rectangle {
         x: 24px;
         y: (parent.height - self.height) / 2;
         width: 76px;
         height: 76px;
         border-radius: self.width / 2;
-        background: Theme.bg;
+        background: root.filled ? Art.ground(root.choice.icon) : Theme.bg;
         clip: true;
         Logo {
             commands: root.choice.icon;
             // Artwork keeps a fifth clear to its sides; an uploaded logo may be a name, which is wide and low.
-            size: self.art ? 48px : 42px;
+            size: root.filled ? 56px : self.art ? 48px : 42px;
+            alone: root.filled;
             across: 60px;
             tint: root.choice.tint.alpha > 0 ? root.choice.tint : Theme.text;
         }
@@ -65,6 +70,9 @@ export component InputCards inherits Rectangle {
     in property <string> title;
     in property <[Choice]> rows;
     in property <int> focused-row: -1;
+    // The user's own picture, behind all of it, in place of the one over the cards.
+    in property <Behind> behind;
+    property <bool> pictured: root.behind.picture.width > 0;
     callback pick(int);
 
     property <length> card-h: 124px;
@@ -98,6 +106,9 @@ export component InputCards inherits Rectangle {
 
     background: Theme.bg;
     clip: true;
+    if root.pictured: BehindPage {
+        behind: root.behind;
+    }
     list := Flickable {
         width: root.width;
         height: root.height;
@@ -109,14 +120,14 @@ export component InputCards inherits Rectangle {
             width: root.width;
             height: root.head-h;
             clip: true;
-            Image {
+            if !root.pictured: Image {
                 y: parent.height - self.height;
                 width: root.width;
                 height: self.width * 632 / 960;
                 source: @image-url("../assets/room.jpg");
             }
             // Dark behind the clock and the title, and into the black under it.
-            Rectangle { background: @linear-gradient(180deg, #000000B0 0%, #00000070 24%, #00000066 62%, #000000CC 88%, #000000 100%); }
+            if !root.pictured: Rectangle { background: @linear-gradient(180deg, #000000B0 0%, #00000070 24%, #00000066 62%, #000000CC 88%, #000000 100%); }
             Text {
                 y: Layout.navbar-h + (parent.height - Layout.navbar-h - self.height) * 0.42;
                 width: parent.width;
@@ -134,6 +145,7 @@ export component InputCards inherits Rectangle {
             height: root.card-h;
             choice: row;
             focused: i == root.focused-row;
+            sheer: root.pictured;
             tapped => { root.pick(i); }
         }
     }
@@ -141,7 +153,7 @@ export component InputCards inherits Rectangle {
     Rectangle {
         y: 0;
         height: Layout.navbar-h + Layout.gap-l;
-        background: @linear-gradient(180deg, #000000 0%, #000000 66%, #00000000 100%);
+        background: root.pictured ? @linear-gradient(180deg, #000000D9 0%, #000000B8 66%, #00000000 100%) : @linear-gradient(180deg, #000000 0%, #000000 66%, #00000000 100%);
         opacity: clamp((-list.content-y - root.head-h + 2 * self.height) / self.height, 0, 1);
     }
 }

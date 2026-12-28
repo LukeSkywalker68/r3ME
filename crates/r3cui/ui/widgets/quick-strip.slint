@@ -50,14 +50,14 @@ export component QuickStrip inherits Rectangle {
         x: 0;
         width: Layout.fade-w;
         background: @linear-gradient(90deg, Theme.bg 0%, Theme.bg-clear 100%);
-        opacity: flick.content-x < 0 ? 1 : 0;
+        opacity: flick.content-x < 0 && !Theme.on-picture ? 1 : 0;
         animate opacity { duration: Motion.key; }
     }
     Rectangle {
         x: root.width - self.width;
         width: Layout.fade-w;
         background: @linear-gradient(90deg, Theme.bg-clear 0%, Theme.bg 100%);
-        opacity: flick.content-x > root.width - flick.content-width ? 1 : 0;
+        opacity: flick.content-x > root.width - flick.content-width && !Theme.on-picture ? 1 : 0;
         animate opacity { duration: Motion.key; }
     }
 }

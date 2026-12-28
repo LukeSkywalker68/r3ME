@@ -830,6 +830,18 @@ pub trait Driver: Send + Sync {
     fn mark(&self, _input: &str) -> &'static str {
         self.spec().icon
     }
+    /// What an app out of `targets` is really called, by its id there, when it was `called` something else by a guess.
+    fn app_name(&self, _target: &str, _called: &str) -> Option<String> {
+        None
+    }
+    /// The same for one that is pinned, which nobody but the box, the app's store or a guess can have `called` anything.
+    fn pinned_name(&self, target: &str, called: &str) -> Option<String> {
+        self.app_name(target, called)
+    }
+    /// Goes up as it learns what apps are called, so that `app_name` may know more.
+    fn learned(&self) -> Option<watch::Receiver<u64>> {
+        None
+    }
     /// The icon of an app out of `targets`, by its id there. `None` when this driver knows of none.
     fn app_icon(&self, _target: &str) -> Option<Picture> {
         None

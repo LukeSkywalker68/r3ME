@@ -4,7 +4,7 @@
 use super::key::{signed_by, TOKEN};
 use super::shell;
 use super::wire::{read, write, Kind, Message, AUTH_PUBLIC_KEY, AUTH_SIGNATURE, AUTH_TOKEN};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -43,6 +43,9 @@ struct Shared {
     clients: AtomicUsize,
     tokens: AtomicUsize,
     apps: Mutex<Vec<String>>,
+    /// What is under their icons, by the packages; `None` on a box too old to tell.
+    labels: Mutex<Option<BTreeMap<String, String>>>,
+    named: AtomicUsize,
     opened: Mutex<Vec<String>>,
     session: Mutex<Option<FakeSession>>,
     looks: AtomicUsize,
@@ -76,6 +79,8 @@ impl FakeAdb {
             clients: AtomicUsize::new(0),
             tokens: AtomicUsize::new(0),
             apps: Mutex::default(),
+            labels: Mutex::default(),
+            named: AtomicUsize::new(0),
             opened: Mutex::default(),
             session: Mutex::default(),
             looks: AtomicUsize::new(0),
@@ -113,6 +118,16 @@ impl FakeAdb {
     /// The apps it has, each as `package/activity`.
     pub fn set_apps(&self, activities: &[&str]) {
         *self.shared.apps.lock().unwrap() = activities.iter().map(|a| a.to_string()).collect();
+    }
+
+    /// What its apps are called, by their packages.
+    pub fn set_labels(&self, labels: &[(&str, &str)]) {
+        *self.shared.labels.lock().unwrap() = Some(labels.iter().map(|(package, name)| (package.to_string(), name.to_string())).collect());
+    }
+
+    /// How often it was asked what apps are called.
+    pub fn named(&self) -> usize {
+        self.shared.named.load(Ordering::SeqCst)
     }
 
     /// The packages opened, in order.
@@ -254,6 +269,13 @@ fn run(command: &str, shared: &Shared) -> String {
         shell::PLAYING => {
             shared.looks.fetch_add(1, Ordering::SeqCst);
             sessions(shared.session.lock().unwrap().as_ref(), UPTIME + shared.started.elapsed())
+        }
+        _ if command.contains("cmd overlay lookup") => {
+            shared.named.fetch_add(1, Ordering::SeqCst);
+            let labels = shared.labels.lock().unwrap();
+            let name = |package: &str| labels.as_ref().map_or("Unknown command: lookup", |all| all.get(package).map_or("", String::as_str)).to_string();
+            let asked = command.trim_start_matches("for p in ").split(';').next().unwrap_or_default().split(' ');
+            asked.map(|package| format!("{package}={}\n", name(package))).collect()
         }
         _ => {
             let (first, then) = command.split_once("; monkey ").unwrap_or(("", command));

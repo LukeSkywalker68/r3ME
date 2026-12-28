@@ -4,6 +4,8 @@ import { Theme, Layout, Type } from "../theme.slint";
 export component PageHeading inherits Rectangle {
     in property <string> title;
     in property <string> about;
+    // It is over a picture, where the grey for the black would drown.
+    in property <bool> pictured;
     x: 24px;
     y: Layout.navbar-h + 10px;
     width: Layout.screen-w - 48px;
@@ -25,6 +27,6 @@ export component PageHeading inherits Rectangle {
         overflow: elide;
         text: root.about;
         font-size: Type.small;
-        color: Theme.t2;
+        color: root.pictured ? Theme.text : Theme.t2;
     }
 }

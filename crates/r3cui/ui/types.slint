@@ -26,6 +26,7 @@ export enum MenuItem {
     integrations,
     hardware,
     now-playing,
+    backgrounds,
     language,
     system,
     lab,
@@ -79,6 +80,9 @@ export enum PageId {
     set-time,
     // The look of Now Playing.
     look,
+    // The user's own pictures: the pages that can have one, and the choice for one of them.
+    backgrounds,
+    background,
     // The first-run tour.
     onboarding,
 }
@@ -333,6 +337,23 @@ export struct Owner {
 // How Now Playing shares the screen between the picture and the rest: the picture from edge to edge with the buttons over its
 // lower part, the whole picture with everything under it, or the picture alone, with the buttons once it is touched.
 export enum NowLook { edge, whole, picture }
+
+// A page that can have a picture of the user's own behind it.
+export enum BackgroundOf { home, playing, apps, library, inputs, menus }
+
+// What is behind a page: the picture, none for the black it has by itself, and how much of its light is taken from it, of 1,
+// for what is over it to be read.
+export struct Behind {
+    picture: image,
+    shade: float,
+}
+
+// A picture the user uploaded, in small.
+export struct OwnPicture {
+    id: string,
+    name: string,
+    picture: image,
+}
 
 // An input's own screen, and the pages beside it.
 export enum Side { screen, library, apps }

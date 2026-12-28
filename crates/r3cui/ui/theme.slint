@@ -19,9 +19,12 @@ export global Theme {
     out property <color> on: #3DDC84;
     out property <color> bg: #000000;
     out property <color> text: #F1F3F3;
-    out property <color> text-dim: #F1F3F3B3;
-    out property <color> t2: #8B9195;
-    out property <color> t3: #53595D;
+    // The page on the screen has a picture of the user's own behind it. The greys, made for black, would drown there, and are
+    // lighter. Set by the window (app.slint).
+    in-out property <bool> on-picture;
+    out property <color> text-dim: self.on-picture ? #F1F3F3D9 : #F1F3F3B3;
+    out property <color> t2: self.on-picture ? #BBC0C4 : #8B9195;
+    out property <color> t3: self.on-picture ? #92989C : #53595D;
     // Between t2 and t3: for a large mark that should sit back.
     out property <color> t2-muted: #6C7276;
     out property <color> track: #FFFFFF24;

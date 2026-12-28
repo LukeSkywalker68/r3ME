@@ -7,6 +7,34 @@ msgstr ""
 "Language: hu_HU\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+#: ui/globals/backgrounds.slint
+msgid "Home screen"
+msgstr "Kezdőképernyő"
+
+#: ui/globals/backgrounds.slint ui/globals/menu.slint ui/pages/look.slint
+msgid "Now Playing"
+msgstr "Most játszott"
+
+#: ui/globals/backgrounds.slint ui/stage/apps-page.slint src/app/integrations.rs
+msgid "Apps"
+msgstr "Alkalmazások"
+
+#: ui/globals/backgrounds.slint ui/stage/playing-screen.slint
+msgid "Library"
+msgstr "Könyvtár"
+
+#: ui/globals/backgrounds.slint ui/pages/inputs.slint ui/widgets/mini-screen.slint
+msgid "Activities"
+msgstr "Tevékenységek"
+
+#: ui/globals/backgrounds.slint ui/overlays/hold.slint ui/pages/inputs.slint ui/pages/onboarding/global-control.slint ui/widgets/mini-screen.slint src/app/integrations.rs src/app/teaching.rs src/view/mod.rs
+msgid "Inputs"
+msgstr "Bemenetek"
+
+#: ui/globals/backgrounds.slint ui/overlays/hold.slint ui/pages/menu.slint ui/pages/onboarding/keys.slint ui/widgets/mini-screen.slint src/app/keypad.rs src/app/teaching.rs
+msgid "Menu"
+msgstr "Menü"
+
 #: ui/globals/cfg.slint ui/globals/menu.slint ui/pages/onboarding/setup.slint src/app/integrations.rs
 msgid "Integrations"
 msgstr "Integrációk"
@@ -31,9 +59,9 @@ msgstr "Wi-Fi"
 msgid "Hardware"
 msgstr "Hardver"
 
-#: ui/globals/menu.slint ui/pages/look.slint
-msgid "Now Playing"
-msgstr "Most játszott"
+#: ui/globals/menu.slint ui/pages/backgrounds.slint
+msgid "Backgrounds"
+msgstr "Hátterek"
 
 #: ui/globals/menu.slint ui/pages/language.slint
 msgid "Language"
@@ -139,14 +167,6 @@ msgstr "Mégse"
 msgid "{}% Charged"
 msgstr "{}% töltve"
 
-#: ui/overlays/hold.slint ui/pages/inputs.slint ui/pages/onboarding/global-control.slint ui/widgets/mini-screen.slint src/app/integrations.rs src/app/teaching.rs src/view/mod.rs
-msgid "Inputs"
-msgstr "Bemenetek"
-
-#: ui/overlays/hold.slint ui/pages/menu.slint ui/pages/onboarding/keys.slint ui/widgets/mini-screen.slint src/app/keypad.rs src/app/teaching.rs
-msgid "Menu"
-msgstr "Menü"
-
 #: ui/overlays/hold.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint ui/stage/off.slint src/app/integrations.rs src/app/session.rs src/app/teaching.rs src/remote/power_saving.rs src/view/clock.rs src/view/mod.rs
 msgid "Off"
 msgstr "Ki"
@@ -179,6 +199,26 @@ msgstr "Leállítás"
 msgid "“{}”"
 msgstr "„{}”"
 
+#: ui/pages/backgrounds.slint
+msgid "One for all pages"
+msgstr "Egy minden oldalra"
+
+#: ui/pages/backgrounds.slint
+msgid "All pages"
+msgstr "Minden oldal"
+
+#: ui/pages/backgrounds.slint src/app/integrations.rs src/app/teaching.rs
+msgid "None"
+msgstr "Nincs"
+
+#: ui/pages/backgrounds.slint
+msgid "Upload"
+msgstr "Feltöltés"
+
+#: ui/pages/backgrounds.slint
+msgid "Pictures come from a phone or a computer on the same Wi-Fi. Upload shows how."
+msgstr "A képek telefonról vagy számítógépről jönnek, ugyanazon a Wi-Fi-n. A Feltöltés megmutatja, hogyan."
+
 #: ui/pages/display.slint
 msgid "Brightness"
 msgstr "Fényerő"
@@ -190,10 +230,6 @@ msgstr "Automatikus"
 #: ui/pages/display.slint
 msgid "Auto brightness"
 msgstr "Automatikus fényerő"
-
-#: ui/pages/inputs.slint ui/widgets/mini-screen.slint
-msgid "Activities"
-msgstr "Tevékenységek"
 
 #: ui/pages/integrations.slint
 msgid "Code"
@@ -412,12 +448,20 @@ msgid "Configurator"
 msgstr "Konfigurátor"
 
 #: ui/pages/system/configurator.slint
+msgid "Turn it on, then add a picture from a phone or a computer on the same Wi-Fi."
+msgstr "Kapcsold be, majd adj hozzá egy képet telefonról vagy számítógépről, ugyanazon a Wi-Fi-n."
+
+#: ui/pages/system/configurator.slint
 msgid "Set up integrations and control this remote from a computer on the same Wi-Fi."
 msgstr "Állíts be integrációkat és vezéreld a távirányítót számítógépről, ugyanazon a Wi-Fi-n."
 
 #: ui/pages/system/configurator.slint src/app/integrations.rs
 msgid "Key"
 msgstr "Kulcs"
+
+#: ui/pages/system/configurator.slint
+msgid "Scan it with a phone on the same Wi-Fi to add a picture."
+msgstr "Olvasd be egy telefonnal ugyanazon a Wi-Fi-n, hogy képet adj hozzá."
 
 #: ui/pages/system/configurator.slint
 msgid "r3ctl {}"
@@ -524,8 +568,8 @@ msgid "Resetting…"
 msgstr "Visszaállítás…"
 
 #: ui/pages/system/reset.slint
-msgid "Integrations, inputs, the sound and haptics switches and the configurator key are erased."
-msgstr "Az integrációk, bemenetek, a hang- és rezgéskapcsolók, valamint a konfigurátorkulcs törlődnek."
+msgid "Integrations, inputs, your own logos and backgrounds, the sound and haptics switches and the configurator key are erased."
+msgstr "Az integrációk, bemenetek, a saját logóid és hátterek, a hang- és rezgéskapcsolók, valamint a konfigurátorkulcs törlődnek."
 
 #: ui/pages/system/reset.slint
 msgid "{} starts over with the first-run tour."
@@ -683,10 +727,6 @@ msgstr "Sáv"
 msgid "Add"
 msgstr "Hozzáadás"
 
-#: ui/stage/apps-page.slint src/app/integrations.rs
-msgid "Apps"
-msgstr "Alkalmazások"
-
 #: ui/stage/apps-page.slint
 msgid "Pin the apps you open most, for one touch from here."
 msgstr "Rögzítsd a leggyakrabban használt alkalmazásokat, hogy innen egy érintéssel megnyíljanak."
@@ -706,10 +746,6 @@ msgstr "{}  ·  szüneteltetve"
 #: ui/stage/playing-screen.slint
 msgid "{}  ·  {}"
 msgstr "{}  ·  {}"
-
-#: ui/stage/playing-screen.slint
-msgid "Library"
-msgstr "Könyvtár"
 
 #: ui/widgets/hold-page.slint
 msgid "Back cancels"
@@ -914,10 +950,6 @@ msgstr "Bemenet törlése"
 #: src/app/integrations.rs
 msgid "Waiting for the source's inputs"
 msgstr "Várakozás a forrás bemeneteire"
-
-#: src/app/integrations.rs src/app/teaching.rs
-msgid "None"
-msgstr "Nincs"
 
 #: src/app/integrations.rs
 msgid "Add apps"

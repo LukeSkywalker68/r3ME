@@ -53,6 +53,12 @@ impl KnownTargets {
         }
     }
 
+    /// The target goes by this name from here on. Whether that is news.
+    pub fn rename(&mut self, driver: &str, to: &Target) -> bool {
+        let all = self.lists.iter_mut().filter(|k| k.driver == driver).flat_map(|k| &mut k.targets);
+        all.filter(|t| t.id == to.id && t.name != to.name).map(|t| t.name.clone_from(&to.name)).count() > 0
+    }
+
     /// The name the driver last gave the target `id`, in any of its lists.
     pub fn name(&self, driver: &str, id: &str) -> Option<&str> {
         self.lists.iter().filter(|k| k.driver == driver).flat_map(|k| &k.targets).find(|t| t.id == id).map(|t| t.name.as_str())
@@ -76,6 +82,9 @@ mod tests {
         assert!(!known.put("homeassistant", TargetKind::MediaPlayer, amp()), "unchanged");
         assert_eq!(known.get("homeassistant", TargetKind::Light), None);
         assert_eq!(known.name("homeassistant", "media_player.amp"), Some("Amp"));
+        let hifi = Target { id: "media_player.amp".into(), name: "Hi-fi".into() };
+        assert!(!known.rename("kodi", &hifi) && known.rename("homeassistant", &hifi) && !known.rename("homeassistant", &hifi));
+        assert_eq!(known.name("homeassistant", "media_player.amp"), Some("Hi-fi"));
         known.save(&path).unwrap();
         assert_eq!(KnownTargets::load(&path), known);
         assert_eq!(KnownTargets::load(&dir.join("missing.json")), KnownTargets::default());

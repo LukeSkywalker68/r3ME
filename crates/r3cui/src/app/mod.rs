@@ -1,6 +1,7 @@
 //! The app's state and its loop: what the UI asks for (`UiAction`), what background work reports back (`Later`),
 //! the model the screen shows, and the session that joins the core and the drivers to it.
 
+pub(crate) mod backgrounds;
 pub(crate) mod boot;
 #[cfg(feature = "demo")]
 pub(crate) mod demo;
@@ -8,6 +9,7 @@ pub(crate) mod flags;
 pub(crate) mod global;
 pub(crate) mod icons;
 pub(crate) mod integrations;
+pub(crate) mod kept;
 pub(crate) mod keypad;
 pub(crate) mod legacy;
 pub(crate) mod logos;
@@ -72,6 +74,8 @@ pub(crate) enum UiAction {
     Slider(slider::Gesture),
     /// Settings → Integrations.
     Integrations(Settings),
+    /// These pages get one of the user's own pictures behind them, by its id, or none.
+    Background { pages: Vec<crate::BackgroundOf>, picture: Option<String> },
     Display { brightness: i32, auto: bool },
     /// Wake the remote as a key press would, for input that does not come through the keys (remote control).
     Wake,

@@ -1,6 +1,6 @@
-//! Pictures by name, from public pages that ask for no account: the icon its store shows of a TV app, and the cover of a
-//! song that came without one. Nothing is sent but that name. Each of these waits for the net, so they are called off
-//! the async threads, and give the address of the picture.
+//! Pictures by name, from public pages that ask for no account: the icon its store shows of a TV app, with what it calls
+//! it, and the cover of a song that came without one. Nothing is sent but that name. Each of these waits for the net, so
+//! they are called off the async threads, and give the address of the picture.
 
 use serde_json::Value;
 use std::io::Read;
@@ -19,11 +19,19 @@ pub struct NoAnswer;
 
 pub type Found = Result<Option<String>, NoAnswer>;
 
-/// The icon of an Android app, by its package.
-pub fn google_play_icon(package: &str) -> Found {
+/// An app as its store shows it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Listing {
+    pub icon: Option<String>,
+    /// With whatever its maker says of it there: "NBA: Live Games & Scores".
+    pub title: Option<String>,
+}
+
+/// An Android app, by its package. `None` when it is not listed.
+pub fn google_play(package: &str) -> Result<Option<Listing>, NoAnswer> {
     // An app may be offered in some countries only: this is the one with the most.
     let page = read(&place("R3CUI_GOOGLE_PLAY", GOOGLE_PLAY), &[("id", package), ("hl", "en"), ("gl", "US")])?;
-    Ok(page.and_then(|page| icon_on_page(&page)))
+    Ok(page.map(|page| Listing { icon: icon_on_page(&page), title: title_on_page(&page) }))
 }
 
 /// The icon of an app of Apple's devices, by its bundle identifier.
@@ -32,14 +40,76 @@ pub fn app_store_icon(bundle: &str) -> Found {
     Ok(answer.and_then(|answer| icon_in_answer(&answer)))
 }
 
-/// The cover of the album a song is on. Any album with the song will do, if the one named is not to be found.
+/// The cover of the album a song is on. Any album with the song will do, if the one named is not to be found. A music video
+/// has that of its song: it may name that, and whose it is, in ways of its own.
 pub fn cover(title: &str, artist: &str, album: &str) -> Found {
-    if plain(title).is_empty() || plain(artist).is_empty() {
-        return Ok(None);
+    for (title, artist) in readings(title, artist) {
+        let words = format!("{artist} {}", bare(&title));
+        let answer = read(&place("R3CUI_DEEZER", DEEZER), &[("q", &words), ("limit", "25")])?;
+        let found = answer.map_or(Ok(None), |answer| cover_among(&answer, &title, &artist, album))?;
+        if found.is_some() {
+            return Ok(found);
+        }
     }
-    let words = format!("{artist} {}", bare(title));
-    let answer = read(&place("R3CUI_DEEZER", DEEZER), &[("q", &words), ("limit", "25")])?;
-    answer.map_or(Ok(None), |answer| cover_among(&answer, title, artist, album))
+    Ok(None)
+}
+
+/// What song this may be, and whose: "Santana - Oye Como Va (Official Video)" names both in its title.
+fn readings(title: &str, artist: &str) -> Vec<(String, String)> {
+    let artist = by_whom(artist);
+    let halves = title.split_once(" - ").map(|(a, b)| (without_video(a), without_video(b)));
+    let song = without_video(title);
+    let mut all = match halves {
+        _ if song.is_empty() => Vec::new(),
+        // The artist goes before the song, or after it.
+        Some((a, b)) if artist.is_empty() => vec![(b.clone(), a.clone()), (a, b)],
+        // It may be the song that is called after them: "Talk Talk - 1997 Remaster".
+        Some((a, b)) if is_by(&a, &artist) && is_a_version(&b) => vec![(song, artist.clone()), (b, artist)],
+        Some((a, b)) if is_by(&a, &artist) => vec![(b, artist)],
+        _ if artist.is_empty() => Vec::new(),
+        _ => vec![(song, artist)],
+    };
+    all.retain(|(title, artist)| !plain(title).is_empty() && !plain(artist).is_empty());
+    all
+}
+
+/// Whether this may stand after a song's name to tell its versions apart: "2011 Remaster", "Live".
+fn is_a_version(words: &str) -> bool {
+    const OF_A_VERSION: &[&str] = &[
+        "remaster", "remastered", "remix", "mix", "version", "edit", "live", "mono", "stereo", "demo", "acoustic", "instrumental", "session", "extended", "original", "deluxe", "bonus", "single", "radio",
+        "soundtrack", "theme", "reprise",
+    ];
+    let small = words.to_lowercase();
+    let mut words = small.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty());
+    words.clone().all(|word| word.chars().all(|c| c.is_ascii_digit())) || words.any(|word| OF_A_VERSION.contains(&word))
+}
+
+/// Whether this names the same artist, or one of them.
+fn is_by(name: &str, artist: &str) -> bool {
+    let (name, artist) = (plain(name), plain(artist));
+    !name.is_empty() && (artist.contains(&name) || name.contains(&artist))
+}
+
+/// What says of a title that it is a video, and nothing of the song.
+const OF_A_VIDEO: &[&str] = &["official music video", "official lyric video", "official lyrics video", "official video", "official visualizer", "official visualiser", "official audio", "music video", "lyric video", "lyrics video", "visualizer", "visualiser", "video"];
+
+/// A title without such words at its end. They stand there in brackets, which `bare` leaves out, or without any.
+fn without_video(title: &str) -> String {
+    let ends = |c: char| c.is_whitespace() || matches!(c, '-' | '|' | ':' | '\u{2013}' | '\u{2022}' | '\u{00B7}');
+    let title = title.trim_matches(ends);
+    let small = title.to_lowercase();
+    // By their letters both are as long, or the title has some that are not, and stays as it is.
+    let cut = OF_A_VIDEO.iter().filter(|_| small.len() == title.len()).find_map(|words| small.strip_suffix(words)).map(str::len);
+    match cut.and_then(|at| title.get(..at)).filter(|rest| rest.ends_with(ends) && !rest.trim_matches(ends).is_empty()) {
+        Some(rest) => rest.trim_matches(ends).to_string(),
+        None => title.to_string(),
+    }
+}
+
+/// The artists in a line that may also say what it is: "Music video \u{2022} Santana".
+fn by_whom(line: &str) -> String {
+    let says_what = |part: &str| ["spotify", "song", "track", "audio"].contains(&part.to_lowercase().as_str()) || OF_A_VIDEO.contains(&part.to_lowercase().as_str());
+    line.split(['\u{2022}', '\u{00B7}']).map(str::trim).filter(|part| !part.is_empty() && !says_what(part)).collect::<Vec<_>>().join(", ")
 }
 
 /// The variable names a stand-in, to try the app with.
@@ -65,13 +135,24 @@ fn read(url: &str, query: &[(&str, &str)]) -> Result<Option<String>, NoAnswer> {
     Ok(Some(String::from_utf8_lossy(&body).into_owned()))
 }
 
+/// What a page says of itself under this name.
+fn said_on_page<'a>(page: &'a str, name: &str) -> Option<&'a str> {
+    let named = format!(r#"<meta property="{name}" content=""#);
+    page[page.find(&named)? + named.len()..].split('"').next()
+}
+
 /// What a page of Google Play names as its picture, at the size the remote shows it.
 fn icon_on_page(page: &str) -> Option<String> {
-    const NAMED: &str = r#"<meta property="og:image" content=""#;
-    let from = page.find(NAMED)? + NAMED.len();
-    let address = page[from..].split('"').next()?;
+    let address = said_on_page(page, "og:image")?;
     // What follows a `=` is the size.
     is_web(address).then(|| format!("{}=s256", address.split('=').next().unwrap_or(address)))
+}
+
+fn title_on_page(page: &str) -> Option<String> {
+    let title = said_on_page(page, "og:title")?.trim_end_matches(" - Apps on Google Play");
+    // The `&` last, or what it begins would be read twice.
+    let plain = [("&#39;", "'"), ("&quot;", "\""), ("&lt;", "<"), ("&gt;", ">"), ("&amp;", "&")].iter().fold(title.to_string(), |t, (coded, is)| t.replace(coded, is));
+    Some(plain.trim().to_string()).filter(|t| !t.is_empty())
 }
 
 fn icon_in_answer(answer: &str) -> Option<String> {
@@ -141,6 +222,14 @@ mod tests {
     }
 
     #[test]
+    fn the_title_is_what_its_maker_calls_it_there() {
+        let of = |title: &str| title_on_page(&format!(r#"<head><meta property="og:title" content="{title}"><meta name="x"></head>"#));
+        assert_eq!(of("NBA: Live Games &amp; Scores - Apps on Google Play").as_deref(), Some("NBA: Live Games & Scores"));
+        assert_eq!((of("Ben &amp;amp; Holly&#39;s - Apps on Google Play").as_deref(), of("Films").as_deref()), (Some("Ben &amp; Holly's"), Some("Films")));
+        assert_eq!((of(" - Apps on Google Play"), title_on_page("<head></head>")), (None, None));
+    }
+
+    #[test]
     fn the_app_stores_answer_has_the_icon_or_nothing() {
         assert_eq!(icon_in_answer(r#"{"resultCount":1,"results":[{"trackName":"Netflix","artworkUrl100":"https://a.example/100.jpg","artworkUrl512":"https://a.example/512.jpg"}]}"#).as_deref(), Some("https://a.example/512.jpg"));
         assert_eq!((icon_in_answer(r#"{"resultCount":0,"results":[]}"#), icon_in_answer("<html>")), (None, None));
@@ -176,6 +265,30 @@ mod tests {
         assert_eq!(found(&all, "Bohemian Rhapsody - Remastered 2011", "Queen", "A Night At The Opera (2011 Remaster)"), Some(0));
         assert_eq!(found(&all, "Save Your Tears", "The Weeknd, Ariana Grande", "After Hours (Deluxe)"), Some(1));
         assert_eq!(found(&all, "Hello", "Goodbye, The Beatles", "Magical Mystery Tour"), Some(2), "the comma was the title's");
+    }
+
+    #[test]
+    fn a_music_video_is_known_by_its_song() {
+        let of = |title: &str, artist: &str| readings(title, artist);
+        let song = |title: &str, artist: &str| vec![(title.to_string(), artist.to_string())];
+        for title in ["Oye Como Va", "Oye Como Va Official Video", "Oye Como Va - Official Music Video", "Santana - Oye Como Va", "SANTANA - Oye Como Va Official Video", "Oye Como Va \u{2022} Music video"] {
+            assert_eq!(of(title, "Santana"), song("Oye Como Va", "Santana"), "{title}");
+        }
+        assert_eq!(of("Santana - Oye Como Va (Official Video)", "Santana, Tito Puente"), song("Oye Como Va (Official Video)", "Santana, Tito Puente"));
+        assert_eq!((of("Oye Como Va", "Music video \u{2022} Santana"), of("Video", "Santana")), (song("Oye Como Va", "Santana"), song("Video", "Santana")));
+        assert_eq!(of("Santana - Oye Como Va (Official Video)", ""), [song("Oye Como Va (Official Video)", "Santana"), song("Santana", "Oye Como Va (Official Video)")].concat(), "nobody says which is which");
+        assert_eq!((of("Oye Como Va", ""), of("Oye Como Va", "Spotify"), of("", "Santana")), (vec![], vec![], vec![]), "rather none than a wrong one");
+        // A song that is called after its artist, in another version. And one of theirs that only sounds like that.
+        assert_eq!(of("Talk Talk - 1997 Remaster", "Talk Talk")[0], ("Talk Talk - 1997 Remaster".to_string(), "Talk Talk".to_string()));
+        assert_eq!(of("Santana - Live Forever", "Santana")[1], ("Live Forever".to_string(), "Santana".to_string()));
+        for title in ["Killer Queen - Remastered 2011", "Killer Queen - 2011", "Killer Queen - Single Version"] {
+            assert_eq!(of(title, "Queen")[0].0, title, "whose name is only a part of the song's");
+        }
+        let talk = [("Talk Talk", "Talk Talk", "The Party's Over")];
+        assert_eq!(found(&talk, "Talk Talk - 1997 Remaster", "Talk Talk", ""), Some(0));
+        // One of a song's own name with a dash in it, and letters that are not as long in small ones.
+        assert_eq!(of("Leaves - Live", "Young K"), song("Leaves - Live", "Young K"));
+        assert_eq!(of("\u{0130}stanbul Official Video", "Santana"), song("\u{0130}stanbul Official Video", "Santana"));
     }
 
     #[test]

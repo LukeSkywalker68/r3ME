@@ -265,6 +265,8 @@ key back
 wait 700
 snap 25-back-to-menu-hardware
 key down
+key down
+key down
 key ok
 wait 700
 key back
@@ -287,6 +289,8 @@ wait 500
 key back
 wait 700
 snap 29-back-to-menu-lab
+key up
+key up
 key up
 key up
 key up
@@ -367,13 +371,7 @@ wait 500
 snap 35-power-hold-ring
 release power
 wait 600
-page menu
-wait 900
-key down
-key down
-key down
-key down
-key ok
+page system
 wait 1200
 snap 36-system
 key ok

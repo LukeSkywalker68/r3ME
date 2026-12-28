@@ -1,3 +1,4 @@
+import { Backgrounds } from "../globals/backgrounds.slint";
 import { Cfg } from "../globals/cfg.slint";
 import { Control } from "../globals/control.slint";
 import { Fx } from "../globals/fx.slint";
@@ -8,7 +9,7 @@ import { Pages } from "../globals/pages.slint";
 import { Playback } from "../globals/playback.slint";
 import { Prefs } from "../globals/prefs.slint";
 import { Tracks } from "../globals/tracks.slint";
-import { PageId, Picker } from "../types.slint";
+import { BackgroundOf, PageId, Picker } from "../types.slint";
 import { PlayingScreen } from "playing-screen.slint";
 
 export component PlayingView inherits PlayingScreen {
@@ -20,6 +21,7 @@ export component PlayingView inherits PlayingScreen {
     demo-poster: Playback.demo-poster;
     backdrop: Playback.backdrop;
     grain: Fx.grain;
+    behind: Backgrounds.of(BackgroundOf.playing);
     progress: Playback.progress;
     elapsed: Playback.elapsed;
     time-left: Playback.time-left;

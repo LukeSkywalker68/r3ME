@@ -2,8 +2,8 @@
 //! with the configurator's key. What the API changes, the session does (`app::webconfig`); this only carries it there and back.
 
 use crate::hardware::audio;
-use crate::app::logos;
-use crate::app::webconfig::{Answer, Call, InputPatch, NewInput, RoleName};
+use crate::app::webconfig::{Answer, BackgroundPatch, Call, InputPatch, NewInput, RoleName};
+use crate::app::{backgrounds, logos};
 use crate::app::UiAction;
 use crate::configurator::{cleared, local, locked, missed, same_key};
 use r3cui_sdk::api::{PairError, Pairer, TargetKind};
@@ -26,10 +26,14 @@ const FONTS: [(&str, &[u8]); 3] = [
     ("/fonts/Inter-500.ttf", include_bytes!("../../ui/assets/fonts/Inter-500.ttf")),
     ("/fonts/JetBrainsMono-500.ttf", include_bytes!("../../ui/assets/fonts/JetBrainsMono-500.ttf")),
 ];
-/// Silo's own file, unchanged.
-const SILO_ART: (&str, &[u8]) = ("/art/silo-project-icon.svg", include_bytes!("../../ui/assets/silo/silo-project-icon.svg"));
+/// The logos that are pictures: Silo's own file, unchanged, Nuvio's and Emby's.
+const ART: [(&str, &str, &[u8]); 3] = [
+    ("/art/silo-project-icon.svg", "image/svg+xml", include_bytes!("../../ui/assets/silo/silo-project-icon.svg")),
+    ("/art/nuvio-mark.png", "image/png", include_bytes!("../../ui/assets/nuvio/nuvio-mark.png")),
+    ("/art/emby-mark.svg", "image/svg+xml", include_bytes!("../../ui/assets/emby/emby-mark.svg")),
+];
 const MAX_HEAD: usize = 16 << 10;
-/// Room for a MIDI file or a logo, the largest things a browser sends.
+/// Room for a MIDI file or a picture, the largest things a browser sends.
 const MAX_BODY: usize = 1 << 20;
 const READ_WITHIN: Duration = Duration::from_secs(10);
 /// Asking a driver for its targets or to start pairing goes out to the device.
@@ -196,8 +200,8 @@ async fn route(r: Request, sitting: &Shared, actions: &mpsc::UnboundedSender<UiA
         if let Some((_, font)) = FONTS.iter().find(|(path, _)| *path == r.path) {
             return Response { status: 200, kind: "font/ttf", body: font.to_vec() };
         }
-        if r.path == SILO_ART.0 {
-            return Response { status: 200, kind: "image/svg+xml", body: SILO_ART.1.to_vec() };
+        if let Some((_, kind, file)) = ART.iter().find(|(path, ..)| *path == r.path) {
+            return Response { status: 200, kind, body: file.to_vec() };
         }
     }
     if !r.path.starts_with("/api/") {
@@ -269,7 +273,7 @@ async fn route(r: Request, sitting: &Shared, actions: &mpsc::UnboundedSender<UiA
             Err(e) => Response::error(400, e.to_string()),
         },
         ("POST", ["inputs", id, "logo"]) => {
-            let file = r.query.split('&').find_map(|p| p.strip_prefix("file=")).map(decode).unwrap_or_default();
+            let file = param(&r.query, "file").unwrap_or_default();
             let bytes = r.body.clone();
             match tokio::task::spawn_blocking(move || logos::read(&bytes)).await {
                 Ok(Ok(picture)) => ask(actions, Call::AddLogo { input: decode(id), file, picture }).await,
@@ -282,6 +286,28 @@ async fn route(r: Request, sitting: &Shared, actions: &mpsc::UnboundedSender<UiA
             None => Response::error(404, "There is no such logo"),
         },
         ("DELETE", ["logos", id]) => ask(actions, Call::RemoveLogo(decode(id))).await,
+        // The picture is the body; what is to be done with it is in the query, as a browser sends it: `?file=beach.jpg&darker=10&pages=home,apps`.
+        ("POST", ["backgrounds"]) => {
+            let bytes = r.body.clone();
+            match tokio::task::spawn_blocking(move || backgrounds::read(&bytes)).await {
+                Ok(Ok(picture)) => {
+                    let pages = param(&r.query, "pages").map(|p| p.split(',').filter(|p| !p.is_empty()).map(str::to_string).collect());
+                    let set = BackgroundPatch { darker: param(&r.query, "darker").and_then(|d| d.parse().ok()), pages };
+                    ask(actions, Call::AddBackground { file: param(&r.query, "file").unwrap_or_default(), set, picture }).await
+                }
+                Ok(Err(why)) => Response::error(400, why),
+                Err(e) => Response::error(500, e.to_string()),
+            }
+        }
+        ("GET", ["backgrounds", id]) => match backgrounds::FOLDER.read(&crate::app::session::data_dir(), &decode(id)) {
+            Some(body) => Response { status: 200, kind: "image/jpeg", body },
+            None => Response::error(404, "There is no such picture"),
+        },
+        ("PUT", ["backgrounds", id]) => match serde_json::from_slice::<BackgroundPatch>(&r.body) {
+            Ok(patch) => ask(actions, Call::Background(decode(id), patch)).await,
+            Err(e) => Response::error(400, e.to_string()),
+        },
+        ("DELETE", ["backgrounds", id]) => ask(actions, Call::RemoveBackground(decode(id))).await,
         ("DELETE", ["inputs", id]) => ask(actions, Call::RemoveInput(decode(id))).await,
         ("PUT", ["inputs", id]) => match serde_json::from_slice::<InputPatch>(&r.body) {
             Ok(patch) => ask(actions, Call::Input(decode(id), patch)).await,
@@ -336,8 +362,7 @@ async fn driver(actions: &mpsc::UnboundedSender<UiAction>, id: &str) -> Result<A
 }
 
 async fn targets(query: &str, actions: &mpsc::UnboundedSender<UiAction>) -> Response {
-    let param = |name: &str| query.split('&').filter_map(|p| p.split_once('=')).find(|(k, _)| *k == name).map(|(_, v)| decode(v));
-    let (Some(id), Some(kind)) = (param("driver"), param("kind")) else { return Response::error(400, "Say which driver and kind") };
+    let (Some(id), Some(kind)) = (param(query, "driver"), param(query, "kind")) else { return Response::error(400, "Say which driver and kind") };
     let Ok(kind) = serde_json::from_value::<TargetKind>(Value::String(kind.clone())) else { return Response::error(400, format!("There is no target kind {kind}")) };
     let asked = match call(actions, Call::Ask(id.clone(), kind)).await {
         Some(Answer::Asked(targets)) => targets,
@@ -388,6 +413,11 @@ fn failure(e: PairError) -> String {
     }
 }
 
+/// What a query says for `name`.
+fn param(query: &str, name: &str) -> Option<String> {
+    query.split('&').filter_map(|p| p.split_once('=')).find(|(k, _)| *k == name).map(|(_, v)| decode(v))
+}
+
 /// `%xx` escapes in a path segment or query value; `+` is a space in a query.
 fn decode(text: &str) -> String {
     let bytes = text.as_bytes();
@@ -427,6 +457,12 @@ mod tests {
             assert_eq!(r.status, 200, "{typed:?}");
             assert_eq!(s.lock().await.tokens.len(), 1);
         }
+    }
+
+    #[test]
+    fn what_a_query_says_is_read_by_its_name() {
+        let query = "file=our%20beach%26sea.jpg&pages=home,apps&darker=-30";
+        assert_eq!(["file", "pages", "darker", "page"].map(|n| param(query, n)), [Some("our beach&sea.jpg".into()), Some("home,apps".into()), Some("-30".into()), None]);
     }
 
     #[test]

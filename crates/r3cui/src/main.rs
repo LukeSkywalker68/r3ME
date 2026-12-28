@@ -454,6 +454,14 @@ fn main() -> anyhow::Result<()> {
             }
         });
     }
+    app.global::<Backgrounds>().on_choose({
+        let tx = act_tx.clone();
+        move |page, picture| {
+            // Past the last page it is for all of them.
+            let pages = usize::try_from(page).ok().and_then(|i| app::backgrounds::PAGES.get(i)).map_or_else(|| app::backgrounds::PAGES.to_vec(), |of| vec![*of]);
+            let _ = tx.send(UiAction::Background { pages, picture: (!picture.is_empty()).then(|| picture.into()) });
+        }
+    });
     app.global::<Control>().on_power_held({
         let tx = act_tx.clone();
         move || {

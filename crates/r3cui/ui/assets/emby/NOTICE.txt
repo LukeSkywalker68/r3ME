@@ -1,0 +1,4 @@
+emby-mark.svg is the logo of Emby (https://emby.media): the drawing of the simple-icons set (CC0) in Emby's own green, with
+the white play sign that its logo has.
+
+The name and the logo belong to Emby. They are shown here only to refer to it.

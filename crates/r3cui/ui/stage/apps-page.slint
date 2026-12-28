@@ -1,8 +1,10 @@
+import { Backgrounds } from "../globals/backgrounds.slint";
 import { Fx } from "../globals/fx.slint";
 import { Pages } from "../globals/pages.slint";
-import { Glyph, Icons, Logo } from "../marks/icons.slint";
+import { Art, Glyph, Icons, Logo } from "../marks/icons.slint";
 import { Theme, Layout, Motion, Type } from "../theme.slint";
-import { Haptic, PinnedApp } from "../types.slint";
+import { BackgroundOf, Haptic, PinnedApp } from "../types.slint";
+import { BehindPage } from "../widgets/behind-page.slint";
 import { PageHeading } from "page-heading.slint";
 
 // An app as a home screen shows it: its icon, or its logo or first letter while there is none, and its name.
@@ -10,6 +12,8 @@ component AppIcon inherits Rectangle {
     in property <PinnedApp> app;
     // Nothing pinned: the place to add one.
     in property <bool> adds;
+    // It is over a picture.
+    in property <bool> over;
     callback tapped();
     callback held();
     property <length> side: 112px;
@@ -21,7 +25,7 @@ component AppIcon inherits Rectangle {
         height: root.side;
         border-radius: 26px;
         clip: true;
-        background: root.pictured ? Theme.raised-hi : root.app.mark != "" ? root.app.tint.mix(#101010, 0.16) : Theme.raised-hi;
+        background: root.pictured || root.app.mark == "" ? Theme.raised-hi : Art.has-ground(root.app.mark) ? Art.ground(root.app.mark) : root.app.tint.mix(#101010, 0.16);
         transform-origin: { x: self.width / 2, y: self.height / 2 };
         transform-scale: touch.pressed ? 0.93 : 1;
         animate transform-scale { duration: Motion.fade; easing: ease-out; }
@@ -68,7 +72,7 @@ component AppIcon inherits Rectangle {
         overflow: elide;
         text: root.adds ? @tr("Add") : root.app.name;
         font-size: Type.small;
-        color: root.adds ? Theme.t2 : Theme.text-dim;
+        color: root.over ? Theme.text : root.adds ? Theme.t2 : Theme.text-dim;
     }
     touch := TouchArea {
         // A long touch is no tap as well, nor is one that went on to scroll or turn the page.
@@ -98,6 +102,10 @@ export component AppsPage inherits Rectangle {
     width: Layout.screen-w;
     height: Layout.screen-h;
     background: Theme.bg;
+    property <bool> pictured: Backgrounds.has(BackgroundOf.apps);
+    if root.pictured: BehindPage {
+        behind: Backgrounds.of(BackgroundOf.apps);
+    }
     property <length> across: (self.width - 24px) / 3;
     property <length> down: 160px;
     property <int> count: Pages.apps.length + 1;
@@ -115,6 +123,7 @@ export component AppsPage inherits Rectangle {
             width: root.across;
             height: root.down - 10px;
             app: app;
+            over: root.pictured;
             tapped => {
                 Fx.haptic(Haptic.select);
                 Pages.open-app(i);
@@ -130,6 +139,7 @@ export component AppsPage inherits Rectangle {
             width: root.across;
             height: root.down - 10px;
             adds: true;
+            over: root.pictured;
             tapped => {
                 Fx.haptic(Haptic.select);
                 Pages.pick-apps();
@@ -139,6 +149,7 @@ export component AppsPage inherits Rectangle {
     PageHeading {
         title: @tr("Apps");
         about: Pages.box;
+        pictured: root.pictured;
     }
     if Pages.apps.length == 0: Text {
         x: 40px;
@@ -148,6 +159,6 @@ export component AppsPage inherits Rectangle {
         wrap: word-wrap;
         text: @tr("Pin the apps you open most, for one touch from here.");
         font-size: Type.body;
-        color: Theme.t2;
+        color: root.pictured ? Theme.text : Theme.t2;
     }
 }

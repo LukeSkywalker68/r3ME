@@ -200,6 +200,31 @@ impl Host {
         any
     }
 
+    /// Gives the apps that are pinned, or that a held key opens, the name their box has for them, where theirs was only a
+    /// guess. Which changed, by their drivers, with their names from here on: the setup is to be saved then.
+    pub fn keep_names(&mut self) -> Vec<(String, Target)> {
+        let mut changed = Vec::new();
+        let driver = |id: &str| self.running.get(id).map(|r| &r.driver);
+        let mut goes_by = |of: &str, target: &str, name: &mut String, real: Option<String>| {
+            if let Some(real) = real {
+                name.clone_from(&real);
+                changed.push((of.to_string(), Target { id: target.into(), name: real }));
+            }
+        };
+        for (of, pins) in &mut self.modules.pins {
+            for pin in pins {
+                let real = driver(of).and_then(|d| d.pinned_name(&pin.target, &pin.name));
+                goes_by(of, &pin.target, &mut pin.name, real);
+            }
+        }
+        for hold in self.modules.global.holds.values_mut().filter(|h| !h.own_name) {
+            let Binding { driver: of, target } = &hold.binding;
+            let real = driver(of).and_then(|d| d.app_name(target, &hold.name));
+            goes_by(of, target, &mut hold.name, real);
+        }
+        changed
+    }
+
     fn bind(&mut self) {
         for f in self.forwarders.drain(..) {
             f.abort();
@@ -240,6 +265,9 @@ impl Host {
             }
             if let Some(renewed) = r.driver.renewed() {
                 watch_all.push(forward(renewed, changed.clone()));
+            }
+            if let Some(learned) = r.driver.learned() {
+                watch_all.push(forward(learned, changed.clone()));
             }
             if let Some(progress) = r.driver.progress() {
                 watch_all.push(forward(progress, changed.clone()));
@@ -821,7 +849,7 @@ mod tests {
     }
 
     fn hold(target: &str, mark: &str) -> HoldAction {
-        HoldAction { binding: Binding { driver: FAKE_PLAYER.id.into(), target: target.into() }, name: "Movie night".into(), mark: mark.into() }
+        HoldAction::new(Binding { driver: FAKE_PLAYER.id.into(), target: target.into() }, "Movie night", mark)
     }
 
     #[tokio::test]
@@ -1041,6 +1069,30 @@ mod tests {
         m.set_field(FAKE_PAIRABLE.id, FAKE_PAIRABLE.field(FAKE_HOST).unwrap(), "192.0.2.21");
         host.apply(m);
         assert_eq!(fakes.started(FAKE_PAIRABLE.id), 2);
+    }
+
+    #[tokio::test]
+    async fn an_app_that_goes_by_a_guess_at_its_name_gets_the_real_one() {
+        use crate::testing::FAKE_PAIRABLE;
+        use crate::Pin;
+        let (mut host, fakes, _) = with_screens(["a", "b", "c", "d", "e"]);
+        let pin = |target: &str, name: &str| Pin { target: target.into(), name: name.into() };
+        let opens = |name: &str| HoldAction::new(Binding { driver: FAKE_PAIRABLE.id.into(), target: "app.a".into() }, name, "tv");
+        let mut m = host.modules().clone();
+        m.set_pins(FAKE_PAIRABLE.id, vec![pin("app.a", "Club2011"), pin("app.b", "B")]);
+        assert!(m.set_hold(Button::Play, opens("Club2011")) && m.set_hold(Button::Next, opens("Basketball")) && m.set_hold(Button::Prev, HoldAction { own_name: true, ..opens("Club2011") }));
+        host.apply(m);
+        assert!(host.keep_names().is_empty(), "nothing is known of them yet");
+        let mut changes = host.changes();
+        changes.borrow_and_update();
+        fakes.get(FAKE_PAIRABLE.id).learn("app.a", "Club2011", "Club");
+        changes.changed().await.unwrap();
+        let changed = (FAKE_PAIRABLE.id.to_string(), Target { id: "app.a".into(), name: "Club".into() });
+        assert_eq!(host.keep_names(), [changed.clone(), changed], "the pinned one and the key's, so the setup is to be saved");
+        assert!(host.keep_names().is_empty(), "once");
+        assert_eq!(host.modules().pins(FAKE_PAIRABLE.id), [pin("app.a", "Club"), pin("app.b", "B")]);
+        let called = |button| host.modules().global.holds[&button].name.as_str();
+        assert_eq!((called(Button::Play), called(Button::Next), called(Button::Prev)), ("Club", "Basketball", "Club2011"), "the user's own name for it stays, also when it is what one would guess");
     }
 
     #[tokio::test]
