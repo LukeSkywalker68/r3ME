@@ -2,7 +2,7 @@
 
 use crate::api::{Api, Flavour};
 use crate::wire::{Item, MediaStream, Page, Session, Size, TICKS};
-use r3cui_sdk::api::{Paired, Spec, Track};
+use r3cui_sdk::api::{Paired, Spec, Target, TargetKind, Track};
 use serde::de::DeserializeOwned;
 use serde_json::json;
 use shelf::browser::{Kind, Run, PAGE};
@@ -135,7 +135,13 @@ impl Library {
             Playing { format: audio_current.map(|i| audio[i].track.detail.clone()).unwrap_or_default(), audio_current, subtitle_current: at(&subtitles, s.play_state.subtitle_stream_index), audio, subtitles, ..base }
         });
         let takes_video = s.playable_media_types.is_empty() || s.playable_media_types.iter().any(|m| m == "Video");
+        // Whoever is signed in there, and who watches along.
+        let users = || std::iter::once((&s.user_id, &s.user_name)).chain(s.additional_users.iter().map(|u| (&u.user_id, &u.user_name)));
+        let me = self.api.user();
         Player {
+            mine: users().any(|(id, _)| is_same(id, &me)),
+            viewers: users().map(|(_, name)| name.clone()).filter(|n| !n.is_empty()).collect(),
+            near: false,
             is_tv: is_tv(&s.client, &s.device_name),
             starts: s.supports_remote_control && takes_video,
             obeys: s.supports_remote_control,
@@ -145,6 +151,12 @@ impl Library {
             playing,
         }
     }
+}
+
+/// Whether two ids are one: they come with dashes and without.
+fn is_same(a: &str, b: &str) -> bool {
+    let bare = |id: &str| id.replace('-', "").to_lowercase();
+    !a.is_empty() && bare(a) == bare(b)
 }
 
 /// "192.168.1.28:51123" and "[::1]:80", which some versions give with their port.
@@ -304,6 +316,15 @@ impl Server for Library {
         Ok(sessions.into_iter().filter(|s| s.device_id != self.api.device()).map(|s| self.player(s)).collect())
     }
 
+    async fn viewers(&self) -> Vec<String> {
+        self.api.users().await
+    }
+
+    async fn targets(&self, kind: TargetKind) -> Vec<Target> {
+        let names = if kind == TargetKind::Profile { self.api.users().await } else { Vec::new() };
+        names.into_iter().map(|n| Target { id: n.clone(), name: n }).collect()
+    }
+
     async fn start(&self, on: &Player, title: &Title, from: f64) -> Result<()> {
         let ticks = ((from * TICKS) as i64).to_string();
         self.api.post(&format!("/Sessions/{}/Playing", escape(&on.id)), &[("playCommand", "PlayNow"), ("itemIds", &title.id), ("startPositionTicks", &ticks)], self.body(json!({}))).await
@@ -378,6 +399,11 @@ mod tests {
         }
         assert!(is_tv("Jellyfin Android TV", "SHIELD") && is_tv("Emby for Android", "SHIELD Android TV") && is_tv("Swiftfin tvOS", "Living room"));
         assert!(!is_tv("Jellyfin Web", "Chrome") && !is_tv("Jellyfin Mobile", "Pixel 9"));
+    }
+
+    #[test]
+    fn a_user_is_known_by_id_with_dashes_or_without() {
+        assert!(is_same("4ED1B8B4-2A7C-4EA6-82F0-FE5D08D4E278", "4ed1b8b42a7c4ea682f0fe5d08d4e278") && !is_same("", "") && !is_same("a", "b"));
     }
 
     #[test]

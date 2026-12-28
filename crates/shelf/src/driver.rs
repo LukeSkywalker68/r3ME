@@ -4,12 +4,13 @@
 //! One task (`Brain`) owns what is on the screen. Requests run beside it and come back as `Done`.
 
 use crate::browser::{Browser, Run, Want};
+use crate::choice::Choice;
 use crate::follow::{Follower, Heard, Players};
 use crate::http::{Error, Result as Told};
 use crate::need::Busy;
 use crate::play::{News, Play, Started};
-use crate::server::{Choice, Command, Player, Playing, Server, Stream};
-use crate::title::{Card, Contents, Open, Place, Title, What};
+use crate::server::{alike, Command, Player, Playing, Server, Stream};
+use crate::title::{Card, Contents, Open, Place, What};
 use r3cui_sdk::api::*;
 use r3cui_sdk::spot::Spot;
 use r3cui_sdk::DriverEntry;
@@ -71,7 +72,7 @@ impl Shelf {
         Self { spec, status: watch::channel(status).1, remote: mpsc::unbounded_channel().0, ui: port(Stage::default()).2, links: Arc::default(), boxes: None, renewed: None, pairing: None, targets: None }
     }
 
-    /// `setup` has the fields `PLAY_ON` and `SEEN`, if the spec has them.
+    /// `setup` has the fields `PLAY_ON`, `VIEWER` and `SEEN`, if the spec has them.
     pub fn start<S: Server>(server: S, setup: &DriverEntry) -> Self {
         let server = Arc::new(server);
         let last = Arc::new(watch::channel(setup.text(SEEN).and_then(|t| Spot::read(&t))).0);
@@ -84,7 +85,11 @@ impl Shelf {
         let brain = Brain {
             play: Play { server: server.clone(), follower: follower.clone(), links: links.clone(), seen: Arc::default(), last: last.clone() },
             play_on: setup.text(PLAY_ON),
+            viewer: setup.text(VIEWER),
+            known: Vec::new(),
+            look: None,
             last: None,
+            started: None,
             done,
             stage,
             status: status_tx,
@@ -108,18 +113,23 @@ impl Shelf {
         let play = brain.play.clone();
         tokio::spawn(brain.run(keys, intents, results));
         let (boxes, renewed) = (server.clone(), renewed(server.renewed(), last.subscribe()));
+        let viewer = setup.text(VIEWER);
         let targets: FindTargets = Box::new(move |kind| {
-            let (play, server, follower) = (play.clone(), play.server.clone(), follower.clone());
+            let (play, server, follower, viewer) = (play.clone(), play.server.clone(), follower.clone(), viewer.clone());
             Box::pin(async move {
-                if kind != TargetKind::MediaPlayer {
-                    return server.targets(kind).await;
+                match kind {
+                    TargetKind::MediaPlayer => {}
+                    TargetKind::Viewer => return server.viewers().await.into_iter().map(|n| Target { id: n.clone(), name: n }).collect(),
+                    _ => return server.targets(kind).await,
                 }
                 let _looking = follower.busy();
                 let players = follower.until(PLAYERS_WITHIN, |_| true).await;
-                let mut players: Vec<&Player> = players.iter().flat_map(|p| p.iter()).collect();
-                players.sort_by_key(|p| (!p.is_tv, p.name.to_lowercase()));
                 // By name: a device's id lasts only as long as its app is open.
                 let boxes = play.boxes();
+                // Not those of everybody who uses the server.
+                let ours = Choice { boxes: boxes.iter().map(LinkBox::spot).collect(), viewer, ..Default::default() };
+                let mut players: Vec<&Player> = players.iter().flat_map(|p| p.iter()).filter(|p| ours.is_known(p)).collect();
+                players.sort_by_key(|p| (!p.is_tv, p.name.to_lowercase()));
                 let mut names: Vec<String> = boxes.iter().map(|b| b.name.clone()).collect();
                 // One that is on a box goes by that, which is there also while the app is closed.
                 names.extend(players.into_iter().filter(|p| p.place(&boxes, LinkBox::spot).is_none()).map(|p| p.name.clone()));
@@ -190,6 +200,8 @@ enum Done {
     Opened(u64, Told<(Place, Contents)>),
     Part(Want<Place>, Told<Vec<Card>>),
     Letters(u64, Vec<Run>),
+    /// Who uses the server.
+    Viewers(Vec<String>),
     /// What starting a title has got to.
     Starting(u64, News),
     Started(u64, Result<Started, String>),
@@ -238,8 +250,16 @@ struct Brain<S> {
     play: Play<S>,
     /// The device the setup names: a box, or a player of the server's.
     play_on: Option<String>,
+    /// Whose playback the setup wants shown.
+    viewer: Option<String>,
+    /// The names of those who use the server.
+    known: Vec<String>,
+    /// The box looked at, by its id, and what it shows.
+    look: Option<(String, Showing)>,
     /// The device last used from here.
     last: Option<String>,
+    /// What was last started from here: the player and the title.
+    started: Option<(String, String)>,
     done: mpsc::UnboundedSender<Done>,
     stage: watch::Sender<Stage>,
     status: watch::Sender<Status>,
@@ -315,6 +335,10 @@ impl<S: Server> Brain<S> {
         loop {
             let wake = self.next_due();
             let closed = self.stage.clone();
+            let mut look = self.look.as_mut().map(|(_, l)| {
+                l.stage.borrow_and_update();
+                l.stage.clone()
+            });
             tokio::select! {
                 key = keys.recv() => match key {
                     Some(key) => self.key(key),
@@ -326,6 +350,7 @@ impl<S: Server> Brain<S> {
                 },
                 Some(done) = results.recv() => self.done(done),
                 Ok(()) = players.changed() => {}
+                Ok(()) = async { match &mut look { Some(l) => l.changed().await, None => std::future::pending().await } } => {}
                 Ok(()) = heard.changed() => {
                     let heard = heard.borrow_and_update().clone();
                     self.heard(heard);
@@ -349,10 +374,46 @@ impl<S: Server> Brain<S> {
         [seek, pausing, notice, keys, passing].into_iter().flatten().min().unwrap_or(far)
     }
 
-    /// Which device the remote is for, with the input on now.
+    /// The box the setup names, and the one looked at: that of the input on now while the app is in front there, or else
+    /// the setup's own.
+    fn boxes(&self, all: &[LinkBox]) -> (Option<LinkBox>, Option<LinkBox>) {
+        let set = self.play_on.as_ref().and_then(|name| all.iter().find(|b| b.name == *name));
+        let watched = all.iter().find(|b| b.watched);
+        let in_front = watched.filter(|b| self.play.is_on(&b.id));
+        let place = in_front.or(set).or(watched.filter(|_| self.play_on.is_none()));
+        (set.cloned(), place.cloned())
+    }
+
+    /// Which device the remote is for, with the input on now, and whose.
     fn choice(&self) -> Choice {
-        let at = self.play_on.as_ref().and_then(|name| self.play.boxes().into_iter().find(|b| b.name == *name)).map(|b| b.spot());
-        Choice { set: self.play_on.clone().filter(|_| at.is_none()), at, watched: self.play.watched(), last: self.last.clone() }
+        let all = self.play.boxes();
+        let (set, place) = self.boxes(&all);
+        let in_front = place.as_ref().is_some_and(|b| self.play.is_on(&b.id));
+        let shows = |b: &LinkBox| self.look.as_ref().filter(|(id, _)| *id == b.id).and_then(|(id, l)| self.play.said(id, l));
+        // Whoever is named for this one box, if the server knows them, goes before whom the server's own setup names.
+        let named = place.as_ref().and_then(|b| b.viewer.clone()).filter(|name| self.known.iter().any(|k| alike(k, name)));
+        Choice {
+            named: self.play_on.clone().filter(|_| set.is_none()),
+            only: set.is_some() && set == place,
+            to: set.or_else(|| all.iter().find(|b| b.watched).cloned().filter(|_| self.play_on.is_none())).map(|b| b.spot()),
+            said: place.as_ref().filter(|_| in_front).and_then(shows),
+            open: in_front && S::LISTS_IDLE,
+            place: place.map(|b| b.spot()),
+            boxes: all.iter().map(LinkBox::spot).collect(),
+            last: self.last.clone(),
+            viewer: named.or_else(|| self.viewer.clone()),
+            started: self.started.clone(),
+        }
+    }
+
+    /// Looks at the box while somebody looks here: what it says it plays tells whose playback that is.
+    fn look_at_box(&mut self) {
+        let wanted = (self.shown || self.keys_until.is_some()).then(|| self.boxes(&self.play.boxes()).1).flatten().map(|b| b.id);
+        // One whose driver has ended is looked at anew.
+        let holds = self.look.as_ref().is_some_and(|(id, l)| Some(id) == wanted.as_ref() && l.stage.has_changed().is_ok());
+        if !holds {
+            self.look = wanted.and_then(|id| self.play.look(&id).map(|l| (id, l)));
+        }
     }
 
     /// What plays, and on what.
@@ -364,6 +425,11 @@ impl<S: Server> Brain<S> {
         let player = self.choice().playing(players.as_ref()?)?.clone();
         let playing = player.playing.clone()?;
         Some((player, playing))
+    }
+
+    /// The box a player is on.
+    fn box_of(&self, player: &Player) -> Option<LinkBox> {
+        self.play.box_of(player, &self.choice(), self.play.follower.now().as_deref().map_or(&[], Vec::as_slice))
     }
 
     fn say(&mut self, text: impl Into<String>, lasting: bool) {
@@ -414,7 +480,7 @@ impl<S: Server> Brain<S> {
         if let Some((player, _)) = self.playing().filter(|_| !self.browsing) {
             // What cannot be told over the network is moved as with the TV's own remote.
             let arrows = matches!(key, RemoteKey::Left | RemoteKey::Right | RemoteKey::Up | RemoteKey::Down);
-            if arrows && !player.obeys && self.play.box_of(&player).is_some_and(|b| self.play.press(&b.id, key)) {
+            if arrows && !player.obeys && self.box_of(&player).is_some_and(|b| self.play.press(&b.id, key)) {
                 return;
             }
             return match key {
@@ -458,6 +524,7 @@ impl<S: Server> Brain<S> {
                 self.status.send_replace(Status::new(Health::Up));
                 self.browser.enter(Place::Home, home);
                 self.play.follower.shown(self.shown);
+                self.ask_who();
                 if self.picked_early.take().is_some_and(|t| self.shown && t.elapsed() < STILL_THERE) {
                     self.picked();
                 }
@@ -484,6 +551,7 @@ impl<S: Server> Brain<S> {
                 self.browser.arrived(want.list, want.offset, cards);
             }
             Done::Letters(list, runs) => self.browser.lettered(list, runs),
+            Done::Viewers(all) => self.known = all,
             Done::Starting(ticket, _) | Done::Started(ticket, _) | Done::AppOpened(ticket, _) if self.starting.as_ref().is_none_or(|s| s.id != ticket) => {}
             Done::Starting(_, News::Say(what)) => self.say(what, true),
             Done::Starting(_, News::Asks { on, what }) => {
@@ -491,9 +559,11 @@ impl<S: Server> Brain<S> {
                 self.passing = Some((on, Instant::now() + PASSING));
                 self.say(format!("{what}: the arrows and OK go there now. Home brings them back."), true);
             }
-            Done::Started(_, Ok(Started::On(device))) => {
+            Done::Started(_, Ok(Started::On(player))) => {
                 (self.starting, self.notice, self.browsing) = (None, None, false);
-                self.last = Some(device);
+                let Player { id, name, playing, .. } = *player;
+                self.started = playing.map(|now| (id, now.title.id));
+                self.last = Some(name);
             }
             Done::Started(_, Ok(Started::Told(what))) => {
                 self.starting = None;
@@ -556,7 +626,16 @@ impl<S: Server> Brain<S> {
         });
     }
 
+    fn ask_who(&self) {
+        let server = self.play.server.clone();
+        self.beside(async move { Done::Viewers(server.viewers().await) });
+    }
+
     fn reload_home(&mut self) {
+        // It may not have come through the first time.
+        if self.known.is_empty() {
+            self.ask_who();
+        }
         self.home_at = Some(Instant::now());
         let server = self.play.server.clone();
         self.beside(async move { Done::Home(server.home().await) });
@@ -574,7 +653,11 @@ impl<S: Server> Brain<S> {
     /// the wall is not to end a film.
     fn touched(&mut self) {
         self.pass_no_more();
-        let replaces = || self.play.follower.now().is_some_and(|p| self.choice().playing(&p).is_some_and(|p| p.is_tv));
+        let ends = |p: &[Player]| {
+            let choice = self.choice();
+            choice.playing(p).is_some_and(|p| p.is_tv) || choice.target(p).is_some_and(|p| p.playing.is_some())
+        };
+        let replaces = || self.play.follower.now().is_some_and(|p| ends(&p));
         match self.browser.focused() {
             Open::Play(id) if !self.plays(&id) && replaces() && !self.asked.as_ref().is_some_and(|(asked, until)| *asked == id && *until > Instant::now()) => {
                 self.say("Tap again to play this instead", false);
@@ -666,9 +749,9 @@ impl<S: Server> Brain<S> {
     /// Tells the player, by the server or, when that cannot, by the keys of the box it is on.
     fn tell(&mut self, command: Command) {
         let Some((player, _)) = self.playing() else { return };
-        let play = self.play.clone();
+        let (play, on) = (self.play.clone(), self.box_of(&player));
         self.beside(async move {
-            let told = play.tell(&player, command).await;
+            let told = play.tell(&player, on, command).await;
             play.follower.look();
             Done::Told(told)
         });
@@ -723,6 +806,7 @@ impl<S: Server> Brain<S> {
             self.pass_no_more();
         }
         self.keys_until.take_if(|(t, _)| *t <= now);
+        self.look_at_box();
         let playing = self.playing_among(players);
         self.follow_session(playing.as_ref());
         if let Some(s) = self.seek.as_mut().filter(|s| s.due.is_some_and(|t| t <= now)) {
@@ -780,7 +864,7 @@ impl<S: Server> Brain<S> {
     }
 
     fn on(&self, player: &Player) -> Spot {
-        let on = self.play.box_of(player).map_or_else(|| Spot::new("", &player.name), |b| b.spot());
+        let on = self.box_of(player).map_or_else(|| Spot::new("", &player.name), |b| b.spot());
         self.play.used_on(&on);
         on
     }
@@ -806,6 +890,7 @@ impl<S: Server> Brain<S> {
             subtitles: named(&playing.subtitles),
             subtitle_current: playing.subtitle_current,
             on: Some(self.on(player)),
+            viewer: player.viewers.first().filter(|_| !self.choice().is_ours(player)).cloned().unwrap_or_default(),
             ..Media::titled(name)
         }
     }
@@ -829,9 +914,4 @@ fn renewed(login: Option<watch::Receiver<Paired>>, mut last: watch::Receiver<Opt
         }
     });
     kept
-}
-
-/// The title that is on its way, or plays, on a device.
-pub(crate) fn plays(players: &[Player], title: &Title) -> Option<String> {
-    players.iter().find(|p| p.playing.as_ref().is_some_and(|playing| playing.title.id == title.id)).map(|p| p.name.clone())
 }

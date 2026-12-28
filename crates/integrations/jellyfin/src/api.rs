@@ -1,6 +1,6 @@
 //! Requests to one server, as the user who signed in here. Signing in gives a token that lasts until it is taken back
 //! on the server. With a user name and a password in the setup, a new one is asked for by itself; by a code it was
-//! approved with (`signin`), the user signs in again.
+//! approved with (`signin`), the user signs in again. An administrator may have the library of any other user.
 
 use crate::driver::field;
 use crate::wire::{SignedIn, User};
@@ -8,6 +8,7 @@ use r3cui_sdk::api::Paired;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 use shelf::http::{Error, Http, Request, Result};
+use shelf::server::alike;
 use std::sync::{Arc, RwLock};
 use tokio::sync::watch;
 
@@ -50,13 +51,26 @@ struct Inner {
     /// This remote, to the server.
     device: String,
     account: Option<Account>,
+    /// Whose library it is to be, by name; `None` for the one who signed in.
+    profile: Option<String>,
     login: RwLock<Login>,
+    /// Who signed in, once the server has said it, and whose library it is.
+    me: RwLock<User>,
+    whose: RwLock<User>,
     renewed: watch::Sender<Paired>,
 }
 
+fn read<T: Clone>(of: &RwLock<T>) -> T {
+    of.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+fn write<T>(of: &RwLock<T>, to: T) {
+    *of.write().unwrap_or_else(|e| e.into_inner()) = to;
+}
+
 impl Api {
-    pub fn new(flavour: Flavour, base: String, device: String, account: Option<Account>, login: Login) -> Self {
-        Self(Arc::new(Inner { flavour, base, http: Http::default(), device, account, login: RwLock::new(login), renewed: watch::channel(Vec::new()).0 }))
+    pub fn new(flavour: Flavour, base: String, device: String, account: Option<Account>, login: Login, profile: Option<String>) -> Self {
+        Self(Arc::new(Inner { flavour, base, http: Http::default(), device, account, profile, login: RwLock::new(login), me: RwLock::default(), whose: RwLock::default(), renewed: watch::channel(Vec::new()).0 }))
     }
 
     pub fn flavour(&self) -> Flavour {
@@ -81,11 +95,39 @@ impl Api {
     }
 
     fn login(&self) -> Login {
-        self.0.login.read().unwrap_or_else(|e| e.into_inner()).clone()
+        read(&self.0.login)
     }
 
+    /// Whose library and history it is, by id.
     pub fn user(&self) -> String {
-        self.login().user
+        Some(read(&self.0.whose).id).filter(|id| !id.is_empty()).unwrap_or_else(|| self.login().user)
+    }
+
+    /// The users there are for this login to choose from, by name, whose library it is first. Only an administrator is
+    /// let into another's.
+    pub async fn users(&self) -> Vec<String> {
+        let (me, whose) = (read(&self.0.me), read(&self.0.whose));
+        let others = if me.policy.is_administrator { self.all().await.map_err(|e| tracing::warn!("users: {e}")).unwrap_or_default() } else { Vec::new() };
+        let mut names: Vec<String> = others.into_iter().map(|u| u.name).chain([me.name]).filter(|n| !n.is_empty()).collect();
+        names.sort_by_key(|n| (*n != whose.name, n.to_lowercase()));
+        names.dedup();
+        names
+    }
+
+    async fn all(&self) -> Result<Vec<User>> {
+        Ok(self.get::<Vec<User>>("/Users", &[]).await?.into_iter().filter(|u| !u.policy.is_disabled).collect())
+    }
+
+    /// Finds the user whose library it is to be.
+    async fn choose(&self, me: User) -> Result<()> {
+        write(&self.0.me, me.clone());
+        let whose = match self.0.profile.as_deref().filter(|name| !alike(name, &me.name)) {
+            None => me,
+            Some(name) if !me.policy.is_administrator => return Err(Error::Missing(format!("Only an administrator can use the profile {name}"))),
+            Some(name) => self.all().await?.into_iter().find(|u| alike(&u.name, name)).ok_or_else(|| Error::Missing(format!("There is no user {name}")))?,
+        };
+        write(&self.0.whose, whose);
+        Ok(())
     }
 
     /// What every request says of who asks, as both servers want it.
@@ -140,7 +182,8 @@ impl Api {
             };
             match self.get::<User>(&me, &[]).await {
                 Err(Error::SignedOut) if self.0.account.is_some() => {}
-                other => return other.map(drop),
+                Err(e) => return Err(e),
+                Ok(me) => return self.choose(me).await,
             }
         }
         let account = self.0.account.clone().ok_or(Error::SignedOut)?;
@@ -151,7 +194,9 @@ impl Api {
             Error::Refused { status: 403, .. } => Error::Missing("This user may not sign in here".into()),
             e => e,
         })?;
-        self.take(signed, account.name)
+        let me = signed.user.clone();
+        self.take(signed, account.name)?;
+        self.choose(me).await
     }
 
     /// Takes up a login the server has given, and hands it out for the setup to keep.
@@ -161,7 +206,7 @@ impl Api {
         }
         let login = Login { token: signed.access_token, user: signed.user.id, account };
         self.0.renewed.send_replace(kept(&login, &self.0.device));
-        *self.0.login.write().unwrap_or_else(|e| e.into_inner()) = login;
+        write(&self.0.login, login);
         Ok(())
     }
 }

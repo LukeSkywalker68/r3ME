@@ -16,6 +16,8 @@ import { WarningRow } from "warning-row.slint";
 export component PlayingScreen inherits Rectangle {
     in property <string> title;
     in property <string> sub;
+    // Who watches it, when that is somebody else than whom the remote is for.
+    in property <string> viewer;
     // In whichever shape it came: a poster, a square cover, or a wide still.
     in property <image> poster;
     // What stands for the picture while there is none: the app that plays it, with its logo if it has one.
@@ -72,6 +74,17 @@ export component PlayingScreen inherits Rectangle {
     }
     Rectangle {
         background: @linear-gradient(180deg, #00000066 0%, #00000022 26%, #000000B0 52%, #000000 74%);
+    }
+
+    if root.viewer != "": Text {
+        x: Layout.margin;
+        y: Layout.centring + 54px;
+        width: Layout.content-w;
+        horizontal-alignment: center;
+        overflow: elide;
+        text: @tr("{} is watching", root.viewer);
+        font-size: Type.small;
+        color: Theme.t2;
     }
 
     // As large as its place allows: 288 high, or across the screen.

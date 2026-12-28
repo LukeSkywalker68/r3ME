@@ -1,5 +1,6 @@
-//! A made-up Jellyfin, or Emby, in this process: 120 films and a series, one user, and TVs that play what they are told.
-//! Like the real ones it wants a login for everything but signing in, and each has addresses the other has not.
+//! A made-up Jellyfin, or Emby, in this process: 120 films and a series, three users, and TVs that play what they are
+//! told. Like the real ones it wants a login for everything but signing in, tells an administrator of everybody's
+//! devices, and lets nobody else into another's library. Each of the two has addresses the other has not.
 
 use crate::api::Flavour;
 use serde_json::{json, Value};
@@ -10,6 +11,8 @@ use std::time::Instant;
 pub const USER: &str = "luke";
 pub const PASSWORD: &str = "secret";
 pub const USER_ID: &str = "4ed1b8b42a7c4ea682f0fe5d08d4e278";
+/// Those who use the server besides, each with an id of their own.
+pub const OTHERS: [(&str, &str); 2] = [("Leia", "4ed1b8b42a7c4ea682f0fe5d08d4e001"), ("Han", "4ed1b8b42a7c4ea682f0fe5d08d4e002")];
 pub const TOKEN: &str = "token-1";
 pub const FILMS: usize = 120;
 const TICKS: f64 = 10_000_000.0;
@@ -31,6 +34,8 @@ pub struct Film {
 pub struct Tv {
     pub id: String,
     pub name: String,
+    /// Who is signed in there.
+    pub user: String,
     pub client: String,
     pub address: String,
     pub remote_control: bool,
@@ -56,6 +61,8 @@ pub struct State {
     pub quick_connect: bool,
     /// Somebody has approved the code.
     pub approved: bool,
+    /// The one who signs in here is an administrator.
+    pub admin: bool,
 }
 
 #[derive(Clone)]
@@ -129,7 +136,7 @@ impl FakeJellyfin {
         let made_up = (0..if films.is_empty() { FILMS } else { 0 }).map(|i| Film { title: format!("{} film {i:03}", (b'A' + (i * 26 / FILMS) as u8) as char), year: 1970 + (i % 50) as i64, minutes: 100, rating: 7.5, certificate: "PG-13".into(), genres: vec!["Drama".into()], ..Default::default() });
         let films: Vec<Film> = films.into_iter().chain(made_up).collect();
         let shows = vec![Film { title: "Severance".into(), year: 2022, file: films[0].file.clone(), wide: films[0].wide.clone(), ..Default::default() }];
-        let state = Arc::new(Mutex::new(State { films, shows, tvs: Vec::new(), told: Vec::new(), token: TOKEN.into(), quick_connect: true, approved: false }));
+        let state = Arc::new(Mutex::new(State { films, shows, tvs: Vec::new(), told: Vec::new(), token: TOKEN.into(), quick_connect: true, approved: false, admin: true }));
         let site = {
             let state = state.clone();
             Site::at(addr, move |asked| answer(flavour, &mut state.lock().unwrap(), asked, pictures.as_deref())).await?
@@ -155,22 +162,44 @@ impl FakeJellyfin {
 
     /// A TV with the app open.
     pub fn tv(&self, name: &str, address: &str) {
+        self.tv_of(USER, name, address);
+    }
+
+    /// One that somebody is signed in to.
+    pub fn tv_of(&self, user: &str, name: &str, address: &str) {
         let client = if self.flavour == Flavour::Jellyfin { "Jellyfin Android TV" } else { "Emby for Android TV" };
         let mut s = self.state();
         let id = format!("session-{}", s.tvs.len() + 1);
-        s.tvs.push(Tv { id, name: name.into(), client: client.into(), address: address.into(), remote_control: true, playing: None });
+        s.tvs.push(Tv { id, name: name.into(), user: user.into(), client: client.into(), address: address.into(), remote_control: true, playing: None });
     }
 }
 
 impl FakeJellyfin {
     /// The film of this number plays on a TV, from this second on.
     pub fn plays(&self, tv: &str, film: usize, position: f64) {
-        self.state().tvs.iter_mut().filter(|t| t.name == tv).for_each(|t| t.playing = Some(Playing { item: film_id(film), position, since: Instant::now(), paused: false, audio: 1, subtitle: -1 }));
+        self.play_where(|t| t.name == tv, film, position);
+    }
+
+    /// The same wherever this user is signed in.
+    pub fn plays_for(&self, user: &str, film: usize, position: f64) {
+        self.play_where(|t| t.user == user, film, position);
+    }
+
+    fn play_where(&self, which: impl Fn(&Tv) -> bool, film: usize, position: f64) {
+        self.state().tvs.iter_mut().filter(|t| which(t)).for_each(|t| t.playing = Some(Playing { item: film_id(film), position, since: Instant::now(), paused: false, audio: 1, subtitle: -1 }));
     }
 }
 
+fn user(s: &State, name: &str) -> Value {
+    json!({ "Id": id_of(name), "Name": name, "Policy": { "IsAdministrator": name == USER && s.admin, "IsDisabled": false } })
+}
+
+fn id_of(user: &str) -> &'static str {
+    OTHERS.iter().find(|(name, _)| *name == user).map_or(USER_ID, |(_, id)| id)
+}
+
 fn signed_in(s: &State) -> Answer {
-    Answer::json(&json!({ "User": { "Id": USER_ID, "Name": USER }, "AccessToken": s.token, "ServerId": "server" }))
+    Answer::json(&json!({ "User": user(s, USER), "AccessToken": s.token, "ServerId": "server" }))
 }
 
 fn answer(flavour: Flavour, s: &mut State, mut asked: Asked, pictures: Option<&str>) -> Answer {
@@ -203,16 +232,28 @@ fn answer(flavour: Flavour, s: &mut State, mut asked: Asked, pictures: Option<&s
         return Answer::status(401);
     }
     // What is the user's is under the user with Emby, and says so in the query with Jellyfin.
+    let whose = match parts.as_slice() {
+        ["Users", id, ..] if emby => *id,
+        _ => asked.text("userId"),
+    };
+    let is_other = OTHERS.iter().any(|(_, id)| *id == whose);
+    if is_other && !s.admin {
+        return Answer::status(403);
+    }
+    let is_user = whose == USER_ID || is_other;
     let mine: Vec<&str> = match parts.as_slice() {
-        ["Users", USER_ID, rest @ ..] if emby => rest.to_vec(),
-        ["UserViews"] if !emby && asked.text("userId") == USER_ID => vec!["Views"],
-        ["UserItems", "Resume"] if !emby && asked.text("userId") == USER_ID => vec!["Items", "Resume"],
-        ["Items", rest @ ..] if !emby && asked.text("userId") == USER_ID => [&["Items"], rest].concat(),
+        ["Users", _, rest @ ..] if emby && is_user => rest.to_vec(),
+        ["UserViews"] if !emby && is_user => vec!["Views"],
+        ["UserItems", "Resume"] if !emby && is_user => vec!["Items", "Resume"],
+        ["Items", rest @ ..] if !emby && is_user => [&["Items"], rest].concat(),
         _ => vec!["-"],
     };
     let titles = |s: &State, range: std::ops::Range<usize>| range.map(|i| film(s, i)).collect::<Vec<_>>();
     match (asked.method.as_str(), mine.as_slice(), parts.as_slice()) {
-        ("GET", [], _) | ("GET", _, ["Users", "Me"]) if emby == mine.is_empty() => Answer::json(&json!({ "Id": USER_ID, "Name": USER })),
+        ("GET", [], _) | ("GET", _, ["Users", "Me"]) if emby == mine.is_empty() => Answer::json(&user(s, USER)),
+        ("GET", _, ["Users"]) => Answer::json(&json!([USER].into_iter().chain(OTHERS.map(|(name, _)| name)).map(|name| user(s, name)).collect::<Vec<_>>())),
+        // Each has started something else.
+        ("GET", ["Items", "Resume"], _) if is_other => page(vec![film(s, 7.min(s.films.len() - 1))], 1),
         ("GET", ["Views"], _) => page(
             vec![
                 json!({ "Id": "11111111111111111111111111111111", "Name": "Movies", "Type": "CollectionFolder", "CollectionType": "movies", "ImageTags": { "Primary": "c" } }),
@@ -239,12 +280,12 @@ fn answer(flavour: Flavour, s: &mut State, mut asked: Asked, pictures: Option<&s
             }
         }
         ("GET", ["Items", id], _) => item(s, id).map_or_else(|| Answer::status(404), |i| Answer::json(&i)),
-        ("GET", _, ["Shows", "NextUp"]) if asked.text("userId") == USER_ID => page(vec![episode(s, 2, 1)], 1),
-        ("GET", _, ["Shows", SHOW, "Seasons"]) if asked.text("userId") == USER_ID => {
+        ("GET", _, ["Shows", "NextUp"]) if is_user => page(vec![episode(s, 2, 1)], 1),
+        ("GET", _, ["Shows", SHOW, "Seasons"]) if is_user => {
             let season = |n: usize, left: usize| json!({ "Id": format!("5a{n:030}"), "Name": format!("Season {n}"), "Type": "Season", "IndexNumber": n, "SeriesId": SHOW, "SeriesName": s.shows[0].title, "ChildCount": 10, "SeriesPrimaryImageTag": "p", "UserData": { "UnplayedItemCount": left } });
             page(vec![season(1, 0), season(2, 10)], 2)
         }
-        ("GET", _, ["Shows", SHOW, "Episodes"]) if asked.text("userId") == USER_ID => {
+        ("GET", _, ["Shows", SHOW, "Episodes"]) if is_user => {
             let all = (1..=2).flat_map(|season| (1..=10).map(move |n| (season, n)));
             let from = asked.text("startItemId");
             let season = asked.text("seasonId");
@@ -252,8 +293,8 @@ fn answer(flavour: Flavour, s: &mut State, mut asked: Asked, pictures: Option<&s
             page(these, 20)
         }
         ("GET", _, ["Sessions"]) => {
-            let tvs = s.tvs.iter().map(|tv| {
-                let mut it = json!({ "Id": tv.id, "DeviceName": tv.name, "DeviceId": tv.id, "Client": tv.client, "RemoteEndPoint": tv.address, "SupportsRemoteControl": tv.remote_control, "PlayableMediaTypes": ["Audio", "Video"], "PlayState": {} });
+            let tvs = s.tvs.iter().filter(|tv| s.admin || tv.user == USER).map(|tv| {
+                let mut it = json!({ "Id": tv.id, "UserId": id_of(&tv.user), "UserName": tv.user, "AdditionalUsers": [], "DeviceName": tv.name, "DeviceId": tv.id, "Client": tv.client, "RemoteEndPoint": tv.address, "SupportsRemoteControl": tv.remote_control, "PlayableMediaTypes": ["Audio", "Video"], "PlayState": {} });
                 if let Some(p) = &tv.playing {
                     let mut now = item(s, &p.item).unwrap_or_default();
                     now["MediaStreams"] = streams();
@@ -263,7 +304,7 @@ fn answer(flavour: Flavour, s: &mut State, mut asked: Asked, pictures: Option<&s
                 it
             });
             // The remote itself is there too.
-            let me = json!({ "Id": "me", "DeviceName": "Unfolded Circle Remote", "DeviceId": who.split("DeviceId=\"").nth(1).and_then(|d| d.split('"').next()), "Client": "r3ME", "PlayState": {} });
+            let me = json!({ "Id": "me", "UserId": USER_ID, "UserName": USER, "DeviceName": "Unfolded Circle Remote", "DeviceId": who.split("DeviceId=\"").nth(1).and_then(|d| d.split('"').next()), "Client": "r3ME", "PlayState": {} });
             Answer::json(&json!(tvs.chain([me]).collect::<Vec<_>>()))
         }
         ("POST", _, ["Sessions", id, rest @ ..]) => {

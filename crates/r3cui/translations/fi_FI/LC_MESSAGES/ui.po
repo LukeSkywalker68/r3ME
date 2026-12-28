@@ -652,6 +652,10 @@ msgid "Now playing"
 msgstr "Nyt toistetaan"
 
 #: ui/stage/playing-screen.slint
+msgid "{} is watching"
+msgstr "{} katsoo"
+
+#: ui/stage/playing-screen.slint
 msgid "{}  ·  paused"
 msgstr "{}  ·  tauolla"
 
@@ -934,6 +938,10 @@ msgstr "Profiilin PIN"
 #: src/app/integrations.rs
 msgid "Play on"
 msgstr "Toista laitteessa"
+
+#: src/app/integrations.rs
+msgid "Now Playing shows"
+msgstr "Kenen toisto näytetään"
 
 #: src/app/integrations.rs
 msgid "Send from"

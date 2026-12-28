@@ -21,7 +21,11 @@ fn signed_in(fake: &FakePlex, more: &[(&str, &str)]) -> Shelf {
 }
 
 async fn on(fake: &FakePlex) -> On {
-    let driver = signed_in(fake, &[]);
+    on_with(fake, &[]).await
+}
+
+async fn on_with(fake: &FakePlex, more: &[(&str, &str)]) -> On {
+    let driver = signed_in(fake, more);
     let shield = FakeBox::default();
     driver.links(Arc::new(shield.clone()));
     let ui = driver.ui().unwrap();
@@ -196,4 +200,79 @@ async fn the_server_is_picked_by_name_from_those_of_the_account() {
     assert_eq!(until(&mut gone.status(), |s| s.health == Health::NotSetUp).await.word(), "Attic is not on this Plex account");
     let out = start(&fake.plex_tv(), &entry(&SPEC, &[(field::TOKEN, "old")]));
     until(&mut out.status(), |s| s.health == Health::NotPaired).await;
+}
+
+fn names(all: Vec<Target>) -> Vec<String> {
+    all.into_iter().map(|t| t.name).collect()
+}
+
+#[tokio::test]
+async fn of_everybody_on_the_server_ones_own_playback_is_shown_or_that_on_the_tv_here() {
+    let fake = FakePlex::start().await;
+    // A friend's house has the same addresses, and a TV box of the same name.
+    fake.tv_of("cid", "SHIELD", "192.0.2.28", false);
+    fake.plays("SHIELD", "2", 60.0);
+    let mut on = on(&fake).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(on.stage.borrow().media.is_none());
+    assert_eq!(names(on.driver.targets(TargetKind::MediaPlayer).await), ["Nvidia Shield"], "nor is theirs offered to play on");
+    fake.tv_of("Kids", "Den", "192.0.2.28", true);
+    fake.plays("Den", "3", 60.0);
+    let here = on.media(|_| true).await;
+    assert_eq!((here.title.as_str(), here.viewer.as_str(), here.on.unwrap().name.as_str()), ("A film 002", "Kids", "Nvidia Shield"));
+    assert_eq!(names(on.driver.targets(TargetKind::Viewer).await), ["ann", "Bob", "cid", "Kids"], "whom it is for first, and nobody without a name");
+
+    let mut cid = on_with(&fake, &[(VIEWER, "CID")]).await;
+    assert_eq!(cid.media(|_| true).await.title, "A film 001", "the one named in the setup");
+}
+
+#[tokio::test]
+async fn the_library_can_be_that_of_another_profile_of_the_home() {
+    let fake = FakePlex::start().await;
+    let mut kids = on_with(&fake, &[(field::PROFILE, "kids")]).await;
+    let list = kids.stage.borrow().library.clone().unwrap().list;
+    assert_eq!((list.items[0].meta.as_str(), list.items[0].scenes[0].line.as_str()), ("1 title", "B film 007"), "what they have started");
+    assert!(list.items[1].poster.contains("X-Plex-Token=kids-token"));
+    assert_eq!(names(kids.driver.targets(TargetKind::Profile).await), ["ann", "Bob", "Kids"]);
+    fake.tv_of("Kids", "Bedroom", "192.0.2.30", true);
+    fake.tv("Attic", "192.0.2.31", false);
+    fake.plays("Bedroom", "3", 60.0);
+    fake.plays("Attic", "4", 60.0);
+    let theirs = kids.media(|_| true).await;
+    assert_eq!((theirs.title.as_str(), theirs.viewer.as_str()), ("A film 002", ""), "what plays is still asked as the owner, and is about them");
+
+    // It is kept, so plex.tv is not asked again.
+    let kept = kids.driver.renewed().unwrap().borrow().clone();
+    let asked = fake.asked_of_plex_tv().len();
+    let more: Vec<(&str, &str)> = kept.iter().map(|(k, v)| (*k, v.as_str())).chain([(field::PROFILE, "Kids")]).collect();
+    let again = signed_in(&fake, &more);
+    until(&mut again.status(), |s| s.health == Health::Up).await;
+    assert_eq!(fake.asked_of_plex_tv().len(), asked);
+    // Another profile does not go by the login of that one.
+    let other: Vec<(&str, &str)> = kept.iter().map(|(k, v)| (*k, v.as_str())).chain([(field::PROFILE, "Bob"), (field::PIN, "4321")]).collect();
+    let bob = signed_in(&fake, &other);
+    let kept = until(&mut bob.renewed().unwrap(), |k| k.iter().any(|(k, v)| *k == field::PROFILE_LOGIN && v.ends_with("Bob"))).await;
+    assert!(kept.contains(&(field::PROFILE_LOGIN, "78 bob-token Bob".to_string())));
+}
+
+#[tokio::test]
+async fn a_profile_that_cannot_be_had_is_said_and_asked_for_once() {
+    let fake = FakePlex::start().await;
+    let word = |more: Vec<(&'static str, &'static str)>| {
+        let driver = signed_in(&fake, &more);
+        async move { until(&mut driver.status(), |s| s.health == Health::NotSetUp).await.word().to_string() }
+    };
+    assert_eq!(word(vec![(field::PROFILE, "Bob")]).await, "Profile PIN missing");
+    assert_eq!(word(vec![(field::PROFILE, "Bob"), (field::PIN, "1111")]).await, "Wrong profile PIN");
+    assert_eq!(word(vec![(field::PROFILE, "Zoe")]).await, "There is no profile Zoe in this Plex Home");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let tries = fake.asked_of_plex_tv().iter().filter(|a| a.contains("/switch?pin=1111")).count();
+    assert_eq!(tries, 1, "wrong ones are counted");
+    // One's own needs no switching, and so no PIN; and an account may be in no Home at all.
+    let own = signed_in(&fake, &[(field::PROFILE, "Ann")]);
+    until(&mut own.status(), |s| s.health == Health::Up).await;
+    fake.state().no_home = true;
+    let alone = signed_in(&fake, &[]);
+    until(&mut alone.status(), |s| s.health == Health::Up).await;
+    assert!(alone.targets(TargetKind::Profile).await.is_empty());
 }

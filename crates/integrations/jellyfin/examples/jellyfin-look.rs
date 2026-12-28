@@ -14,7 +14,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (address, flavour, name) = (args.next().ok_or("an address")?, args.next().ok_or("jellyfin or emby")?, args.next().ok_or("a user")?);
     let (flavour, spec) = if flavour == "emby" { (Flavour::Emby, &EMBY) } else { (Flavour::Jellyfin, &JELLYFIN) };
     let account = Account { name, password: args.next().unwrap_or_default() };
-    let server = Library::new(spec, Api::new(flavour, shelf::http::base_url(&address), shelf::http::uuid(), Some(account), Login::default()));
+    let server = Library::new(spec, Api::new(flavour, shelf::http::base_url(&address), shelf::http::uuid(), Some(account), Login::default(), None));
     server.connect().await?;
     let home = server.home().await?;
     for card in &home.cards {

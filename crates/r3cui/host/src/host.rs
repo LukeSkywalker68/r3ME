@@ -3,7 +3,7 @@
 
 use r3cui_sdk::activities::Activities;
 use r3cui_sdk::infrared::Infrared;
-use r3cui_sdk::api::{Activate, Driver, KeyLight, LinkBox, Power, PowerIntent, PowerPort, Progress, RemoteKey, SourceIntent, SourcePort, Sources, Stage, Status, UiIntent, UiPort, Voice, VoiceIntent, VoicePort, Volume, VolumeIntent, VolumePort};
+use r3cui_sdk::api::{Activate, Driver, KeyLight, LinkBox, Power, PowerIntent, PowerPort, Progress, RemoteKey, SourceIntent, SourcePort, Sources, Stage, Status, Target, TargetKind, Targets, UiIntent, UiPort, Voice, VoiceIntent, VoicePort, Volume, VolumeIntent, VolumePort, VIEWER};
 use r3cui_sdk::spot::{is_called_after, Spot};
 use crate::config::{Binding, DriverEntry, Modules, Role};
 use crate::inputs::{self, Input};
@@ -13,13 +13,25 @@ use buttons::Button;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use tokio::sync::watch;
-use tokio::task::JoinHandle;
+use tokio::task::{JoinHandle, JoinSet};
 
 struct Running {
     entry: DriverEntry,
     driver: Arc<dyn Driver>,
     /// Which start this is, so a port from before a restart is known to be stale.
     start: u64,
+}
+
+impl Running {
+    /// Whether it can run on with this setup. Whose playback a box shows is for the drivers of its apps to know.
+    fn goes_on_with(&self, entry: &DriverEntry) -> bool {
+        let rest = |entry: &DriverEntry| {
+            let mut entry = entry.clone();
+            entry.fields.remove(VIEWER);
+            entry
+        };
+        self.entry == *entry || self.driver.spec().provides.links && rest(&self.entry) == rest(entry)
+    }
 }
 
 /// A global control port, with what it was bound to.
@@ -95,9 +107,10 @@ impl Host {
     /// Changes to the setup: drivers whose settings changed restart, removed ones stop, and every binding is made
     /// again.
     pub fn apply(&mut self, modules: Modules) {
-        self.running.retain(|id, r| modules.drivers.get(id) == Some(&r.entry));
+        self.running.retain(|id, r| modules.drivers.get(id).is_some_and(|entry| r.goes_on_with(entry)));
         for (id, entry) in &modules.drivers {
-            if self.running.contains_key(id) {
+            if let Some(r) = self.running.get_mut(id) {
+                r.entry.clone_from(entry);
                 continue;
             }
             match self.registry.start(entry) {
@@ -174,7 +187,8 @@ impl Host {
         self.voice = rebind(self.voice.take(), &self.modules.global.voice, &self.running, |d, t| d.voice(t));
         self.key_light = self.running.values().find_map(|r| r.driver.key_light());
         let boxes = self.running.iter().filter(|(_, r)| r.driver.spec().provides.links);
-        let told = |id: &String| LinkBox { id: id.clone(), name: self.name_of(id), address: self.address(id).unwrap_or_default(), watched: false };
+        let viewer = |id: &String| self.modules.drivers.get(id).and_then(|e| e.text(VIEWER));
+        let told = |id: &String| LinkBox { id: id.clone(), name: self.name_of(id), address: self.address(id).unwrap_or_default(), watched: false, viewer: viewer(id) };
         self.boxes.set(boxes.map(|(id, r)| (told(id), r.driver.clone())).collect());
 
         let changed = self.changed.clone();
@@ -220,6 +234,31 @@ impl Host {
 
     pub fn driver(&self, id: &str) -> Option<Arc<dyn Driver>> {
         self.running.get(id).map(|r| r.driver.clone())
+    }
+
+    /// What a field of the driver `id` can point at. Who may be watching on a box is for the drivers of its apps to say.
+    pub fn targets(&self, id: &str, kind: TargetKind) -> Option<Targets<'static>> {
+        let own = self.running.get(id)?.driver.clone();
+        if kind != TargetKind::Viewer || !own.spec().provides.links {
+            return Some(Box::pin(async move { own.targets(kind).await }));
+        }
+        let asked: Vec<Arc<dyn Driver>> = self.running.values().map(|r| r.driver.clone()).filter(|d| !d.spec().apps.is_empty() && d.spec().field(VIEWER).is_some()).collect();
+        Some(Box::pin(async move {
+            let mut answers = JoinSet::new();
+            for (at, driver) in asked.into_iter().enumerate() {
+                answers.spawn(async move { (at, driver.targets(kind).await) });
+            }
+            let mut answers = answers.join_all().await;
+            answers.sort_by_key(|(at, _)| *at);
+            let mut all: Vec<Target> = Vec::new();
+            for t in answers.into_iter().flat_map(|(_, found)| found) {
+                // One person may use several of them.
+                if !all.iter().any(|known| known.id.eq_ignore_ascii_case(&t.id)) {
+                    all.push(t);
+                }
+            }
+            all
+        }))
     }
 
     pub fn volume(&self) -> Option<Volume> {
@@ -370,15 +409,13 @@ impl Host {
         Spot::new(self.address(id).unwrap_or_default(), self.name_of(id))
     }
 
-    /// For the screen of a box: what plays in the app in front, as the driver that knows its titles has it.
+    /// For the screen of a box: what plays in the app in front, as the driver that knows its titles has it. Where that
+    /// plays is its to say: many people may use a media server.
     fn guest_stage(&self, input: Option<&Input>) -> Option<(UiPort, Stage)> {
         let id = input?.ui.as_deref()?;
         let port = self.running.get(self.guest_of(id)?)?.driver.ui()?;
         let media = port.view.borrow().media.clone()?;
-        let on = media.on.clone()?;
-        // One that is only known by name, and by none of a box's, is taken for the one that has the app in front.
-        let is_known = || self.running.iter().filter(|(_, r)| r.driver.spec().provides.links).any(|(id, _)| self.spot(id).is(&on));
-        let here = self.spot(id).is(&on) || on.address.is_empty() && !is_known();
+        let here = media.on.as_ref().is_some_and(|on| self.spot(id).is(on));
         here.then(|| (port, Stage { media: Some(media), ..self.ui_of(input).map(|p| p.get()).unwrap_or_default() }))
     }
 
@@ -491,7 +528,7 @@ fn forward<T: Send + Sync + 'static>(mut rx: watch::Receiver<T>, changed: watch:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use r3cui_sdk::api::{Health, Media};
+    use r3cui_sdk::api::{Health, Media, Target, TargetKind};
     use crate::config::{HoldAction, Role, Slot};
     use crate::testing::{FakeDriver, Fakes, FAKE_GLOBAL, FAKE_HOST, FAKE_PLAYER};
     use std::time::Duration;
@@ -701,13 +738,39 @@ mod tests {
         host.send_ui(input.as_ref(), UiIntent::Back);
         assert_eq!((films.ui_intents(), tv.ui_intents()), (vec![UiIntent::Seek(10)], vec![UiIntent::Back]), "a title is the app's to move, and the rest the box's");
 
-        for (on, here) in [(Spot::new("192.0.2.21", "Pairable"), false), (Spot::new("", "PAIRABLE 4K"), true), (Spot::new("", "Living room"), true)] {
+        for (on, here) in [(Spot::new("192.0.2.21", "Pairable"), false), (Spot::new("", "PAIRABLE 4K"), true), (Spot::new("", "Living room"), false)] {
             films.set_stage(Stage { media: Some(film(on.clone())), ..Stage::default() });
             assert_eq!(title(&host) == "as the app has it", here, "{on:?}");
         }
         host.show(input.as_ref(), false);
         host.show(None, true);
         assert_eq!((films.ui_intents(), tv.ui_intents()), (vec![UiIntent::Shown(false); 2], vec![UiIntent::Shown(false); 2]));
+    }
+
+    #[tokio::test]
+    async fn whose_playback_a_box_shows_is_picked_from_those_its_apps_know() {
+        use crate::testing::{FAKE_APP, FAKE_PAIRABLE};
+        use r3cui_sdk::api::VIEWER_FIELD;
+        let (mut host, fakes, _) = with_screens(["a", "b", "c", "d", "e"]);
+        let (films, tv) = (fakes.get(FAKE_APP.id), fakes.get(FAKE_PAIRABLE.id));
+        let who = |names: &[&str]| names.iter().map(|n| Target { id: n.to_string(), name: n.to_string() }).collect::<Vec<_>>();
+        films.set_targets(who(&["Ann", "Kids", "ann"]));
+        tv.set_targets(who(&["not a person"]));
+        assert_eq!(host.targets(FAKE_PAIRABLE.id, TargetKind::Viewer).unwrap().await, who(&["Ann", "Kids"]), "each once");
+        assert_eq!(host.targets(FAKE_APP.id, TargetKind::Viewer).unwrap().await.len(), 3);
+        assert_eq!(host.targets(FAKE_PAIRABLE.id, TargetKind::App).unwrap().await, who(&["not a person"]), "anything else is its own to say");
+        assert!(host.targets("gone", TargetKind::Viewer).is_none());
+
+        let links = films.handed_links().unwrap();
+        assert_eq!(links.boxes()[0].viewer, None);
+        let mut m = host.modules().clone();
+        m.set_field(FAKE_PAIRABLE.id, &VIEWER_FIELD, "Kids");
+        host.apply(m);
+        assert_eq!((links.boxes()[0].viewer.as_deref(), fakes.started(FAKE_PAIRABLE.id)), (Some("Kids"), 1), "it is told, and the box runs on");
+        let mut m = host.modules().clone();
+        m.set_field(FAKE_PAIRABLE.id, FAKE_PAIRABLE.field(FAKE_HOST).unwrap(), "192.0.2.21");
+        host.apply(m);
+        assert_eq!(fakes.started(FAKE_PAIRABLE.id), 2);
     }
 
     #[tokio::test]

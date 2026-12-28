@@ -34,7 +34,7 @@ use coreapi::{CoreEvent, SystemCommand};
 use r3cui_sdk::api::{Health, Media, PairError, Pairer, Stage, Status, UiIntent, VolumeIntent};
 use host::{Host, Input, KnownTargets, Modules, Role, Store};
 
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
@@ -62,6 +62,7 @@ pub(crate) struct Frontend {
     waiting: Option<tokio::task::AbortHandle>,
     /// The artwork on show, so it is fetched once per item, and the colour that goes without any.
     poster_url: String,
+    poster_run: Newest,
     tint: Option<(u8, u8, u8)>,
     /// The activity last put away while it was under way, and whether it had failed by then: it is not shown again, but
     /// that it failed since is.
@@ -77,7 +78,7 @@ impl Frontend {
         let modules = first_modules(&store);
         tracing::info!(drivers = ?modules.drivers.keys().collect::<Vec<_>>(), "modules from {}", store.path.display());
         let known = KnownTargets::load(&store.known_path());
-        Self { host: Host::new(crate::app::registry::registry(), modules), store: Some(store), global: Global::default(), wall: Wall::new(weak), settings: Integrations::with_known(known), pairer: None, waiting: None, poster_url: String::new(), tint: None, put_away: None, software: Software::new(crate::remote::selfupdate::current_version(), move || software::kept_pin(&data_dir())) }
+        Self { host: Host::new(crate::app::registry::registry(), modules), store: Some(store), global: Global::default(), wall: Wall::new(weak), settings: Integrations::with_known(known), pairer: None, waiting: None, poster_url: String::new(), poster_run: Newest::default(), tint: None, put_away: None, software: Software::new(crate::remote::selfupdate::current_version(), move || software::kept_pin(&data_dir())) }
     }
 
     /// Back to a first run after the data folder was wiped: the drivers are stopped and set up again as a first launch
@@ -99,7 +100,7 @@ impl Frontend {
             text.and_then(|t| Modules::parse(&t)).unwrap_or_else(|e| panic!("{}: {e}", path.to_string_lossy()))
         });
         let modules = own.unwrap_or_else(crate::app::demo::integration::modules);
-        Self { host: Host::new(crate::app::registry::registry(), modules), store: None, global: Global::default(), wall: Wall::new(weak), settings: Integrations::default(), pairer: None, waiting: None, poster_url: String::new(), tint: None, put_away: None, software: Software::new(crate::remote::selfupdate::current_version(), demo_pins()) }
+        Self { host: Host::new(crate::app::registry::registry(), modules), store: None, global: Global::default(), wall: Wall::new(weak), settings: Integrations::default(), pairer: None, waiting: None, poster_url: String::new(), poster_run: Newest::default(), tint: None, put_away: None, software: Software::new(crate::remote::selfupdate::current_version(), demo_pins()) }
     }
 
     /// A browser's request to the web configurator.
@@ -107,6 +108,7 @@ impl Frontend {
         use webconfig::{Answer, Call};
         match &call {
             Call::Driver(id) => return self.host.driver(id).map_or_else(|| Answer::Failed(format!("{id} is not running")), Answer::Driver),
+            Call::Ask(id, kind) => return self.host.targets(id, *kind).map_or_else(|| Answer::Failed(format!("{id} is not running")), Answer::Asked),
             Call::Targets { driver, kind, targets } => {
                 if self.settings.targets_loaded(driver, *kind, targets.clone()) {
                     self.save_known();
@@ -416,10 +418,10 @@ impl Session<'_> {
             Effect::Load { driver, kind } => {
                 front.settings.loading(&driver, kind);
                 show_settings(weak, front.settings.page(&front.host));
-                if let Some(d) = front.host.driver(&driver) {
+                if let Some(targets) = front.host.targets(&driver, kind) {
                     let later = later.clone();
                     tokio::spawn(async move {
-                        let targets = d.targets(kind).await;
+                        let targets = targets.await;
                         let _ = later.send(Later::Targets { driver, kind, targets });
                     });
                 }
@@ -556,6 +558,7 @@ impl Session<'_> {
             position,
             media_format: media.map(|m| m.format.clone()).unwrap_or_default(),
             media_sub: media.map(|m| m.subtitle.clone()).unwrap_or_default(),
+            viewer: media.map(|m| m.viewer.clone()).unwrap_or_default(),
             has_audio: media.is_some_and(|m| !m.audio.is_empty()),
             has_subtitles: media.is_some_and(|m| !m.subtitles.is_empty()),
             seekable: media.is_none_or(|m| m.seekable),
@@ -577,6 +580,8 @@ impl Session<'_> {
             return;
         }
         (self.front.poster_url, self.front.tint) = (url.clone(), own);
+        // One asked for before may take longer, and is not to end up over this one.
+        let is_newest = self.front.poster_run.begin();
         let weak = weak.clone();
         tokio::task::spawn_blocking(move || {
             let fetch = |u: &str| (!u.is_empty()).then(|| fetch_image(u).map_err(|e| tracing::warn!("artwork {}: {e:#}", crate::art::shown(u))).ok()).flatten();
@@ -585,11 +590,26 @@ impl Session<'_> {
             let tint = poster.as_ref().and_then(vibrant::accent).or(own);
             let poster = poster.as_ref().map(poster_pixels);
             ui(&weak, move |app| {
+                if !is_newest() {
+                    return;
+                }
                 set_poster_accent(&app, tint);
                 app.global::<Playback>().set_poster(poster.map(slint::Image::from_rgba8).unwrap_or_default());
                 app.global::<Playback>().set_backdrop(backdrop.map(slint::Image::from_rgba8).unwrap_or_default());
             });
         });
+    }
+}
+
+/// Tells the newest of several pieces of work from those begun before it, which may end after it.
+#[derive(Default)]
+struct Newest(Arc<AtomicU64>);
+
+impl Newest {
+    /// Begins another: what it gives says whether that is still the newest.
+    fn begin(&self) -> impl Fn() -> bool + Send + 'static {
+        let (runs, own) = (self.0.clone(), self.0.fetch_add(1, Ordering::Relaxed) + 1);
+        move || runs.load(Ordering::Relaxed) == own
     }
 }
 
@@ -1044,5 +1064,19 @@ async fn next_bridge(bridge: &mut Option<r3cui_bridge::link::Link>) -> Option<r3
     match bridge {
         Some(r) => r.events.recv().await,
         None => std::future::pending().await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_newest_picture_asked_for_is_shown() {
+        let all = Newest::default();
+        let first = all.begin();
+        assert!(first());
+        let second = all.begin();
+        assert!(!first() && second(), "however long the first one takes");
     }
 }

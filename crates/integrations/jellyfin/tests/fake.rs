@@ -28,7 +28,11 @@ struct On {
 }
 
 async fn on(fake: &FakeJellyfin) -> On {
-    let driver = start(fake.flavour(), &setup(fake, &[(field::USER, USER), (field::PASSWORD, PASSWORD)]));
+    on_with(fake, &[]).await
+}
+
+async fn on_with(fake: &FakeJellyfin, more: &[(&str, &str)]) -> On {
+    let driver = start(fake.flavour(), &setup(fake, &[&[(field::USER, USER), (field::PASSWORD, PASSWORD)], more].concat()));
     let shield = FakeBox::default();
     driver.links(Arc::new(shield.clone()));
     let ui = driver.ui().unwrap();
@@ -232,4 +236,57 @@ async fn emby_wants_an_account_and_what_is_missing_is_said() {
     assert_eq!(start(Flavour::Emby, &setup(&fake, &[])).status().borrow().word(), "User name missing");
     assert!(start(Flavour::Emby, &setup(&fake, &[])).pair().is_none());
     assert_eq!(start(Flavour::Emby, &entry(&EMBY, &[])).status().borrow().word(), "Address missing");
+}
+
+#[tokio::test]
+async fn of_everybody_on_the_server_ones_own_playback_is_shown_or_that_on_the_tv_here() {
+    for flavour in BOTH {
+        let fake = FakeJellyfin::start(flavour).await;
+        fake.tv_of("Leia", "SHIELD", "198.51.100.7");
+        fake.tv_of("Han", "Attic", "198.51.100.8");
+        fake.plays("SHIELD", 1, 60.0);
+        fake.plays("Attic", 2, 60.0);
+        let mut on = on(&fake).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(on.stage.borrow().media.is_none(), "{flavour:?}: one of the same name in another house");
+        fake.tv("Bedroom", "198.51.100.9");
+        fake.plays("Bedroom", 3, 60.0);
+        let own = on.media(|_| true).await;
+        assert_eq!((own.title.as_str(), own.viewer.as_str()), ("A film 003", ""));
+        fake.tv_of("Han", "Living room", "192.0.2.28:51123");
+        fake.plays("Living room", 4, 60.0);
+        let here = on.media(|m| m.title == "A film 004").await;
+        assert_eq!((here.viewer.as_str(), here.on.unwrap().name.as_str()), ("Han", "Nvidia Shield"), "{flavour:?}: by its address");
+
+        let mut leia = on_with(&fake, &[(VIEWER, "Leia")]).await;
+        assert_eq!(leia.media(|_| true).await.title, "A film 001", "{flavour:?}: the one named in the setup");
+        let names: Vec<String> = leia.driver.targets(TargetKind::Viewer).await.into_iter().map(|t| t.id).collect();
+        assert_eq!(names, ["luke", "Han", "Leia"]);
+    }
+}
+
+#[tokio::test]
+async fn an_administrator_can_have_another_users_library() {
+    for flavour in BOTH {
+        let fake = FakeJellyfin::start(flavour).await;
+        let on = on_with(&fake, &[(field::PROFILE, "Leia")]).await;
+        let list = on.stage.borrow().library.clone().unwrap().list;
+        assert_eq!((list.items[0].title.as_str(), list.items[0].scenes[0].line.as_str()), ("Continue watching", "B film 007"), "{flavour:?}: what she has started");
+        let names: Vec<String> = on.driver.targets(TargetKind::Profile).await.into_iter().map(|t| t.id).collect();
+        assert_eq!(names, ["Leia", "Han", "luke"]);
+        fake.tv_of("Leia", "Bedroom", "");
+        fake.plays("Bedroom", 3, 60.0);
+        let mut on = on;
+        assert_eq!(on.media(|_| true).await.viewer, "", "hers is what the remote is for now");
+
+        let nobody = start(flavour, &setup(&fake, &[(field::USER, USER), (field::PASSWORD, PASSWORD), (field::PROFILE, "Yoda")]));
+        assert_eq!(until(&mut nobody.status(), |s| s.health == Health::NotSetUp).await.word(), "There is no user Yoda");
+        fake.state().admin = false;
+        let refused = start(flavour, &setup(&fake, &[(field::USER, USER), (field::PASSWORD, PASSWORD), (field::PROFILE, "leia")]));
+        assert_eq!(until(&mut refused.status(), |s| s.health == Health::NotSetUp).await.word(), "Only an administrator can use the profile leia");
+        let own = start(flavour, &setup(&fake, &[(field::USER, USER), (field::PASSWORD, PASSWORD), (field::PROFILE, USER)]));
+        until(&mut own.status(), |s| s.health == Health::Up).await;
+        let names: Vec<String> = own.targets(TargetKind::Profile).await.into_iter().map(|t| t.id).collect();
+        assert_eq!(names, [USER], "nobody else is offered to them");
+    }
 }

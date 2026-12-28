@@ -1,8 +1,19 @@
 //! Plex's values, as far as the remote reads them, and what they are on its screen. Everything may be left out.
 
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
+use serde_json::Value;
 use shelf::title::{Title, What};
 use shelf::words::dotted;
+
+/// A yes or no, which comes as one, as a number or as text.
+fn yes<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    Ok(match Value::deserialize(d)? {
+        Value::Bool(yes) => yes,
+        Value::Number(n) => n.as_i64() == Some(1),
+        Value::String(s) => s == "1" || s == "true",
+        _ => false,
+    })
+}
 
 /// Every answer of a server is in one of these.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -30,6 +41,17 @@ pub struct Container {
     pub hub: Vec<Hub>,
     #[serde(rename = "Server")]
     pub server: Vec<Client>,
+    #[serde(rename = "Account")]
+    pub account: Vec<UserInfo>,
+}
+
+/// Somebody the server knows. Its owner is number 1 there, and anybody else has the number of their Plex account.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct UserInfo {
+    pub id: Number,
+    #[serde(alias = "name")]
+    pub title: String,
 }
 
 /// A library, or a letter in one.
@@ -101,8 +123,20 @@ pub struct Item {
     pub viewed_leaf_count: usize,
     #[serde(rename = "Media")]
     pub media: Vec<Media>,
+    /// These three are of what plays: who, where to, and by which way.
+    #[serde(rename = "User")]
+    pub user: Option<UserInfo>,
     #[serde(rename = "Player")]
     pub player: Option<PlayerInfo>,
+    #[serde(rename = "Session")]
+    pub session: Option<SessionInfo>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct SessionInfo {
+    /// "lan", "wan" or "cellular".
+    pub location: String,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -167,6 +201,9 @@ impl Number {
 pub struct PlayerInfo {
     pub title: String,
     pub address: String,
+    /// It is on the server's own network. The address of any other says nothing: every house has a 192.168.1.20.
+    #[serde(deserialize_with = "yes")]
+    pub local: bool,
     pub machine_identifier: String,
     pub product: String,
     pub platform: String,
@@ -206,6 +243,36 @@ pub struct Pin {
     pub code: String,
     pub expires_in: u64,
     pub auth_token: Option<String>,
+}
+
+/// One of a Plex Home, and what switching to them gives.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct HomeUser {
+    pub id: i64,
+    pub uuid: String,
+    pub title: String,
+    pub username: Option<String>,
+    /// There is a PIN to it.
+    #[serde(deserialize_with = "yes")]
+    pub protected: bool,
+    /// For requests to plex.tv.
+    pub auth_token: Option<String>,
+    /// It is the account the remote is signed in to.
+    #[serde(skip)]
+    pub own: bool,
+}
+
+impl HomeUser {
+    pub fn name(&self) -> &str {
+        if self.title.is_empty() { self.username.as_deref().unwrap_or_default() } else { &self.title }
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Home {
+    pub users: Vec<HomeUser>,
 }
 
 /// Where a picture goes.
@@ -313,6 +380,17 @@ mod tests {
         assert_eq!((t.poster.as_str(), t.still.as_str(), t.backdrop.as_str()), ("/show 204x306", "/still 680x383", "/art 680x383"));
         let s = title(json!({ "ratingKey": "2", "type": "season", "title": "Season 2", "index": 2, "parentTitle": "Lost", "parentRatingKey": "1", "leafCount": 24, "viewedLeafCount": 20 }));
         assert_eq!((s.series.as_str(), s.series_id.as_str(), s.season, s.episodes, s.unwatched), ("Lost", "1", Some(2), 24, 4));
+    }
+
+    #[test]
+    fn a_session_says_who_and_whether_at_home_in_any_way() {
+        let of = |local: serde_json::Value| serde_json::from_value::<Item>(json!({ "User": { "id": "1", "title": "ann" }, "Player": { "local": local }, "Session": { "location": "lan" } })).unwrap();
+        for (local, is) in [(json!(true), true), (json!("1"), true), (json!(1), true), (json!(false), false), (json!("0"), false), (json!(null), false)] {
+            assert_eq!(of(local.clone()).player.unwrap().local, is, "{local}");
+        }
+        let item = of(json!(true));
+        assert_eq!((item.user.as_ref().unwrap().id.get(), item.user.unwrap().title.as_str(), item.session.unwrap().location.as_str()), (1, "ann", "lan"));
+        assert_eq!(serde_json::from_value::<UserInfo>(json!({ "id": 7, "name": "bob" })).unwrap().title, "bob");
     }
 
     #[test]

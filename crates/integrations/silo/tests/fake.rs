@@ -265,7 +265,7 @@ struct Shield {
 const SHIELD: &str = "Nvidia Shield";
 
 fn a_box(name: &str, address: &str, watched: bool) -> LinkBox {
-    LinkBox { id: name.into(), name: name.into(), address: address.into(), watched }
+    LinkBox { id: name.into(), name: name.into(), address: address.into(), watched, viewer: None }
 }
 
 impl Links for Shield {
@@ -884,4 +884,65 @@ async fn what_a_tv_at_home_does_not_take_goes_through_the_server() {
     until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.paused && m.audio.first().is_some_and(|t| t.detail != "TrueHD Atmos 7.1" || m.position < Duration::from_secs(200)))).await;
     press(&silo, &[RemoteKey::Stop]);
     eventually("the stop", || fake.called("operations stop_all") == 1).await;
+}
+
+/// Two TVs at home, each with another profile's film.
+async fn two_at_home() -> (FakeSilo, FakeTv, FakeTv) {
+    let fake = FakeSilo::start().await;
+    fake.tv_on(false);
+    let (shield, bedroom) = (FakeTv::start("SHIELD", IDENTITY).await, FakeTv::start("Bedroom", IDENTITY).await);
+    fake.plays_for("s-kids", "p2", "Kids");
+    fake.plays_for("s-luke", "p1", "Luke");
+    shield.play("s-kids", "film-2", 60.0);
+    bedroom.play("s-luke", "film-3", 60.0);
+    (fake, shield, bedroom)
+}
+
+#[tokio::test]
+async fn of_two_tvs_at_home_ones_own_profile_is_shown_or_the_one_named() {
+    let (fake, shield, bedroom) = two_at_home().await;
+    let tvs = [shield, bedroom];
+    let (silo, _ui, mut stage) = shown_with(&fake, &tvs, &[]).await;
+    let own = until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.title == "A003")).await.media.unwrap();
+    assert_eq!((own.viewer.as_str(), own.on.unwrap().name.as_str()), ("", "Bedroom"));
+    let names: Vec<String> = silo.targets(TargetKind::Viewer).await.into_iter().map(|t| t.name).collect();
+    assert_eq!(names, ["Kids", "Luke"]);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(fake.called("household"), 1, "asked once for what they play");
+
+    let (_kids, _ui, mut stage) = shown_with(&fake, &tvs, &[(VIEWER, "kids")]).await;
+    let theirs = until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.title == "A002")).await.media.unwrap();
+    assert_eq!((theirs.viewer.as_str(), theirs.on.unwrap().name.as_str()), ("", "SHIELD"));
+
+    // On the kids' own profile the first one is still the one to ask.
+    let (_kids, _ui, mut stage) = shown_with(&fake, &tvs, &[(field::PROFILE, "Kids")]).await;
+    until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.title == "A002" && m.viewer.is_empty())).await;
+}
+
+#[tokio::test]
+async fn whoever_watches_on_the_tv_of_the_input_is_shown_by_name() {
+    let (fake, shield, _bedroom) = two_at_home().await;
+    let (silo, _ui, mut stage) = shown_with(&fake, std::slice::from_ref(&shield), &[]).await;
+    let watched = |viewer: Option<&str>| LinkBox { viewer: viewer.map(String::from), ..a_box(SHIELD, "127.0.0.1", true) };
+    let _on = boxes(&fake, &silo, Some(&shield), vec![watched(None)]);
+    let theirs = until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.viewer == "Kids")).await.media.unwrap();
+    assert_eq!((theirs.title.as_str(), theirs.on.unwrap()), ("A002", r3cui_sdk::spot::Spot::new("127.0.0.1", "SHIELD")));
+
+    // The setup of this box alone may name somebody; one that is no profile here is another server's.
+    for (viewer, title) in [("Luke", None), ("Kids", Some("A002")), ("Somebody", Some("A002"))] {
+        let (silo, _ui, mut stage) = shown_with(&fake, std::slice::from_ref(&shield), &[]).await;
+        let _on = boxes(&fake, &silo, Some(&shield), vec![watched(Some(viewer))]);
+        shield.set("volume", json!(0.5));
+        let ok = |s: &Stage| s.media.as_ref().map(|m| m.title.as_str()) == title;
+        tokio::time::timeout(Duration::from_secs(5), stage.wait_for(ok)).await.unwrap_or_else(|_| panic!("{viewer}")).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn where_nobody_says_whose_it_is_a_tv_at_home_is_shown_all_the_same() {
+    let (fake, shield, _bedroom) = two_at_home().await;
+    fake.lock_profile("1234");
+    let (_silo, _ui, mut stage) = shown_with(&fake, std::slice::from_ref(&shield), &[(field::PROFILE, "Kids"), (VIEWER, "Luke")]).await;
+    let m = until(&mut stage, |s| s.media.is_some()).await.media.unwrap();
+    assert_eq!((m.title.as_str(), m.viewer.as_str(), fake.called("household")), ("A002", "", 0), "the first profile has a PIN, which the remote was not given");
 }

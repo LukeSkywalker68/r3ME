@@ -33,6 +33,7 @@ const CODE_LEN: usize = 6;
 
 const FIELDS: &[Field] = &[
     Field { key: field::HOST, label: "Address", kind: FieldKind::Text, required: true, default: None },
+    VIEWER_FIELD,
     Field { key: field::ADB, label: "Developer access (ADB)", kind: FieldKind::Toggle, required: false, default: None },
     Field { key: field::CERT_PEM, label: "Certificate", kind: FieldKind::Credential, required: false, default: None },
     Field { key: field::KEY_PEM, label: "Key", kind: FieldKind::Credential, required: false, default: None },
@@ -695,7 +696,7 @@ mod tests {
     fn both_entries_are_whole() {
         for spec in [&SPEC, &SHIELD] {
             assert!(spec.icon.starts_with('M') && spec.address == Some(field::HOST), "{}", spec.id);
-            assert_eq!(spec.visible_fields().map(|f| f.label).collect::<Vec<_>>(), ["Address", "Developer access (ADB)"]);
+            assert_eq!(spec.visible_fields().map(|f| f.label).collect::<Vec<_>>(), ["Address", "Now Playing shows", "Developer access (ADB)"]);
         }
         assert_eq!((SHIELD.id, SHIELD.title().as_str()), ("shield", "Nvidia Shield™"));
         let entry = r3cui_sdk::testing::entry(&SHIELD, &[]);

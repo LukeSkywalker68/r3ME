@@ -4,11 +4,12 @@
 use crate::account::Account;
 use crate::addons::{describe, Addon};
 use crate::driver::NUVIO;
-use crate::playing::Said;
+use crate::playing::best;
 use crate::wire::{Catalog, Key, LibraryItem, Meta};
 use r3cui_sdk::api::{LinkBox, Links, Media, Showing, Spec};
 use shelf::browser::Kind;
 use shelf::http::{escape, with_query, Error, Http, Result};
+use shelf::said::Said;
 use shelf::server::{Link, Opens, Player, Playing, Server, Where};
 use shelf::title::{home, season, seasons, tile, whole, Card, Contents, Place, Title, What};
 use shelf::words::count;
@@ -189,7 +190,7 @@ impl Apps {
                 found.extend(addon.search(&self.http, catalog, &said.words()).await.unwrap_or_default());
                 break;
             }
-            if let Some(meta) = said.best(&found) {
+            if let Some(meta) = best(said, &found) {
                 let title = meta.title();
                 let Some((season, episode)) = numbers.filter(|_| title.what == What::Series) else { return Some(title) };
                 let whole = self.describe(&Key::read(&title.id)?).await.ok()?;
@@ -204,7 +205,7 @@ impl Apps {
         let app = self.links().and_then(|l| l.front(&on.id)).map(|a| a.name).unwrap_or_default();
         // An app that does not say what it plays goes by its own name.
         let is_named = media.title != app;
-        let title = self.identify(Said { name: media.title.clone(), under: media.subtitle.clone() }, is_named).await;
+        let title = self.identify(Said::from(&media), is_named).await;
         let length = if media.total.is_zero() { title.seconds() } else { media.total.as_secs_f64() };
         let poster = if title.poster.is_empty() { media.poster } else { title.poster.clone() };
         let position = media.position.as_secs_f64();
@@ -350,7 +351,7 @@ impl Server for Apps {
                 Some(media) => Some(self.playing(&on, media).await),
                 None => None,
             };
-            all.push(Player { id: on.id, name: on.name, address: on.address, is_tv: true, starts: false, obeys: false, playing });
+            all.push(Player { id: on.id, name: on.name, address: on.address, is_tv: true, mine: true, near: true, playing, ..Default::default() });
         }
         Ok(all)
     }

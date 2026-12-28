@@ -1,6 +1,6 @@
 //! Plex as r3cui lists it.
 
-use crate::api::{Api, Way, PLEX_TV};
+use crate::api::{Api, Profile, Switched, Way, PLEX_TV};
 use crate::server::Plex;
 use crate::signin::SignIn;
 use r3cui_sdk::api::*;
@@ -11,6 +11,9 @@ use std::sync::Arc;
 
 pub mod field {
     pub const SERVER: &str = "server";
+    /// Whose library it is, of the account's Plex Home, and the PIN they may have.
+    pub const PROFILE: &str = "profile";
+    pub const PIN: &str = "pin";
     /// The account's token.
     pub const TOKEN: &str = "token";
     /// This remote's id at Plex.
@@ -19,6 +22,8 @@ pub mod field {
     pub const ADDRESS: &str = "address";
     pub const MACHINE: &str = "machine";
     pub const SERVER_TOKEN: &str = "server_token";
+    /// What switching to the profile gave.
+    pub const PROFILE_LOGIN: &str = "profile_login";
 }
 
 const fn hidden(key: &'static str, label: &'static str) -> Field {
@@ -33,13 +38,17 @@ pub static SPEC: Spec = Spec {
     icon: "M6.5 2h5l6 10-6 10h-5l6-10z",
     fields: &[
         Field { key: field::SERVER, label: "Server", kind: FieldKind::Target(TargetKind::Server), required: false, default: None },
+        Field { key: field::PROFILE, label: "Profile", kind: FieldKind::Target(TargetKind::Profile), required: false, default: None },
+        Field { key: field::PIN, label: "Profile PIN", kind: FieldKind::Secret, required: false, default: None },
         PLAY_ON_FIELD,
+        VIEWER_FIELD,
         SEEN_FIELD,
         hidden(field::TOKEN, "Token"),
         hidden(field::CLIENT, "Client"),
         hidden(field::ADDRESS, "Address"),
         hidden(field::MACHINE, "Server's id"),
         hidden(field::SERVER_TOKEN, "Server's token"),
+        hidden(field::PROFILE_LOGIN, "Profile's token"),
     ],
     provides: Provides { remote: true, ui: true, ..Provides::NOTHING },
     address: None,
@@ -65,7 +74,9 @@ pub fn start(plex_tv: &str, setup: &DriverEntry) -> Shelf {
             let chosen = setup.text(field::SERVER);
             let way = Way { address: text(field::ADDRESS), machine: text(field::MACHINE), token: text(field::SERVER_TOKEN) };
             let client = setup.text(field::CLIENT).unwrap_or_else(uuid);
-            Shelf::start(Plex::new(Api::new(plex_tv, client, token, chosen, way)), setup)
+            let profile = setup.text(field::PROFILE).map(|name| Profile { name, pin: setup.text(field::PIN) });
+            let kept = setup.text(field::PROFILE_LOGIN).and_then(|t| Switched::read(&t));
+            Shelf::start(Plex::new(Api::new(plex_tv, client, token, chosen, way, profile, kept)), setup)
         }
     };
     let plex_tv = plex_tv.to_string();

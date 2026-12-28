@@ -652,6 +652,10 @@ msgid "Now playing"
 msgstr "In riproduzione"
 
 #: ui/stage/playing-screen.slint
+msgid "{} is watching"
+msgstr "{} sta guardando"
+
+#: ui/stage/playing-screen.slint
 msgid "{}  ·  paused"
 msgstr "{}  ·  in pausa"
 
@@ -934,6 +938,10 @@ msgstr "PIN del profilo"
 #: src/app/integrations.rs
 msgid "Play on"
 msgstr "Riproduci su"
+
+#: src/app/integrations.rs
+msgid "Now Playing shows"
+msgstr "Mostra la riproduzione di"
 
 #: src/app/integrations.rs
 msgid "Send from"

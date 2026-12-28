@@ -354,7 +354,7 @@ function fieldRow(card, f) {
         const sel = h("select", { id, "data-cur": curKey });
         const name = cur === f.value ? f.value_name : null;
         const build = (list) => {
-          const o = [{ value: NONE, label: ["profile", "server", "media_player", "emitter"].includes(f.target_kind) ? "Automatic" : "None" }];
+          const o = [{ value: NONE, label: ["profile", "viewer", "server", "media_player", "emitter"].includes(f.target_kind) ? "Automatic" : "None" }];
           let seen = false;
           for (const t of list) { if (t.id === cur) seen = true; o.push({ value: "t:" + t.id, label: targetLabel(f.target_kind, t) }); }
           if (cur != null && !seen) o.push({ value: "t:" + cur, label: name || cur || "Preferred pipeline" });

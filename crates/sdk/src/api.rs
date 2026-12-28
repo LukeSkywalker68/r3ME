@@ -190,6 +190,8 @@ pub struct Media {
     pub subtitle_current: Option<usize>,
     /// The device it plays on, when that is not the driver's own: a media server's titles play on a TV.
     pub on: Option<Spot>,
+    /// Who watches it, when that is somebody else than whom the remote is for; else empty.
+    pub viewer: String,
 }
 
 impl Media {
@@ -211,6 +213,7 @@ impl Media {
             subtitles: Vec::new(),
             subtitle_current: None,
             on: None,
+            viewer: String::new(),
         }
     }
 
@@ -424,6 +427,8 @@ pub enum TargetKind {
     Scene,
     /// Whose library and history a media server shows.
     Profile,
+    /// Whose playback Now Playing is about: one of those who use a media server.
+    Viewer,
     /// Which of an account's media servers.
     Server,
     /// A program on a box that runs them.
@@ -593,6 +598,11 @@ pub struct Spec {
 /// The field a `Spec::many` driver keeps its name in.
 pub const NAME: &str = "name";
 
+/// Whose playback Now Playing is about, by name: a field of a media server, and of a TV box for what is watched there.
+/// Left empty, that is found out.
+pub const VIEWER: &str = "viewer";
+pub const VIEWER_FIELD: Field = Field { key: VIEWER, label: "Now Playing shows", kind: FieldKind::Target(TargetKind::Viewer), required: false, default: None };
+
 /// What the ids of the keys the user names begin with, before the name: an input of the device, and any other key.
 pub const TAUGHT_INPUT: &str = "input.";
 pub const TAUGHT_KEY: &str = "key.";
@@ -653,6 +663,8 @@ pub struct LinkBox {
     pub address: String,
     /// It is what the input on now is about: that has its buttons, or else is called after it. Of one box at most.
     pub watched: bool,
+    /// Whose playback is to be shown of what plays there, by name, as set up.
+    pub viewer: Option<String>,
 }
 
 impl LinkBox {

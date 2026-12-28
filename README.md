@@ -98,6 +98,31 @@ What a TV box shows depends on the app in front of it:
 
 A Shield or Android TV does not say how long a title in Netflix or YouTube is, so there is no bar for those.
 
+### Several people on one server
+
+A media server tells its administrator what everybody plays, in your house and in any other. The remote only shows what plays on
+the TV of the input you are on, whoever that is, and else what you play yourself. When it is somebody else, it says so over the
+picture: "Kids is watching".
+
+<p align="center">
+  <img alt="A film on the Shield that somebody else watches, with their name over the poster" src="docs/images/now-playing/who.png" width="23%">
+  <img alt="Picking whose playback Now Playing shows" src="docs/images/now-playing/whose.png" width="23%">
+</p>
+
+It knows that TV by its address, or by the title the TV itself says it plays. An Apple TV always says it, and a Shield or
+Android TV with [Developer access](#nvidia-shield) on. That matters where the server cannot tell your TVs from others, as behind
+a reverse proxy.
+
+You can also say whom it is about, under **Integrations**, **Manage integrations**:
+
+| Setting | Of | What it does |
+|---|---|---|
+| **Profile** | Silo, Plex, Jellyfin and Emby | Whose library the remote has, with what they have started and seen |
+| **Now Playing shows** | The same, and each Shield, Android TV and Apple TV | Whose playback is taken from the server, and nobody else's. On a TV's box it is for that TV alone |
+
+A profile can be any of your account in Silo, anybody in your Plex Home, or any user of a Jellyfin or Emby server that you are an
+administrator of.
+
 ## Silo
 
 <p>
@@ -127,13 +152,14 @@ Silo's app on your TV (Apple TV, Android TV or Roku), signed in to the same serv
   <img alt="A season: each episode with its picture" src="docs/images/silo/episodes.png" width="23%">
 </p>
 
-Three settings can stay as they are:
+Four settings can stay as they are:
 
 | Setting | Left empty |
 |---|---|
 | **Profile** | The household's main profile |
 | **Profile PIN** | Only a profile with a PIN needs it |
 | **Play on** | The TV of the input you are on, or else the one used last |
+| **Now Playing shows** | [Whoever watches on that TV](#several-people-on-one-server), or else the profile of the remote |
 
 With the keys on Silo:
 
@@ -175,7 +201,8 @@ Good to know:
 
 1. Add **Plex**. The remote shows a code of four letters: enter it at [plex.tv/link](https://plex.tv/link), or scan the code
    with your phone. No password is kept on the remote.
-2. With several servers on your account, pick one under **Server**. Left empty, it is your own.
+2. With several servers on your account, pick one under **Server**. Left empty, it is your own. For the library of somebody else in
+   your Plex Home, pick them under **Profile**, and enter their PIN under **Profile PIN** if they have one.
 3. Add the TV's box, an [Nvidia Shield](#nvidia-shield), another Android TV or an Apple TV, so that the remote can open titles in
    Plex there. With more than one box, pick it under **Play on**.
 
@@ -184,18 +211,23 @@ The keys, touch and the first list are as described for [Silo](#silo). Good to k
 - **Skipping and other tracks** need Plex on the TV to listen to other apps on the network ("Advertise as player" in its
   settings, where it has that). Otherwise pause goes through the TV's box, and left and right move about on the TV itself.
 - **What plays** is told only to the server's owner. On a friend's server titles still start.
+- With [several people](#several-people-on-one-server) on your server, only what you or those at your own TV play is shown.
 - The server is found at home first, and from outside if you have remote access turned on.
 
 ## Jellyfin and Emby
 
 1. Add **Jellyfin** or **Emby**, and enter your server's **Address**, such as `192.168.1.20:8096`.
 2. Jellyfin shows a code: enter it under **Quick Connect** in your user menu in Jellyfin. Or fill in **User name** and **Password**
-   instead, as Emby needs. That is easier in a browser: open **System**, **Configure** on the remote.
+   instead, as Emby needs. That is easier in a browser: open **System**, **Configure** on the remote. An administrator can have
+   the library of any other user, by picking them under **Profile**.
 3. Add the TV's box, so that the remote can open the app on the TV. With more than one box, pick it under **Play on**.
 
 The keys, touch and the first list are as described for [Silo](#silo). A title starts on the TV once its app is open and signed
 in to the same server; the remote opens the app if need be. If it asks who is watching, the arrows and OK go to the TV until you
 have chosen. It needs Jellyfin 10.9 or later.
+
+If the app on your TV is on another user than the remote, pick that one under **Now Playing shows**. The remote starts nothing on a
+device that may be [somebody else's](#several-people-on-one-server), so it has to know them.
 
 ## Stremio and Nuvio
 

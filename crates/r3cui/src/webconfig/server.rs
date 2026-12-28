@@ -317,7 +317,7 @@ async fn call(actions: &mpsc::UnboundedSender<UiAction>, call: Call) -> Option<A
 async fn ask(actions: &mpsc::UnboundedSender<UiAction>, c: Call) -> Response {
     match call(actions, c).await {
         Some(Answer::Config(config)) => Response::json(200, &config),
-        Some(Answer::Done | Answer::Driver(_)) => Response::json(200, &json!({})),
+        Some(Answer::Done | Answer::Driver(_) | Answer::Asked(_)) => Response::json(200, &json!({})),
         Some(Answer::Failed(why)) => Response::error(400, why),
         None => Response::error(503, "r3cui is busy; try again"),
     }
@@ -335,11 +335,12 @@ async fn targets(query: &str, actions: &mpsc::UnboundedSender<UiAction>) -> Resp
     let param = |name: &str| query.split('&').filter_map(|p| p.split_once('=')).find(|(k, _)| *k == name).map(|(_, v)| decode(v));
     let (Some(id), Some(kind)) = (param("driver"), param("kind")) else { return Response::error(400, "Say which driver and kind") };
     let Ok(kind) = serde_json::from_value::<TargetKind>(Value::String(kind.clone())) else { return Response::error(400, format!("There is no target kind {kind}")) };
-    let d = match driver(actions, &id).await {
-        Ok(d) => d,
-        Err(r) => return r,
+    let asked = match call(actions, Call::Ask(id.clone(), kind)).await {
+        Some(Answer::Asked(targets)) => targets,
+        Some(Answer::Failed(why)) => return Response::error(404, why),
+        _ => return Response::error(503, "r3cui is busy; try again"),
     };
-    let Ok(found) = tokio::time::timeout(DEVICE_WITHIN, d.targets(kind)).await else { return Response::error(504, "The integration did not answer in time") };
+    let Ok(found) = tokio::time::timeout(DEVICE_WITHIN, asked).await else { return Response::error(504, "The integration did not answer in time") };
     let _ = call(actions, Call::Targets { driver: id, kind, targets: found.clone() }).await;
     Response::json(200, &found)
 }

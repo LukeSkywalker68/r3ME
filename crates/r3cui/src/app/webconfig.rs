@@ -9,7 +9,7 @@ use crate::app::integrations::{add_one, addable, global_driver, name_of, provide
 use host::config::{Binding, Modules, Role, Slot, NOTHING};
 use host::known::KnownTargets;
 use host::Host;
-use r3cui_sdk::api::{Driver, FieldKind, Health, Paired, Pairing, Target, TargetKind};
+use r3cui_sdk::api::{Driver, FieldKind, Health, Paired, Pairing, Target, TargetKind, Targets};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::sync::Arc;
@@ -31,6 +31,8 @@ pub(crate) enum Call {
     Paired(String, Paired),
     /// The driver itself, to ask for its targets or to pair, which take a while.
     Driver(String),
+    /// What a field of a driver can point at.
+    Ask(String, TargetKind),
     /// What a driver answered for its targets, kept for the remote's own pickers.
     Targets { driver: String, kind: TargetKind, targets: Vec<Target> },
 }
@@ -38,6 +40,7 @@ pub(crate) enum Call {
 pub(crate) enum Answer {
     Config(Box<Config>),
     Driver(Arc<dyn Driver>),
+    Asked(Targets<'static>),
     Done,
     Failed(String),
 }
@@ -55,7 +58,7 @@ pub(crate) fn change(host: &Host, call: &Call) -> Option<Result<Modules, String>
         Call::AddLogo { input, file, picture } => add_logo(host, input, file, picture),
         Call::RemoveLogo(id) => remove_logo(host, id),
         Call::Paired(id, fields) => paired(host, id, fields.clone()),
-        Call::Config | Call::Driver(_) | Call::Targets { .. } => return None,
+        Call::Config | Call::Driver(_) | Call::Ask(..) | Call::Targets { .. } => return None,
     })
 }
 
@@ -577,7 +580,10 @@ mod tests {
         let c = json_of(&host);
         assert_eq!(c["remote"]["version"], "1.2.3");
         let pairable = c["integrations"].as_array().unwrap().iter().find(|i| i["id"] == "fake-pairable").unwrap();
-        assert_eq!(pairable["fields"], json!([{ "key": "host", "label": "Host", "kind": "text", "required": true, "value": null }]), "credentials stay out");
+        assert_eq!(pairable["fields"], json!([
+            { "key": "host", "label": "Host", "kind": "text", "required": true, "value": null },
+            { "key": "viewer", "label": "Now Playing shows", "kind": "target", "target_kind": "viewer", "required": false, "value": null, "value_name": null },
+        ]), "credentials stay out");
         assert_eq!(pairable["pairing"], json!({ "code_len": 6 }));
         assert_eq!(c["addable"][0]["kind"], "fake-player");
         assert_eq!(c["global"]["driver"], "fake-global");

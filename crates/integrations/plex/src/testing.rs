@@ -1,5 +1,6 @@
 //! A made-up plex.tv and a made-up server of it, in this process: 120 films, a series, and TVs. The server takes its own
-//! token only, and tells what plays only to its owner, as the real one does.
+//! tokens only, and tells what plays only to its owner, as the real one does. The account is in a Plex Home with two more,
+//! each with a library of their own; and a friend uses the server from another house.
 
 use serde_json::{json, Value};
 use shelf::testing::{Answer, Asked, Site};
@@ -8,6 +9,10 @@ use std::time::Instant;
 
 pub const ACCOUNT: &str = "account-token";
 pub const TOKEN: &str = "server-token";
+/// Whose account it is, and the others of the Home: name, number and PIN.
+pub const OWNER: &str = "ann";
+pub const HOME: [(&str, i64, &str); 2] = [("Kids", 77, ""), ("Bob", 78, "4321")];
+pub const FRIEND: (&str, i64) = ("cid", 99);
 pub const MACHINE: &str = "0123456789abcdef";
 pub const FILMS: usize = 120;
 /// The series, its seasons and their episodes: 500, 501 and 502, and 1101 to 1110 and 1201 to 1210.
@@ -30,6 +35,9 @@ pub struct Film {
 pub struct Tv {
     pub id: String,
     pub name: String,
+    /// Who watches there, and whether that is at home.
+    pub user: String,
+    pub local: bool,
     pub address: String,
     pub product: String,
     /// It offers to be told over the network.
@@ -56,6 +64,8 @@ pub struct State {
     pub approved: bool,
     /// The account is the server's owner's.
     pub owner: bool,
+    /// The account is in no Plex Home.
+    pub no_home: bool,
     /// More servers on the account, by name; nothing answers there.
     pub others: Vec<String>,
 }
@@ -110,7 +120,7 @@ impl FakePlex {
         let made_up = (0..if films.is_empty() { FILMS } else { 0 }).map(|i| Film { title: format!("{} film {i:03}", (b'A' + (i * 26 / FILMS) as u8) as char), year: 1970 + (i % 50) as i64, minutes: 100, rating: 7.5, certificate: "PG-13".into(), genres: vec!["Drama".into()], ..Default::default() });
         let films: Vec<Film> = films.into_iter().chain(made_up).collect();
         let show = Film { title: "Severance".into(), year: 2022, file: films[0].file.clone(), wide: films[0].wide.clone(), ..Default::default() };
-        let state = Arc::new(Mutex::new(State { films, show, tvs: Vec::new(), told: Vec::new(), token: TOKEN.into(), approved: false, owner: true, others: Vec::new() }));
+        let state = Arc::new(Mutex::new(State { films, show, tvs: Vec::new(), told: Vec::new(), token: TOKEN.into(), approved: false, owner: true, no_home: false, others: Vec::new() }));
         let server = {
             let state = state.clone();
             Arc::new(Site::at(server, move |asked| answer(&mut state.lock().unwrap(), asked, pictures.as_deref())).await?)
@@ -140,30 +150,68 @@ impl FakePlex {
         self.state.lock().unwrap()
     }
 
-    /// A TV with the app open. With `companion` it can be told over the network.
+    /// A TV of the owner's with the app open. With `companion` it can be told over the network.
     pub fn tv(&self, name: &str, address: &str, companion: bool) {
-        self.state().tvs.push(Tv { id: format!("player-{name}"), name: name.into(), address: address.into(), product: "Plex for Android (TV)".into(), companion, playing: None });
+        self.state().tvs.push(Tv { id: format!("player-{name}"), name: name.into(), user: OWNER.into(), local: true, address: address.into(), product: "Plex for Android (TV)".into(), companion, playing: None });
+    }
+
+    /// One that somebody else watches, at home or elsewhere.
+    pub fn tv_of(&self, user: &str, name: &str, address: &str, local: bool) {
+        self.state().tvs.push(Tv { id: format!("player-{name}-{user}"), name: name.into(), user: user.into(), local, address: address.into(), product: "Plex for Android (TV)".into(), companion: false, playing: None });
     }
 
     pub fn plays(&self, tv: &str, item: &str, position: f64) {
-        let playing = Playing { item: item.into(), position, since: Instant::now(), paused: false, audio: 21, subtitle: 0 };
-        self.state().tvs.iter_mut().filter(|t| t.name == tv).for_each(|t| t.playing = Some(Playing { item: playing.item.clone(), ..playing }));
+        self.play_where(|t| t.name == tv, item, position);
+    }
+
+    /// The same wherever this one watches.
+    pub fn plays_for(&self, user: &str, item: &str, position: f64) {
+        self.play_where(|t| t.user == user, item, position);
+    }
+
+    fn play_where(&self, which: impl Fn(&Tv) -> bool, item: &str, position: f64) {
+        self.state().tvs.iter_mut().filter(|t| which(t)).for_each(|t| t.playing = Some(Playing { item: item.into(), position, since: Instant::now(), paused: false, audio: 21, subtitle: 0 }));
     }
 }
 
-/// plex.tv: the code, and the account's servers.
+fn number_of(user: &str) -> i64 {
+    HOME.iter().find(|(name, ..)| *name == user).map(|(_, id, _)| *id).or((user == FRIEND.0).then_some(FRIEND.1)).unwrap_or(1)
+}
+
+/// The token of one of the Home at plex.tv, and on the server.
+fn token_of(name: &str) -> String {
+    format!("{}-token", name.to_lowercase())
+}
+
+/// plex.tv: the code, the Home, and the account's servers.
 fn account(s: &State, asked: &Asked, server: &str) -> Answer {
     if asked.headers.get("x-plex-client-identifier").is_none_or(String::is_empty) || !asked.headers.contains_key("x-plex-product") {
         return Answer::status(400);
     }
+    let token = asked.headers.get("x-plex-token").cloned().unwrap_or_default();
+    let member = HOME.iter().find(|(name, ..)| token_of(name) == token);
     match (asked.method.as_str(), asked.parts().as_slice()) {
+        ("GET", ["api", "v2", "home" | "user", ..]) | ("POST", ["api", "v2", "home", ..]) if token != ACCOUNT => Answer::status(401),
+        ("GET", ["api", "v2", "user"]) => Answer::json(&json!({ "id": 5001, "uuid": "u-ann", "title": OWNER, "username": OWNER })),
+        ("GET", ["api", "v2", "home", "users"]) if s.no_home => Answer::status(403),
+        ("GET", ["api", "v2", "home", "users"]) => {
+            let others = HOME.map(|(name, id, pin)| json!({ "id": id, "uuid": format!("u-{id}"), "title": name, "username": null, "restricted": true, "protected": !pin.is_empty(), "admin": false }));
+            let own = json!({ "id": 5001, "uuid": "u-ann", "title": OWNER, "username": OWNER, "restricted": false, "protected": true, "admin": true });
+            Answer::json(&json!({ "id": 1, "name": "Home", "users": others.into_iter().chain([own]).collect::<Vec<_>>() }))
+        }
+        ("POST", ["api", "v2", "home", "users", uuid, "switch"]) => match HOME.iter().find(|(_, id, _)| format!("u-{id}") == *uuid) {
+            Some((name, id, pin)) if asked.text("pin") == *pin => Answer { status: 201, ..Answer::json(&json!({ "id": id, "uuid": uuid, "title": name, "authToken": token_of(name) })) },
+            Some(_) => Answer::status(401),
+            None => Answer::status(404),
+        },
         ("POST", ["api", "v2", "pins"]) => Answer::json(&json!({ "id": 77, "code": "6WDL", "expiresIn": 900, "authToken": null })),
         ("GET", ["api", "v2", "pins", "77"]) => Answer::json(&json!({ "id": 77, "code": "6WDL", "expiresIn": 890, "authToken": s.approved.then_some(ACCOUNT) })),
-        ("GET", ["api", "v2", "resources"]) if asked.headers.get("x-plex-token").is_some_and(|t| t == ACCOUNT) => {
+        ("GET", ["api", "v2", "resources"]) if token == ACCOUNT || member.is_some() => {
+            let (access, owned) = member.map_or((s.token.clone(), s.owner), |(name, ..)| (token_of(name), false));
             let port: u16 = server.rsplit(':').next().and_then(|p| p.parse().ok()).unwrap_or(0);
             let mut all = vec![
                 json!({ "name": "SHIELD", "provides": "client,player", "clientIdentifier": "player", "connections": [] }),
-                json!({ "name": "Home", "provides": "server", "clientIdentifier": MACHINE, "accessToken": s.token, "owned": s.owner, "presence": true, "httpsRequired": false, "connections": [
+                json!({ "name": "Home", "provides": "server", "clientIdentifier": MACHINE, "accessToken": access, "owned": owned, "presence": true, "httpsRequired": false, "connections": [
                     { "protocol": "https", "address": "127.0.0.1", "port": port, "uri": "https://127-0-0-1.nowhere.plex.direct:1", "local": true, "relay": false },
                     { "protocol": "https", "address": "192.0.2.1", "port": 1, "uri": "http://127.0.0.1:1", "local": false, "relay": true },
                 ] }),
@@ -182,8 +230,13 @@ fn answer(s: &mut State, asked: Asked, pictures: Option<&str>) -> Answer {
         return container(json!({ "machineIdentifier": MACHINE, "version": "1.43" }));
     }
     let token = asked.headers.get("x-plex-token").cloned().unwrap_or_else(|| asked.text("X-Plex-Token").to_string());
-    if token != s.token {
+    let member = HOME.iter().find(|(name, ..)| token_of(name) == token);
+    if token != s.token && member.is_none() {
         return Answer::status(401);
+    }
+    // Whatever tells of others is the owner's alone.
+    if matches!(parts.as_slice(), ["status", ..] | ["clients"] | ["accounts"]) && (!s.owner || member.is_some()) {
+        return Answer::status(403);
     }
     let (from, limit) = (asked.number("X-Plex-Container-Start").unwrap_or(0), asked.number("X-Plex-Container-Size").unwrap_or(1000));
     match (asked.method.as_str(), parts.as_slice()) {
@@ -195,6 +248,12 @@ fn answer(s: &mut State, asked: Asked, pictures: Option<&str>) -> Answer {
             pictures.and_then(|dir| std::fs::read(format!("{dir}/{file}")).ok()).map_or_else(|| Answer::status(404), Answer::picture)
         }
         ("GET", ["library", "sections"]) => container(json!({ "size": 3, "Directory": [ { "key": "1", "type": "movie", "title": "Movies" }, { "key": "2", "type": "show", "title": "TV Shows" }, { "key": "3", "type": "artist", "title": "Music" } ] })),
+        ("GET", ["accounts"]) => {
+            let known = [("", 0), (OWNER, 1), FRIEND].into_iter().chain(HOME.map(|(name, id, _)| (name, id)));
+            container(json!({ "size": 5, "Account": known.map(|(name, id)| json!({ "id": id, "key": format!("/accounts/{id}"), "name": name })).collect::<Vec<_>>() }))
+        }
+        // Each of the Home has started something else.
+        ("GET", ["hubs", "continueWatching"]) if member.is_some() => container(json!({ "Hub": [ { "hubIdentifier": "home.continue", "Metadata": [film(s, 7.min(s.films.len() - 1))] } ] })),
         ("GET", ["hubs", "continueWatching"]) => container(json!({ "Hub": [ { "hubIdentifier": "home.movies.recent", "Metadata": [film(s, 0)] }, { "hubIdentifier": "home.continue", "Metadata": [film(s, 4.min(s.films.len() - 1)), episode(s, 2, 1)] } ] })),
         ("GET", ["library", "sections", "1", "all"]) if asked.text("type") == "1" && !asked.text("sort").is_empty() => {
             let these: Vec<Value> = (from..(from + limit).min(s.films.len())).map(|i| film(s, i)).collect();
@@ -221,13 +280,14 @@ fn answer(s: &mut State, asked: Asked, pictures: Option<&str>) -> Answer {
             container(json!({ "Metadata": (1..=10).map(|n| episode(s, season, n)).collect::<Vec<_>>() }))
         }
         ("GET", ["library", "metadata", key]) => item(s, key).map_or_else(|| Answer::status(404), |i| container(json!({ "Metadata": [i] }))),
-        ("GET", ["status", "sessions"]) if !s.owner => Answer::status(403),
         ("GET", ["status", "sessions"]) => {
             let these: Vec<Value> = s.tvs.iter().filter_map(|tv| {
                 let p = tv.playing.as_ref()?;
                 let mut now = item(s, &p.item)?;
                 now["viewOffset"] = json!((position(p) * 1000.0) as i64);
-                now["Player"] = json!({ "title": tv.name, "address": tv.address, "machineIdentifier": tv.id, "product": tv.product, "platform": "Android", "state": if p.paused { "paused" } else { "playing" } });
+                now["User"] = json!({ "id": number_of(&tv.user).to_string(), "title": tv.user });
+                now["Session"] = json!({ "id": "x", "location": if tv.local { "lan" } else { "wan" } });
+                now["Player"] = json!({ "title": tv.name, "address": tv.address, "local": tv.local, "machineIdentifier": tv.id, "product": tv.product, "platform": "Android", "state": if p.paused { "paused" } else { "playing" } });
                 now["Media"] = json!([ { "Part": [ { "Stream": [
                     { "id": "20", "streamType": 1, "codec": "hevc" },
                     { "id": "21", "streamType": 2, "codec": "truehd", "channels": 8, "languageTag": "en", "extendedDisplayTitle": "English (TRUEHD Atmos 7.1)", "selected": p.audio == 21 },

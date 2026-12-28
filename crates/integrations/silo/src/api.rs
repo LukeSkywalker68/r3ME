@@ -2,7 +2,7 @@
 //! from the refresh token, which itself is renewed with it: `renewed` hands the newest one out to be kept, since a
 //! login session nobody renews ends after a month.
 
-use crate::wire::{Capabilities, Tokens};
+use crate::wire::{Capabilities, HouseholdSession, Page, Tokens, Whose};
 use base64::Engine as _;
 use r3cui_sdk::api::Paired;
 use serde::de::DeserializeOwned;
@@ -107,11 +107,33 @@ struct Inner {
     /// This remote, to the server: the same from sign-in on.
     device: String,
     session: Mutex<Session>,
-    profile: RwLock<Option<(String, String)>>,
+    acting: RwLock<Acting>,
     renewed: watch::Sender<Paired>,
     abilities: RwLock<Abilities>,
     /// The server asked to be left alone until then.
     quiet_until: RwLock<Option<Instant>>,
+}
+
+/// A profile to the server: its id, and the proof of its PIN if it has one.
+pub type Proven = (String, String);
+
+/// Whom the requests are for.
+#[derive(Debug, Clone, Default)]
+pub struct Acting {
+    pub profile: Option<Proven>,
+    /// What it is called.
+    pub name: String,
+    /// The household's first profile, if the remote can act as that: it alone is told what the others play.
+    pub manager: Option<Proven>,
+    /// The names of all the account's profiles.
+    pub names: Vec<String>,
+}
+
+impl Acting {
+    /// Whose the playback is that the server lists for this profile.
+    pub fn whose(&self) -> Whose {
+        self.profile.as_ref().map_or(Whose::Unknown, |(id, _)| Whose::Of(id.clone(), self.name.clone()))
+    }
 }
 
 struct Session {
@@ -125,10 +147,17 @@ enum Body {
     Json(Vec<u8>),
 }
 
+/// What a request that needs a login goes with.
+#[derive(Clone, Copy)]
+struct Who<'a> {
+    token: &'a str,
+    profile: Option<&'a Proven>,
+}
+
 impl Api {
     /// `refresh` empty: only what needs no login works.
     pub fn new(base: String, device: String, refresh: String) -> Self {
-        Self(Arc::new(Inner { base, agent: RwLock::new(agent()), device, session: Mutex::new(Session { refresh, access: None, kept: None }), profile: RwLock::default(), renewed: watch::channel(Vec::new()).0, abilities: RwLock::default(), quiet_until: RwLock::default() }))
+        Self(Arc::new(Inner { base, agent: RwLock::new(agent()), device, session: Mutex::new(Session { refresh, access: None, kept: None }), acting: RwLock::default(), renewed: watch::channel(Vec::new()).0, abilities: RwLock::default(), quiet_until: RwLock::default() }))
     }
 
     /// Drops the connections kept open: after a sleep they may be dead, and a request would hang on one.
@@ -163,9 +192,20 @@ impl Api {
         });
     }
 
-    /// The profile every request acts as, and the proof of its PIN if it has one.
-    pub fn act_as(&self, profile: String, token: String) {
-        *self.0.profile.write().unwrap_or_else(|e| e.into_inner()) = Some((profile, token));
+    /// The profile every request acts as.
+    pub fn act_as(&self, acting: Acting) {
+        *self.0.acting.write().unwrap_or_else(|e| e.into_inner()) = acting;
+    }
+
+    pub fn acting(&self) -> Acting {
+        self.0.acting.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// What every profile of the account plays now.
+    pub async fn household(&self) -> Result<Vec<HouseholdSession>> {
+        let refused = || Error::Refused { status: 403, kind: "permission_denied".into(), detail: "The first profile has a PIN".into(), wait: None };
+        let manager = self.acting().manager.ok_or_else(refused)?;
+        Ok(self.signed::<Page<HouseholdSession>>("GET", "/profiles/household/sessions", Body::None, TIMEOUT, Some(manager)).await?.items)
     }
 
     /// What the server offered when it was last asked, with `look`.
@@ -208,11 +248,11 @@ impl Api {
     }
 
     pub async fn get<T: DeserializeOwned>(&self, path: &str, query: &[(&str, &str)]) -> Result<T> {
-        self.signed("GET", &with_query(path, query), Body::None, TIMEOUT).await
+        self.signed("GET", &with_query(path, query), Body::None, TIMEOUT, self.acting().profile).await
     }
 
     pub async fn post<T: DeserializeOwned>(&self, path: &str, body: &impl Serialize, within: Duration) -> Result<T> {
-        self.signed("POST", path, json(body)?, within).await
+        self.signed("POST", path, json(body)?, within, self.acting().profile).await
     }
 
     /// Reads something that needs no login.
@@ -225,17 +265,18 @@ impl Api {
         self.send("POST", path, json(body)?, TIMEOUT, None).await
     }
 
-    async fn signed<T: DeserializeOwned>(&self, method: &'static str, path: &str, body: Body, within: Duration) -> Result<T> {
+    async fn signed<T: DeserializeOwned>(&self, method: &'static str, path: &str, body: Body, within: Duration, profile: Option<Proven>) -> Result<T> {
         let token = self.access(None).await?;
+        let who = |token| Some(Who { token, profile: profile.as_ref() });
         let again = match &body {
             Body::None => Body::None,
             Body::Json(b) => Body::Json(b.clone()),
         };
-        match self.send(method, path, body, within, Some(&token)).await {
+        match self.send(method, path, body, within, who(&token)).await {
             // The server ended the token early (it was restarted with another key, say): once more with a new one.
             Err(e) if e.status() == Some(401) => {
                 let token = self.access(Some(&token)).await?;
-                self.send(method, path, again, within, Some(&token)).await.map_err(|e| if e.status() == Some(401) { Error::SignedOut } else { e })
+                self.send(method, path, again, within, who(&token)).await.map_err(|e| if e.status() == Some(401) { Error::SignedOut } else { e })
             }
             other => other,
         }
@@ -280,7 +321,7 @@ impl Api {
 
     /// One request, held back while the server asked for a pause. Reading is tried again after one it asked for just
     /// now; anything else is not, since nobody knows what became of it.
-    async fn send<T: DeserializeOwned>(&self, method: &'static str, path: &str, body: Body, within: Duration, token: Option<&str>) -> Result<T> {
+    async fn send<T: DeserializeOwned>(&self, method: &'static str, path: &str, body: Body, within: Duration, who: Option<Who<'_>>) -> Result<T> {
         let mut body = Some(body);
         for last in [false, true] {
             let pause = self.pause();
@@ -288,7 +329,7 @@ impl Api {
                 return Err(Error::busy(pause));
             }
             tokio::time::sleep(pause).await;
-            match self.send_now(method, path, body.take().unwrap_or(Body::None), within, token).await {
+            match self.send_now(method, path, body.take().unwrap_or(Body::None), within, who).await {
                 Err(e @ Error::Refused { wait: Some(wait), .. }) => {
                     let until = Instant::now() + wait.min(PAUSE_MOST);
                     *self.0.quiet_until.write().unwrap_or_else(|e| e.into_inner()) = Some(until);
@@ -302,13 +343,13 @@ impl Api {
         unreachable!("the last try returns")
     }
 
-    async fn send_now<T: DeserializeOwned>(&self, method: &'static str, path: &str, body: Body, within: Duration, token: Option<&str>) -> Result<T> {
+    async fn send_now<T: DeserializeOwned>(&self, method: &'static str, path: &str, body: Body, within: Duration, who: Option<Who<'_>>) -> Result<T> {
         let mut request = self.0.agent.read().unwrap_or_else(|e| e.into_inner()).request(method, &format!("{}/api/v2{path}", self.0.base)).timeout(within);
         request = request.set("Accept", "application/json").set("X-Silo-Device-Id", &self.0.device).set("X-Silo-Device-Name", DEVICE_NAME).set("X-Silo-Device-Platform", DEVICE_PLATFORM);
         request = request.set("X-Silo-Client", CLIENT).set("X-Silo-Client-Version", VERSION);
-        if let Some(token) = token {
+        if let Some(Who { token, profile }) = who {
             request = request.set("Authorization", &format!("Bearer {token}"));
-            if let Some((profile, proof)) = &*self.0.profile.read().unwrap_or_else(|e| e.into_inner()) {
+            if let Some((profile, proof)) = profile {
                 request = request.set("X-Profile-Id", profile);
                 if !proof.is_empty() {
                     request = request.set("X-Profile-Token", proof);

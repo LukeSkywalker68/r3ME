@@ -311,7 +311,7 @@ async fn the_players_to_pick_from_are_the_tvs_first() {
 
 fn two_boxes() -> FakeBox {
     let shield = FakeBox::default();
-    let a_box = |id: &str, name: &str, address: &str| LinkBox { id: id.into(), name: name.into(), address: address.into(), watched: false };
+    let a_box = |id: &str, name: &str, address: &str| LinkBox { id: id.into(), name: name.into(), address: address.into(), ..Default::default() };
     // The first two are one device, set up as both kinds of it.
     shield.set(vec![a_box("shield", "Nvidia Shield", "192.0.2.28"), a_box("androidtv", "Android TV", "192.0.2.28"), a_box("appletv", "Apple TV", "192.0.2.29")]);
     shield
@@ -357,4 +357,144 @@ async fn of_several_boxes_it_is_the_one_named_or_else_the_one_last_used() {
     last.films().await;
     last.ui.send(UiIntent::Select);
     last.notice("Opening Films on Nvidia Shield").await;
+}
+
+/// Somebody else's device, that plays this film. Its address is not known, as with a server behind a proxy.
+fn of(who: &str, name: &str, i: usize) -> Player {
+    Player { id: format!("{name} of {who}"), name: name.into(), is_tv: true, starts: true, obeys: true, viewers: vec![who.into()], playing: Some(Playing::new(film(i), false, 60.0)), ..Default::default() }
+}
+
+/// The driver on screen, set up like this, with these players on the server.
+async fn on_with(fields: &[(&str, &str)], players: Vec<Player>, shield: FakeBox) -> On {
+    let server = FakeServer::default();
+    server.state().players = players;
+    let driver = Shelf::start(server.clone(), &entry(&FAKE, fields));
+    driver.links(Arc::new(shield.clone()));
+    let ui = driver.ui().unwrap();
+    ui.send(UiIntent::Shown(true));
+    let mut stage = ui.view.clone();
+    until(&mut stage, |s| s.library.is_some() || s.media.is_some()).await;
+    // What plays is known by then.
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    On { server, shield, driver, ui, stage }
+}
+
+fn says(title: &str) -> Option<Media> {
+    Some(Media::titled(title))
+}
+
+#[tokio::test]
+async fn what_other_people_watch_elsewhere_stays_theirs() {
+    let mut on = on_with(&[], vec![of("Bob", "SHIELD", 1), of("Cid", "SHIELD", 2), of("Bob", "Bedroom", 3)], FakeBox::default()).await;
+    assert!(on.stage.borrow().media.is_none() && on.stage.borrow().library.is_some());
+    let names: Vec<String> = on.driver.targets(TargetKind::MediaPlayer).await.into_iter().map(|t| t.name).collect();
+    assert_eq!(names, ["Nvidia Shield"], "nor are their devices offered to play on");
+    let own = Player { address: String::new(), playing: Some(Playing::new(film(5), false, 0.0)), ..on.server.tv("SHIELD") };
+    on.server.state().players.last_mut().unwrap().clone_from(&own);
+    let media = on.media(|_| true).await;
+    assert_eq!((media.title.as_str(), media.viewer.as_str()), ("A film 005", ""), "one's own is");
+}
+
+#[tokio::test]
+async fn the_tvs_own_word_tells_who_of_them_is_watching_there() {
+    let shield = FakeBox::default();
+    shield.shows("org.example.films", says("A film 002"));
+    let mut on = on_with(&[], vec![of("Bob", "SHIELD", 1), of("Cid", "SHIELD", 2)], shield).await;
+    let media = on.media(|m| m.title == "A film 002").await;
+    assert_eq!((media.viewer.as_str(), media.on.unwrap().name.as_str()), ("Cid", "Nvidia Shield"));
+    on.shield.shows("org.example.films", says("A film 001"));
+    assert_eq!(on.media(|m| m.title == "A film 001").await.viewer, "Bob", "as soon as it says something else");
+    on.shield.shows("org.example.films", says("An app"));
+    until(&mut on.stage, |s| s.media.is_none()).await;
+    on.shield.shows("com.example.other", says("A film 001"));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(on.stage.borrow().media.is_none(), "another app's title is none of this server's");
+}
+
+#[tokio::test]
+async fn the_setup_can_say_whose_playback_is_shown() {
+    let all = || vec![of("Bob", "Bedroom", 1), of("Cid", "Attic", 2), Player { playing: Some(Playing::new(film(3), false, 0.0)), mine: true, ..of("Ann", "SHIELD", 3) }];
+    let mut ann = on_with(&[], all(), FakeBox::default()).await;
+    assert_eq!(ann.media(|_| true).await.title, "A film 003");
+    let mut cid = on_with(&[(VIEWER, "Cid")], all(), FakeBox::default()).await;
+    let media = cid.media(|_| true).await;
+    assert_eq!((media.title.as_str(), media.viewer.as_str(), media.on.unwrap().name.as_str()), ("A film 002", "", "Attic"));
+    let names: Vec<String> = cid.driver.targets(TargetKind::Viewer).await.into_iter().map(|t| t.name).collect();
+    assert_eq!(names, ["Ann", "Bob", "Cid"]);
+
+    // For this TV alone it is somebody else, and one the server does not know is another server's.
+    let named = |who: &str| {
+        let shield = FakeBox::default();
+        shield.set(shield.boxes().into_iter().map(|b| LinkBox { viewer: Some(who.into()), ..b }).collect());
+        shield
+    };
+    let mut bob = on_with(&[(VIEWER, "Cid")], all(), named("Bob")).await;
+    assert_eq!(bob.media(|m| m.title == "A film 001").await.on.unwrap().name, "Bedroom");
+    let mut other = on_with(&[(VIEWER, "Cid")], all(), named("Zoe")).await;
+    assert_eq!(other.media(|_| true).await.title, "A film 002");
+}
+
+#[tokio::test]
+async fn the_tv_looked_at_is_shown_also_where_titles_go_to_another() {
+    let boxes = FakeBox::default();
+    let a_box = |id: &str, name: &str, address: &str, watched| LinkBox { id: id.into(), name: name.into(), address: address.into(), watched, viewer: None };
+    boxes.set(vec![a_box("shield", "Nvidia Shield", "192.0.2.28", false), a_box("appletv", "Apple TV", "192.0.2.29", true)]);
+    boxes.shows("org.example.films", None);
+    let at = |name: &str, address: &str, i| Player { address: address.into(), mine: true, ..of("Ann", name, i) };
+    let mut on = on_with(&[(PLAY_ON, "Nvidia Shield")], vec![at("SHIELD", "192.0.2.28", 1), at("Den", "192.0.2.29", 2)], boxes).await;
+    let media = on.media(|_| true).await;
+    assert_eq!((media.title.as_str(), media.on.unwrap().name.as_str()), ("A film 002", "Apple TV"));
+}
+
+#[tokio::test]
+async fn nothing_is_started_on_a_tv_that_may_be_somebody_elses() {
+    let shield = FakeBox::default();
+    shield.shows("org.example.films", None);
+    let idle = Player { playing: None, ..of("Bob", "SHIELD", 1) };
+    let mut on = on_with(&[], vec![idle], shield).await;
+    on.films().await;
+    on.ui.send(UiIntent::Select);
+    let why = tokio::time::timeout(Duration::from_secs(8), on.stage.wait_for(|s| s.library.as_ref().is_some_and(|l| l.notice.starts_with("Who")))).await.expect("it says why").unwrap().library.clone().unwrap();
+    assert_eq!(why.notice, "Who is on Nvidia Shield? Pick them under Integrations, Films, Now Playing shows.");
+    assert!(on.server.told().is_empty() && on.shield.opened().is_empty());
+}
+
+#[tokio::test]
+async fn a_title_started_from_here_is_shown_whoever_is_signed_in_there() {
+    let server = FakeServer::default();
+    server.state().link = Some(Link::new("films://play/", Opens::Title));
+    let mut on = on(server).await;
+    on.films().await;
+    on.ui.send(UiIntent::Select);
+    eventually("the link is opened", || on.shield.opened() == ["films://play/film-0"]).await;
+    // Bob happens to watch the same elsewhere, and is signed in to the TV here as well.
+    on.server.state().players = vec![of("Bob", "Attic", 0)];
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(on.stage.borrow().media.is_none());
+    on.server.state().players.push(of("Bob", "SHIELD", 0));
+    let media = on.media(|_| true).await;
+    assert_eq!((media.title.as_str(), media.viewer.as_str(), media.on.unwrap().name.as_str()), ("A film 000", "", "Nvidia Shield"));
+}
+
+#[tokio::test]
+async fn who_uses_the_server_is_asked_again_when_it_did_not_say() {
+    let shield = FakeBox::default();
+    shield.set(shield.boxes().into_iter().map(|b| LinkBox { viewer: Some("Bob".into()), ..b }).collect());
+    let server = FakeServer::default();
+    (server.state().shy, server.state().players) = (true, vec![of("Bob", "Bedroom", 1)]);
+    let driver = Shelf::start(server.clone(), &DriverEntry::new("fake-server"));
+    driver.links(Arc::new(shield));
+    let ui = driver.ui().unwrap();
+    ui.send(UiIntent::Shown(true));
+    let mut stage = ui.view.clone();
+    until(&mut stage, |s| s.library.is_some()).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(stage.borrow().media.is_none(), "Bob may be another server's");
+    server.state().shy = false;
+    // Once something of one's own has ended, the first list is read again.
+    server.tv("SHIELD");
+    server.plays("SHIELD", Some(Playing::new(film(3), false, 0.0)));
+    until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.title == "A film 003")).await;
+    server.plays("SHIELD", None);
+    assert_eq!(until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.title == "A film 001")).await.media.unwrap().on.unwrap().name, "Bedroom");
 }

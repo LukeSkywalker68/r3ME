@@ -83,6 +83,11 @@ wire!(MediaStream {
 
 wire!(Session {
     id: String,
+    /// Who is signed in there; nobody before anyone is.
+    user_id: String,
+    user_name: String,
+    /// Who watches along.
+    additional_users: Vec<SessionUser>,
     client: String,
     device_id: String,
     device_name: String,
@@ -92,6 +97,11 @@ wire!(Session {
     playable_media_types: Vec<String>,
     now_playing_item: Option<Item>,
     play_state: PlayState,
+});
+
+wire!(SessionUser {
+    user_id: String,
+    user_name: String,
 });
 
 wire!(PlayState {
@@ -109,6 +119,12 @@ wire!(SignedIn {
 wire!(User {
     id: String,
     name: String,
+    policy: Policy,
+});
+
+wire!(Policy {
+    is_administrator: bool,
+    is_disabled: bool,
 });
 
 wire!(QuickConnect {

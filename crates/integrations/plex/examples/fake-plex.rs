@@ -1,5 +1,7 @@
 //! A made-up Plex to try r3cui against: `fake-plex <server's address> <plex.tv's address> [folder] [TV's address] [film it
-//! plays, by its number]`. The folder has a `library.json` with films, and their pictures. Start r3cui with `R3CUI_PLEX_TV` set to the second address.
+//! plays, by its number] [who watches there]`. The folder has a `library.json` with films, and their pictures. Start r3cui
+//! with `R3CUI_PLEX_TV` set to the second address. "Kids" and "Bob", with the PIN 4321, are in the account's Plex Home, and
+//! a friend watches something else in another house, on a box at the same address there and of the same name.
 
 use plex::testing::{FakePlex, Film};
 use serde_json::Value;
@@ -31,9 +33,15 @@ async fn main() -> std::io::Result<()> {
     };
     let fake = FakePlex::at(&server, &plex_tv, films, folder).await?;
     if let Some(at) = args.next() {
-        fake.tv("SHIELD", &at, true);
-        if let Some(film) = args.next() {
-            fake.plays("SHIELD", &film, 2700.0);
+        let (film, here) = (args.next(), args.next());
+        fake.tv_of("cid", "SHIELD", &at, false);
+        fake.plays_for("cid", "2", 700.0);
+        match &here {
+            Some(who) => fake.tv_of(who, "SHIELD", &at, true),
+            None => fake.tv("SHIELD", &at, true),
+        }
+        if let Some(film) = film {
+            fake.plays_for(here.as_deref().unwrap_or("ann"), &film, 2700.0);
         }
     }
     println!("a made-up Plex on {}, and plex.tv on {}", fake.address(), fake.plex_tv());

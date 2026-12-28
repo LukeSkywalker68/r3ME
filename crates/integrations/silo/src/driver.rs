@@ -3,15 +3,15 @@
 //!
 //! One task (`Brain`) owns what is on the screen. Requests run beside it and come back as `Done`.
 
-use crate::api::{base_url, Api, Error};
+use crate::api::{base_url, Acting, Api, Error};
 use crate::browser::{Browser, Card, Contents, Open, Place, Want};
 use crate::follow::{Follower, Link};
 use crate::lan::link::{Command, State, Tv, TvTrack, Who as Me};
 use crate::lan::{self, Find, Lan};
 use crate::player::{Player, Start, Started, Tracks};
-use crate::roster::{spot_of, Choice, Listed, Roster};
+use crate::roster::{spot_of, Choice, Known, Listed, Roster};
 use crate::signin::SignIn;
-use crate::wire::{Account, Device, Identity, Item, Page, PinCheck, Profile, Version};
+use crate::wire::{Account, Device, Identity, Item, Page, PinCheck, Profile, Version, Whose};
 use crate::{catalog, entry, labels};
 use r3cui_sdk::api::*;
 use r3cui_sdk::spot::Spot;
@@ -44,6 +44,7 @@ pub static SPEC: Spec = Spec {
         Field { key: field::PROFILE, label: "Profile", kind: FieldKind::Target(TargetKind::Profile), required: false, default: None },
         Field { key: field::PIN, label: "Profile PIN", kind: FieldKind::Secret, required: false, default: None },
         Field { key: field::TV, label: "Play on", kind: FieldKind::Target(TargetKind::MediaPlayer), required: false, default: None },
+        VIEWER_FIELD,
         Field { key: field::SESSION, label: "Session", kind: FieldKind::Credential, required: false, default: None },
         Field { key: field::DEVICE, label: "Device", kind: FieldKind::Credential, required: false, default: None },
         Field { key: field::SEEN, label: "Last open on", kind: FieldKind::Credential, required: false, default: None },
@@ -120,7 +121,7 @@ impl Silo {
         let (done, results) = mpsc::unbounded_channel();
         let brain = Brain {
             player: Player { api: api.clone(), follower: follower.clone(), links: Arc::clone(&links) },
-            choice: Choice { set: setup.text(field::TV), seen: setup.text(field::SEEN).and_then(|t| Spot::read(&t)), ..Choice::default() },
+            choice: Choice { set: setup.text(field::TV), seen: setup.text(field::SEEN).and_then(|t| Spot::read(&t)), viewer: setup.text(VIEWER), ..Choice::default() },
             who,
             signing_on: false,
             offer_at: Instant::now(),
@@ -186,7 +187,7 @@ impl Driver for Silo {
         Box::pin(async move {
             let Some((api, follower)) = &self.running else { return Vec::new() };
             match kind {
-                TargetKind::Profile => match api.get::<Page<Profile>>("/profiles", &[]).await {
+                TargetKind::Profile | TargetKind::Viewer => match api.get::<Page<Profile>>("/profiles", &[]).await {
                     Ok(profiles) => named(profiles.items.into_iter().map(|p| p.name).collect()),
                     Err(e) => {
                         tracing::warn!("silo profiles: {e}");
@@ -203,7 +204,7 @@ impl Driver for Silo {
                     };
                     let (listed, home) = tokio::join!(follower.sync(0, Duration::ZERO), tvs);
                     let listed = listed.map_err(|e| tracing::warn!("silo devices: {e}")).ok().map(|snapshot| Listed { snapshot, at: Instant::now() });
-                    let Some(roster) = Roster::of(listed, home) else { return Vec::new() };
+                    let Some(roster) = Roster::of(listed, home, Whose::Unknown, &Known::new()) else { return Vec::new() };
                     let mut devices: Vec<&Device> = roster.others().collect();
                     devices.sort_by_key(|d| (!d.is_tv(), d.name.to_lowercase()));
                     named(devices.into_iter().map(|d| d.name.clone()).collect())
@@ -371,7 +372,11 @@ async fn connect(api: &Api, who: &Who) -> Result<(Contents, Profile), (Status, b
             None => return Err((Status::with(Health::NotSetUp, "Wrong profile PIN"), false)),
         }
     }
-    api.act_as(profile.id.clone(), proof);
+    // The first profile is told what all of them play. With a PIN of its own the remote is it only when set up so.
+    let manager = profiles.items.iter().find(|p| p.is_primary).filter(|p| !p.has_pin || p.id == profile.id);
+    let manager = manager.map(|p| (p.id.clone(), if p.id == profile.id { proof.clone() } else { String::new() }));
+    let names = profiles.items.iter().map(|p| p.name.clone()).collect();
+    api.act_as(Acting { profile: Some((profile.id.clone(), proof)), name: profile.name.clone(), manager, names });
     api.look().await.map_err(failed)?;
     Ok((catalog::home(api).await.map_err(failed)?, profile.clone()))
 }
@@ -448,9 +453,13 @@ impl Brain {
         self.player.follower.roster().borrow().clone()
     }
 
-    /// Which device the remote is for, with the input on now.
+    /// Which device the remote is for, with the input on now, and whom.
     fn choice(&self) -> Choice {
-        Choice { watched: self.player.watched(), ..self.choice.clone() }
+        let Some((on, in_front)) = self.player.watched() else { return self.choice.clone() };
+        // Whoever is named for this one box, if it is a profile here, goes before whom Silo's own setup names.
+        let is_known = |name: &String| self.player.api.acting().names.iter().any(|n| n.trim().eq_ignore_ascii_case(name.trim()));
+        let viewer = on.viewer.clone().filter(is_known).or_else(|| self.choice.viewer.clone());
+        Choice { watched: Some(on.spot()), in_front, viewer, ..self.choice.clone() }
     }
 
     /// What plays.
@@ -622,7 +631,8 @@ impl Brain {
             Done::Starting(ticket, _) | Done::Started(ticket, _) | Done::AppOpened(ticket, _) if self.starting.as_ref().is_none_or(|s| s.id != ticket) => {}
             Done::Starting(_, what) => self.say(what, true),
             Done::Started(_, Ok(Started::On(device))) => {
-                (self.starting, self.notice, self.browsing) = (None, None, false);
+                self.choice.started = self.starting.take().and_then(|s| Some((device.clone(), s.content.clone()?)));
+                (self.notice, self.browsing) = (None, false);
                 self.choice.last = Some(device);
             }
             Done::Started(_, Ok(Started::Told(tv))) => {
@@ -997,6 +1007,10 @@ impl Brain {
         let position = self.seek.as_ref().map_or((now.device.position, now.at), |s| (s.to, Instant::now()));
         let mut media = media_of(item, &now.device, now.file(item), position);
         media.total = Duration::from_secs_f64(now.length(item));
+        media.on = Some(self.player.spot_of(&now.device));
+        if let (Whose::Of(_, name), false) = (&now.device.whose, now.is_ours) {
+            media.viewer.clone_from(name);
+        }
         if let Some(state) = &now.state {
             // Not a title of the library, or none that this profile may see.
             if let Some(title) = state.title.as_ref().filter(|t| item.kind.is_empty() && !t.is_empty()) {
@@ -1019,6 +1033,8 @@ impl Brain {
 #[derive(Clone)]
 struct Now {
     device: Device,
+    /// It is the playback of whom the remote is for.
+    is_ours: bool,
     /// When its position was so.
     at: Instant,
     /// The TV itself, when it can be reached at home, and what it says of what it does.
@@ -1032,7 +1048,8 @@ impl Now {
         let home = roster.at_home(&device);
         let playing = home.and_then(|h| h.playing.clone());
         let at = playing.as_ref().map_or(roster.at, |p| p.at.into_std());
-        Some(Self { device, at, tv: home.map(|h| h.tv.clone()), state: playing.map(|p| p.state) })
+        let is_ours = roster.is_ours(&device, choice);
+        Some(Self { device, is_ours, at, tv: home.map(|h| h.tv.clone()), state: playing.map(|p| p.state) })
     }
 
     /// It would have come to its end by now.
@@ -1091,7 +1108,6 @@ fn media_of(item: &Item, device: &Device, file: Option<&Version>, (position, mea
         audio_current,
         subtitles,
         subtitle_current,
-        on: Some(device.spot()),
         ..Media::titled(&item.title)
     }
 }

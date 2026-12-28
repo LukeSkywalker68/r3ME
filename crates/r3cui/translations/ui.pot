@@ -650,6 +650,10 @@ msgid "Now playing"
 msgstr ""
 
 #: ui/stage/playing-screen.slint
+msgid "{} is watching"
+msgstr ""
+
+#: ui/stage/playing-screen.slint
 msgid "{}  ·  paused"
 msgstr ""
 
@@ -931,6 +935,10 @@ msgstr ""
 
 #: src/app/integrations.rs
 msgid "Play on"
+msgstr ""
+
+#: src/app/integrations.rs
+msgid "Now Playing shows"
 msgstr ""
 
 #: src/app/integrations.rs

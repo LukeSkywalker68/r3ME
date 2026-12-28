@@ -159,7 +159,7 @@ struct Inner {
 
 impl Default for FakeBox {
     fn default() -> Self {
-        let shield = LinkBox { id: "shield".into(), name: "Nvidia Shield".into(), address: "192.0.2.28".into(), watched: true };
+        let shield = LinkBox { id: "shield".into(), name: "Nvidia Shield".into(), address: "192.0.2.28".into(), watched: true, viewer: None };
         Self(Arc::new(Inner { boxes: Mutex::new(vec![shield]), stage: watch::channel(Stage::default()).0, opened: Mutex::default(), keys: Mutex::default(), refuses: Mutex::default() }))
     }
 }
@@ -228,7 +228,7 @@ pub static FAKE: Spec = Spec {
     name: "Films",
     trademark: Trademark::None,
     icon: "",
-    fields: &[crate::driver::PLAY_ON_FIELD, crate::driver::SEEN_FIELD],
+    fields: &[crate::driver::PLAY_ON_FIELD, VIEWER_FIELD, crate::driver::SEEN_FIELD],
     address: None,
     provides: Provides { remote: true, ui: true, ..Provides::NOTHING },
     pairing: None,
@@ -250,6 +250,8 @@ pub struct State {
     pub fails: Option<Error>,
     /// Nobody may know what plays.
     pub secret: bool,
+    /// It does not say who uses it for now.
+    pub shy: bool,
     /// Its app does what is asked: a title started on a player plays.
     pub works: bool,
     pub link: Option<Link>,
@@ -271,9 +273,9 @@ impl FakeServer {
         self.0.lock().unwrap()
     }
 
-    /// A TV with the app open, which plays what it is told to.
+    /// A TV of Ann's, whom the remote is for, with the app open. It plays what it is told to.
     pub fn tv(&self, name: &str) -> Player {
-        let tv = Player { id: format!("id-{name}"), name: name.into(), address: "192.0.2.28".into(), is_tv: true, starts: true, obeys: true, playing: None };
+        let tv = Player { id: format!("id-{name}"), name: name.into(), address: "192.0.2.28".into(), is_tv: true, starts: true, obeys: true, viewers: vec!["Ann".into()], mine: true, ..Default::default() };
         self.state().works = true;
         self.state().players.push(tv.clone());
         tv
@@ -347,6 +349,10 @@ impl Server for FakeServer {
         self.check()?;
         let s = self.state();
         if s.secret { Err(Error::Refused { status: 403, said: "Not for you".into() }) } else { Ok(s.players.clone()) }
+    }
+
+    async fn viewers(&self) -> Vec<String> {
+        if self.state().shy { Vec::new() } else { ["Ann", "Bob", "Cid"].map(String::from).to_vec() }
     }
 
     async fn start(&self, on: &Player, title: &Title, from: f64) -> Result<()> {

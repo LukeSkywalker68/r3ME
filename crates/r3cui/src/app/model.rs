@@ -45,6 +45,8 @@ pub(crate) struct Model {
     pub position: f64,
     pub media_format: String,
     pub media_sub: String,
+    /// Who watches it, when that is somebody else than whom the remote is for.
+    pub viewer: String,
     /// There are tracks to pick from.
     pub has_audio: bool,
     pub has_subtitles: bool,

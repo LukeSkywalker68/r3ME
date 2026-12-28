@@ -130,22 +130,33 @@ fn is_tv(product: &str, platform: &str) -> bool {
     TVS.iter().any(|w| product.contains(w) || platform.contains(w))
 }
 
-/// Everything that plays, and every player that offers to be told what to.
-fn players(sessions: Vec<Item>, clients: Vec<Client>, playing: impl Fn(&Item, &PlayerInfo) -> Playing) -> Vec<Player> {
+/// Everything that plays, whoever it is, and every player that offers to be told what to: those the server has found on
+/// its own network.
+fn players(sessions: Vec<Item>, clients: Vec<Client>, is_me: impl Fn(i64) -> bool, playing: impl Fn(&Item, &PlayerInfo) -> Playing) -> Vec<Player> {
     let obeys = |c: &Client| c.protocol_capabilities.split(',').any(|p| p.trim() == "playback");
-    let mut all: Vec<Player> = clients.iter().filter(|c| obeys(c)).map(|c| Player { id: c.machine_identifier.clone(), name: c.name.clone(), address: c.address.clone(), is_tv: is_tv(&c.product, ""), starts: true, obeys: true, playing: None }).collect();
+    let mut all: Vec<Player> = clients.iter().filter(|c| obeys(c)).map(|c| Player { id: c.machine_identifier.clone(), name: c.name.clone(), address: c.address.clone(), is_tv: is_tv(&c.product, ""), starts: true, obeys: true, near: true, ..Default::default() }).collect();
     for item in &sessions {
         let Some(p) = &item.player else { continue };
-        let now = Some(playing(item, p));
-        match all.iter_mut().find(|known| known.id == p.machine_identifier) {
-            Some(known) => (known.playing, known.is_tv) = (now, known.is_tv || is_tv(&p.product, &p.platform)),
-            None => all.push(Player { id: p.machine_identifier.clone(), name: if p.title.is_empty() { p.product.clone() } else { p.title.clone() }, address: p.address.clone(), is_tv: is_tv(&p.product, &p.platform), starts: false, obeys: false, playing: now }),
-        }
+        let near = p.local || item.session.as_ref().is_some_and(|s| s.location == "lan");
+        let known = all.iter().position(|known| known.id == p.machine_identifier).unwrap_or_else(|| {
+            let name = if p.title.is_empty() { p.product.clone() } else { p.title.clone() };
+            // Of a house of its own, the address may be the same as one here.
+            all.push(Player { id: p.machine_identifier.clone(), name, address: if near { p.address.clone() } else { String::new() }, near, ..Default::default() });
+            all.len() - 1
+        });
+        let player = &mut all[known];
+        player.playing = Some(playing(item, p));
+        player.is_tv |= is_tv(&p.product, &p.platform);
+        player.mine = item.user.as_ref().is_some_and(|u| is_me(u.id.get()));
+        player.viewers = item.user.iter().map(|u| u.title.clone()).filter(|n| !n.is_empty()).collect();
     }
     all
 }
 
 impl Server for Plex {
+    /// It lists what plays, and of the rest only those it has found on its own network.
+    const LISTS_IDLE: bool = false;
+
     fn spec(&self) -> &'static Spec {
         &SPEC
     }
@@ -239,8 +250,17 @@ impl Server for Plex {
     }
 
     async fn players(&self) -> Result<Vec<Player>> {
-        let (sessions, clients) = tokio::join!(self.api.get("/status/sessions", &[]), self.api.get("/clients", &[]));
-        Ok(players(sessions?.metadata, clients.map(|c| c.server).unwrap_or_default(), |item, player| self.playing(item, player)))
+        let (sessions, clients) = tokio::join!(self.api.get_as_owner("/status/sessions"), self.api.get_as_owner("/clients"));
+        Ok(players(sessions?.metadata, clients.map(|c| c.server).unwrap_or_default(), |id| self.api.is_me(id), |item, player| self.playing(item, player)))
+    }
+
+    /// Everybody who may use the server, friends included.
+    async fn viewers(&self) -> Vec<String> {
+        let mut all = self.api.get_as_owner("/accounts").await.map_err(|e| tracing::info!("plex accounts: {e}")).unwrap_or_default().account;
+        // Number 0 is nobody.
+        all.retain(|u| u.id.get() != 0 && !u.title.is_empty());
+        all.sort_by_key(|u| (!self.api.is_me(u.id.get()), u.title.to_lowercase()));
+        all.into_iter().map(|u| u.title).collect()
     }
 
     /// As Plex's own apps do: the title goes into a queue on the server, which the player is told to play.
@@ -288,13 +308,14 @@ impl Server for Plex {
         Some(self.api.renewed())
     }
 
-    /// The servers go by name, as people know them.
+    /// The servers and the profiles go by name, as people know them.
     async fn targets(&self, kind: TargetKind) -> Vec<Target> {
-        if kind != TargetKind::Server {
-            return Vec::new();
-        }
-        let servers = self.api.servers().await.map_err(|e| tracing::warn!("plex servers: {e}")).unwrap_or_default();
-        servers.into_iter().map(|s| Target { id: s.name.clone(), name: s.name }).collect()
+        let names: Result<Vec<String>> = match kind {
+            TargetKind::Server => self.api.servers().await.map(|all| all.into_iter().map(|s| s.name).collect()),
+            TargetKind::Profile => self.api.profiles().await.map(|all| all.iter().map(|u| u.name().to_string()).collect()),
+            _ => return Vec::new(),
+        };
+        names.map_err(|e| tracing::warn!("plex {kind:?}: {e}")).unwrap_or_default().into_iter().map(|n| Target { id: n.clone(), name: n }).collect()
     }
 
     fn woke(&self) {
@@ -310,17 +331,19 @@ mod tests {
     #[test]
     fn what_plays_and_what_can_be_told_are_one_list() {
         let sessions: Vec<Item> = serde_json::from_value(json!([
-            { "ratingKey": "1", "type": "movie", "title": "A", "Player": { "machineIdentifier": "shield", "title": "SHIELD", "address": "192.168.1.28", "product": "Plex for Android (TV)", "state": "playing" } },
-            { "ratingKey": "2", "type": "movie", "title": "B", "Player": { "machineIdentifier": "web", "title": "Chrome", "product": "Plex Web", "state": "paused" } }
+            { "ratingKey": "1", "type": "movie", "title": "A", "User": { "id": "1", "title": "ann" }, "Player": { "machineIdentifier": "shield", "title": "SHIELD", "address": "192.168.1.28", "local": true, "product": "Plex for Android (TV)", "state": "playing" } },
+            { "ratingKey": "2", "type": "movie", "title": "B", "User": { "id": "7", "title": "bob" }, "Player": { "machineIdentifier": "web", "title": "Chrome", "address": "192.168.1.20", "local": false, "product": "Plex Web", "state": "paused" }, "Session": { "location": "wan" } }
         ])).unwrap();
         let clients: Vec<Client> = serde_json::from_value(json!([
             { "name": "SHIELD", "machineIdentifier": "shield", "address": "192.168.1.28", "product": "Plex for Android (TV)", "protocolCapabilities": "timeline,playback,navigation" },
             { "name": "Speaker", "machineIdentifier": "x", "protocolCapabilities": "timeline" }
         ])).unwrap();
-        let all = players(sessions.clone(), clients, |i, p| Playing::new(Title { id: i.rating_key.clone(), ..Default::default() }, p.state == "paused", 0.0));
+        let all = players(sessions.clone(), clients, |id| id == 1, |i, p| Playing::new(Title { id: i.rating_key.clone(), ..Default::default() }, p.state == "paused", 0.0));
         let of = |p: &Player| (p.name.clone(), p.is_tv, p.starts, p.playing.as_ref().map(|p| p.title.id.clone()));
         assert_eq!(all.iter().map(of).collect::<Vec<_>>(), [("SHIELD".into(), true, true, Some("1".into())), ("Chrome".into(), false, false, Some("2".into()))]);
-        let alone = players(sessions, Vec::new(), |_, _| Playing::new(Title::default(), false, 0.0));
+        let whose = |p: &Player| (p.viewers.join(","), p.mine, p.near, p.address.clone());
+        assert_eq!(all.iter().map(whose).collect::<Vec<_>>(), [("ann".into(), true, true, "192.168.1.28".into()), ("bob".into(), false, false, String::new())], "the address in another house says nothing here");
+        let alone = players(sessions, Vec::new(), |id| id == 1, |_, _| Playing::new(Title::default(), false, 0.0));
         assert!(alone.iter().all(|p| !p.starts && !p.obeys) && alone[0].is_tv, "one that does not offer it is not told over the network");
     }
 }

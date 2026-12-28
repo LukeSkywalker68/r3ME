@@ -1,10 +1,14 @@
 //! The devices with Silo open: those the server lists, which are on the remote's profile, and the TVs at home, whatever
-//! profile they are on. Which one the remote is about, and what it plays.
+//! profile they are on. Which one the remote is about, what it plays, and whose playback that is.
 
 use crate::lan::AtHome;
-use crate::wire::{Device, Snapshot};
+use crate::wire::{Device, Snapshot, Whose};
 use r3cui_sdk::spot::Spot;
+use std::collections::HashMap;
 use std::time::Instant;
+
+/// Whose playback the TVs at home show, by its session, as far as the server has told.
+pub type Known = HashMap<String, Whose>;
 
 /// What the server lists.
 #[derive(Debug, Clone, PartialEq)]
@@ -21,6 +25,8 @@ pub struct Roster {
     pub snapshot: Snapshot,
     pub at: Instant,
     home: Vec<AtHome>,
+    /// The profile the remote is on.
+    me: Whose,
 }
 
 fn alike(a: &str, b: &str) -> bool {
@@ -67,15 +73,21 @@ impl Device {
 }
 
 /// Which device the remote is for: the one named in its setup, or else the one the input on now is about, or else the one
-/// it was last used with, before others.
+/// it was last used with, before others. And whom it is for.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Choice {
     pub set: Option<String>,
     /// The box that the input on now has the buttons of, or is called after.
     pub watched: Option<Spot>,
+    /// That has Silo in front, so it is what is looked at, whichever device titles go to.
+    pub in_front: bool,
     pub last: Option<String>,
     /// Where Silo was last open at home.
     pub seen: Option<Spot>,
+    /// Whose playback is wanted, by the profile's name. `None` is the remote's own profile, and whoever is at the TV.
+    pub viewer: Option<String>,
+    /// What was started from here, by the device and the title: that is wanted on whatever profile it plays.
+    pub started: Option<(String, String)>,
 }
 
 /// Where a TV at home is.
@@ -84,9 +96,9 @@ pub fn spot_of(tv: &AtHome) -> Spot {
 }
 
 impl Roster {
-    /// The server's list with the TVs at home in it: one that is in both is one device. `None` while nothing is known
-    /// of either.
-    pub fn of(listed: Option<Listed>, home: Vec<AtHome>) -> Option<Self> {
+    /// The server's list, which is for the profile `own`, with the TVs at home in it: one that is in both is one device.
+    /// `None` while nothing is known of either.
+    pub fn of(listed: Option<Listed>, home: Vec<AtHome>, own: Whose, known: &Known) -> Option<Self> {
         if listed.is_none() && home.is_empty() {
             return None;
         }
@@ -105,7 +117,22 @@ impl Roster {
             device.hear(tv);
             snapshot.devices.push(device);
         }
-        Some(Self { snapshot, at, home })
+        for device in &mut snapshot.devices {
+            // The server lists those on the remote's profile. A TV may play for another one all the same, that lent it.
+            let listed = if device.is_listed() { own.clone() } else { Whose::Unknown };
+            device.whose = known.get(&device.session_id).cloned().unwrap_or(listed);
+        }
+        Some(Self { snapshot, at, home, me: own })
+    }
+
+    /// Whether it is the playback of the profile wanted: named in the setup, or else the remote's own.
+    pub fn is_ours(&self, device: &Device, choice: &Choice) -> bool {
+        let started = choice.started.as_ref().is_some_and(|(on, title)| device.is_called(on) && device.content_id == *title);
+        started || match (&choice.viewer, &device.whose) {
+            (Some(name), Whose::Of(_, whose)) => alike(name, whose),
+            (None, whose @ Whose::Of(..)) => *whose == self.me,
+            _ => false,
+        }
     }
 
     /// The TV itself, when it can be reached at home.
@@ -130,13 +157,23 @@ impl Roster {
 
     /// What Now Playing follows.
     pub fn playing(&self, choice: &Choice) -> Option<&Device> {
-        let playing = || self.nearest().filter(|d| d.plays());
-        if let Some(name) = &choice.set {
-            return playing().find(|d| d.is_called(name));
+        let ours = |d: &&Device| self.is_ours(d, choice);
+        // Where somebody is named it is theirs, or may be: the server does not tell everybody.
+        let wanted = |d: &&Device| d.plays() && (choice.viewer.is_none() || ours(d) || d.whose == Whose::Unknown);
+        let playing = || self.nearest().filter(wanted);
+        if let Some(on) = choice.watched.as_ref().filter(|_| choice.in_front || choice.set.is_none()) {
+            let there = playing().filter(|d| d.is_tv() && on.is(&d.spot())).min_by_key(|d| !ours(d));
+            if there.is_some() {
+                return there;
+            }
         }
-        let watched = choice.watched.as_ref().and_then(|on| playing().find(|d| d.is_tv() && on.is(&d.spot())));
-        let last = || choice.last.as_deref().and_then(|name| playing().find(|d| d.is_called(name)));
-        watched.or_else(last).or_else(|| playing().find(|d| d.is_tv())).or_else(|| playing().next())
+        if let Some(name) = &choice.set {
+            return playing().filter(|d| d.is_called(name)).min_by_key(|d| !ours(d));
+        }
+        let order = |d: &&Device| (!choice.last.as_deref().is_some_and(|name| d.is_called(name)), !d.is_tv());
+        let own = playing().filter(ours).min_by_key(order);
+        // Where it is about no TV in particular, anybody's at home is better than nothing.
+        own.or_else(|| playing().filter(|_| choice.watched.is_none()).min_by_key(order))
     }
 
     /// Where a title picked on the remote goes. A phone only when the setup names it: it asks whoever holds it first.
@@ -167,9 +204,17 @@ mod tests {
         Device { id: name.into(), name: name.into(), platform: platform.into(), session_id: if plays { "s".into() } else { String::new() }, ..Default::default() }
     }
 
+    fn ann() -> Whose {
+        Whose::Of("p1".into(), "Ann".into())
+    }
+
+    fn of(listed: Option<Listed>, home: Vec<AtHome>) -> Option<Roster> {
+        Roster::of(listed, home, ann(), &Known::new())
+    }
+
     fn roster(devices: Vec<Device>) -> Roster {
         let me = device("me", "android", false);
-        Roster::of(Some(Listed { snapshot: Snapshot { self_id: "me".into(), devices: [vec![me], devices].concat(), ..Default::default() }, at: Instant::now() }), vec![]).unwrap()
+        of(Some(Listed { snapshot: Snapshot { self_id: "me".into(), devices: [vec![me], devices].concat(), ..Default::default() }, at: Instant::now() }), vec![]).unwrap()
     }
 
     fn name(d: Option<&Device>) -> Option<&str> {
@@ -229,33 +274,57 @@ mod tests {
     #[cfg(feature = "testing")]
     #[tokio::test]
     async fn a_tv_at_home_is_there_whether_or_not_the_server_lists_it() {
-        assert!(Roster::of(None, vec![]).is_none());
+        assert!(of(None, vec![]).is_none());
         let shield = at_home("SHIELD", Some(("s1", "film-1"))).await;
-        let alone = Roster::of(None, vec![shield.clone()]).unwrap();
+        let alone = of(None, vec![shield.clone()]).unwrap();
         let playing = alone.playing(&Choice::default()).unwrap();
         assert_eq!((playing.name.as_str(), playing.content_id.as_str(), playing.is_tv(), playing.is_listed()), ("SHIELD", "film-1", true, false));
         assert!(alone.at_home(playing).is_some() && alone.only_home().is_some());
 
         let listed = |devices| Some(Listed { snapshot: Snapshot { devices, ..Default::default() }, at: Instant::now() });
         let idle = Device { file_id: "11".into(), ..device("Shield", "android_tv", false) };
-        let both = Roster::of(listed(vec![idle, device("Phone", "ios", true)]), vec![shield.clone()]).unwrap();
+        let both = of(listed(vec![idle, device("Phone", "ios", true)]), vec![shield.clone()]).unwrap();
         assert_eq!(both.others().count(), 2, "it is one device");
         let tv = both.target(&Choice::default()).unwrap();
         assert_eq!((tv.id.as_str(), tv.session_id.as_str(), tv.file_id.as_str()), ("Shield", "s1", ""), "the TV's own word is newer, and the file is the old title's");
 
         let same = Device { session_id: "s1".into(), file_id: "11".into(), ..device("Shield", "android_tv", true) };
         let other = Device { session_id: "s2".into(), ..device("SHIELD", "android_tv", true) };
-        let two = Roster::of(listed(vec![other, same]), vec![shield]).unwrap();
+        let two = of(listed(vec![other, same]), vec![shield]).unwrap();
         let homes: Vec<_> = two.others().map(|d| (d.session_id.as_str(), d.home.is_some(), d.file_id.as_str())).collect();
         assert_eq!(homes, [("s2", false, ""), ("s1", true, "11")], "of two by one name it is the one that plays the same");
 
-        let elsewhere = Roster::of(listed(vec![device("Attic", "tvos", true)]), vec![at_home("SHIELD", None).await]).unwrap();
+        let elsewhere = of(listed(vec![device("Attic", "tvos", true)]), vec![at_home("SHIELD", None).await]).unwrap();
         assert_eq!((name(elsewhere.target(&Choice::default())), name(elsewhere.playing(&Choice::default()))), (Some("Attic"), Some("Attic")), "one that plays is the one in use");
-        let idle = Roster::of(listed(vec![device("Attic", "tvos", false)]), vec![at_home("SHIELD", None).await]).unwrap();
+        let idle = of(listed(vec![device("Attic", "tvos", false)]), vec![at_home("SHIELD", None).await]).unwrap();
         assert_eq!(name(idle.target(&Choice::default())), Some("SHIELD"), "else the one at home");
 
-        let stopped = Roster::of(listed(vec![device("SHIELD", "android_tv", true)]), vec![at_home("SHIELD", None).await]).unwrap();
+        let stopped = of(listed(vec![device("SHIELD", "android_tv", true)]), vec![at_home("SHIELD", None).await]).unwrap();
         assert!(stopped.playing(&Choice::default()).is_none(), "the server has not heard yet");
+    }
+
+    #[cfg(feature = "testing")]
+    #[tokio::test]
+    async fn of_two_tvs_at_home_it_is_the_one_whose_profile_is_wanted() {
+        let homes = vec![at_home("SHIELD", Some(("s-kids", "film-1"))).await, at_home("Bedroom", Some(("s-ann", "film-2"))).await];
+        let whose = |id: &str, name: &str| Whose::Of(id.into(), name.into());
+        let known: Known = [("s-kids".to_string(), whose("p2", "Kids")), ("s-ann".into(), ann())].into();
+        let told = Roster::of(None, homes.clone(), ann(), &known).unwrap();
+        let auto = Choice::default();
+        assert_eq!(name(told.playing(&auto)), Some("Bedroom"), "one's own comes first");
+        let kids = Choice { viewer: Some("kids".into()), ..Default::default() };
+        assert_eq!(name(told.playing(&kids)), Some("SHIELD"));
+        assert_eq!(name(told.playing(&Choice { viewer: Some("Bob".into()), ..Default::default() })), None);
+        let at = |tv: &AtHome, c: Choice| Choice { watched: Some(spot_of(tv)), in_front: true, ..c };
+        assert_eq!(name(told.playing(&Choice { set: Some("Bedroom".into()), ..at(&homes[0], auto.clone()) })), Some("Bedroom"), "both are at one address here");
+        assert!(told.is_ours(told.playing(&kids).unwrap(), &kids) && !told.is_ours(told.playing(&kids).unwrap(), &auto));
+        let begun = Choice { started: Some(("shield".into(), "film-1".into())), ..Default::default() };
+        assert!(told.is_ours(told.playing(&kids).unwrap(), &begun), "what was started from here is wanted on any profile");
+
+        let untold = Roster::of(None, homes[..1].to_vec(), ann(), &Known::new()).unwrap();
+        assert_eq!((name(untold.playing(&auto)), name(untold.playing(&kids))), (Some("SHIELD"), Some("SHIELD")), "nobody said whose it is, so it may be");
+        let stranger = Roster::of(None, homes[..1].to_vec(), ann(), &[("s-kids".to_string(), Whose::Stranger)].into()).unwrap();
+        assert_eq!((name(stranger.playing(&auto)), name(stranger.playing(&kids))), (Some("SHIELD"), None), "somebody else at home is shown unless one is named");
     }
 
     #[test]

@@ -33,6 +33,7 @@ pub static FAKE_PAIRABLE: Spec = Spec {
     icon: "",
     fields: &[
         Field { key: FAKE_HOST, label: "Host", kind: FieldKind::Text, required: true, default: None },
+        VIEWER_FIELD,
         Field { key: FAKE_PAIRABLE_CREDENTIAL, label: "Credential", kind: FieldKind::Credential, required: false, default: None },
     ],
     provides: Provides { remote: true, ui: true, power: true, links: true, ..Provides::NOTHING },
@@ -62,7 +63,7 @@ pub static FAKE_DEVICE: Spec = Spec {
 pub static FAKE_OWN_KEYS: Spec = Spec { id: "fake-own-keys", name: "Own keys", trademark: Trademark::None, icon: "", fields: &[], address: None, provides: Provides { remote: true, source: true, power: true, own_keys: true, ..Provides::NOTHING }, pairing: None, many: false, taught: None, apps: &[] };
 
 /// A driver of an app that runs on boxes, as a media server's is.
-pub static FAKE_APP: Spec = Spec { id: "fake-app", name: "Films", trademark: Trademark::None, icon: "", fields: &[], address: None, provides: Provides { remote: true, ui: true, ..Provides::NOTHING }, pairing: None, many: false, taught: None, apps: &["org.example.films"] };
+pub static FAKE_APP: Spec = Spec { id: "fake-app", name: "Films", trademark: Trademark::None, icon: "", fields: &[VIEWER_FIELD], address: None, provides: Provides { remote: true, ui: true, ..Provides::NOTHING }, pairing: None, many: false, taught: None, apps: &["org.example.films"] };
 
 #[derive(Clone)]
 pub struct FakeDriver(Arc<Inner>);
@@ -87,6 +88,7 @@ struct Inner {
     under_way: watch::Sender<bool>,
     links: Mutex<Option<Arc<dyn Links>>>,
     opened: Mutex<Vec<String>>,
+    targets: Mutex<Vec<Target>>,
 }
 
 fn drain<T>(rx: &Mutex<mpsc::UnboundedReceiver<T>>) -> Vec<T> {
@@ -120,6 +122,7 @@ impl FakeDriver {
             under_way: watch::channel(false).0,
             links: Mutex::default(),
             opened: Mutex::default(),
+            targets: Mutex::default(),
         }))
     }
 
@@ -141,6 +144,11 @@ impl FakeDriver {
 
     pub fn set_stage(&self, s: Stage) {
         self.0.ui.0.send_replace(s);
+    }
+
+    /// What any field of it can point at.
+    pub fn set_targets(&self, targets: Vec<Target>) {
+        *self.0.targets.lock().unwrap() = targets;
     }
 
     /// The driver has renewed its credentials by itself.
@@ -295,6 +303,10 @@ impl Driver for FakeDriver {
     fn open_link(&self, link: &str) -> Option<r3cui_sdk::infrared::Answer<()>> {
         self.0.opened.lock().unwrap().push(link.to_string());
         Some(Box::pin(async { Ok(()) }))
+    }
+
+    fn targets(&self, _kind: TargetKind) -> Targets<'_> {
+        Box::pin(async { self.0.targets.lock().unwrap().clone() })
     }
 
     fn progress(&self) -> Option<watch::Receiver<Option<Progress>>> {

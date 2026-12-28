@@ -25,7 +25,7 @@ fn failed(e: &Error) -> PairError {
 
 impl SignIn {
     pub(crate) async fn start(base: String) -> Result<Self, PairError> {
-        let api = Api::new(Flavour::Jellyfin, base, shelf::http::uuid(), None, Login::default());
+        let api = Api::new(Flavour::Jellyfin, base, shelf::http::uuid(), None, Login::default(), None);
         match api.open::<bool>("GET", "/QuickConnect/Enabled", &[], None).await {
             Ok(true) => {}
             Ok(false) => return Err(PairError::Failed("Quick Connect is turned off on this server. Turn it on in Jellyfin's dashboard, or enter a user name and a password".into())),

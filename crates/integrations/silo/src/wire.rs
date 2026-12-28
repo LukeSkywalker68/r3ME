@@ -64,6 +64,15 @@ pub struct Profile {
     pub is_primary: bool,
 }
 
+/// Something that one of the account's profiles plays, as the household's first profile is told of it.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct HouseholdSession {
+    pub id: String,
+    pub profile_id: Option<String>,
+    pub profile_name: String,
+}
+
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct UserLibrary {
@@ -250,6 +259,20 @@ pub struct Device {
     /// Where it is reached at home, when it is a TV there. One the server does not list has no id.
     #[serde(skip)]
     pub home: Option<SocketAddr>,
+    /// Whose playback it is.
+    #[serde(skip)]
+    pub whose: Whose,
+}
+
+/// Whose playback something is.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Whose {
+    #[default]
+    Unknown,
+    /// A profile's of this account, by its id and its name.
+    Of(String, String),
+    /// Somebody's with another account on the server.
+    Stranger,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]

@@ -81,6 +81,8 @@ struct State {
     loans: Vec<String>,
     /// What a TV's code turns out to be for.
     code_is_for: String,
+    /// What the account's profiles play: the session, the profile's id and its name.
+    household: Vec<(String, String, String)>,
 }
 
 #[derive(Clone)]
@@ -105,7 +107,7 @@ impl FakeSilo {
         all.sort_by_key(|f| f.title.to_lowercase());
         let severance = Film { title: "Severance".into(), year: 2022, rating: 8.7, certificate: "TV-MA".into(), genres: vec!["Drama".into(), "Mystery".into()], plot: "Mark leads a team of office workers whose memories have been surgically divided between their work and personal lives.".into(), ..Default::default() };
         let shelves = [("1", "Movies", "movies"), ("2", "TV Shows", "series"), ("3", "Books", "ebooks")].map(|(id, name, kind)| Shelf { id: id.into(), name: name.into(), kind: kind.into(), picture: String::new() });
-        let state = State { films: all, shows: vec![severance], shelves: shelves.to_vec(), pictures, devices: vec![json!({ "id": "tv", "name": TV, "platform": "tvos" })], since: BTreeMap::new(), operations: vec![], commands: vec![], calls: vec![], approved: false, signed_out: false, access: 0, unsupported: vec![], asleep: false, pin: None, profile: String::new(), parts_fail: false, redis: true, code_sign_in: true, watchlist: 0, busy: None, proof: "proof".into(), heads: vec![], loans: vec![], code_is_for: "remote_playback".into() };
+        let state = State { films: all, shows: vec![severance], shelves: shelves.to_vec(), pictures, devices: vec![json!({ "id": "tv", "name": TV, "platform": "tvos" })], since: BTreeMap::new(), operations: vec![], commands: vec![], calls: vec![], approved: false, signed_out: false, access: 0, unsupported: vec![], asleep: false, pin: None, profile: String::new(), parts_fail: false, redis: true, code_sign_in: true, watchlist: 0, busy: None, proof: "proof".into(), heads: vec![], loans: vec![], code_is_for: "remote_playback".into(), household: Vec::new() };
         let this = Self { addr: listener.local_addr()?, state: Arc::new(Mutex::new(state)), revision: Arc::new(watch::channel(1).0) };
         tokio::spawn({
             let this = this.clone();
@@ -172,6 +174,11 @@ impl FakeSilo {
     /// From here on parts of a library beyond the first cannot be had, or can again.
     pub fn parts_fail(&self, yes: bool) {
         self.state().parts_fail = yes;
+    }
+
+    /// A session of one of the account's profiles.
+    pub fn plays_for(&self, session: &str, profile: &str, name: &str) {
+        self.state().household.push((session.into(), profile.into(), name.into()));
     }
 
     /// The profiles lent to TVs, each time one was.
@@ -301,7 +308,7 @@ impl FakeSilo {
                 self.state().profile = header("x-profile-id");
             }
             let proof = header("x-profile-token");
-            let locked = self.state().pin.is_some() && proof != self.state().proof && !path.starts_with("/profiles");
+            let locked = self.state().pin.is_some() && self.state().profile == "p1" && proof != self.state().proof && !path.starts_with("/profiles");
             if locked && !open { (403, json!({ "type": "https://siloserver.org/problems/profile_verification_required", "title": "PIN", "status": 403, "detail": "PIN" })) } else { self.answer(&method, &path, &query, &body).await }
         };
         let text = answer.to_string();
@@ -358,6 +365,12 @@ impl FakeSilo {
                 (200, json!({ "access_token": format!("access-{}", s.access), "refresh_token": "refresh-2", "expires_in": 28800 }))
             }
             ("GET", ["profiles"]) => (200, json!({ "items": [ { "id": "p2", "name": "Kids" }, { "id": "p1", "name": "Luke", "is_primary": true, "has_pin": self.state().pin.is_some() } ] })),
+            // For the first profile alone.
+            ("GET", ["profiles", "household", "sessions"]) if self.state().profile != "p1" || self.state().pin.is_some() => (403, json!({ "type": "https://siloserver.org/problems/permission_denied", "status": 403, "detail": "Not for this profile" })),
+            ("GET", ["profiles", "household", "sessions"]) => {
+                let all: Vec<Value> = self.state().household.iter().map(|(id, profile, name)| json!({ "id": id, "user_id": "7", "username": "luke", "profile_id": profile, "profile_name": name })).collect();
+                (200, json!({ "items": all }))
+            }
             ("POST", ["profiles", _, "verify-pin"]) => {
                 let right = self.state().pin.as_deref() == body["pin"].as_str();
                 (200, json!({ "valid": right, "profile_token": right.then_some(self.state().proof.clone()), "expires_at": null }))

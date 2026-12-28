@@ -211,10 +211,25 @@ impl Player {
         Some((links, place))
     }
 
-    /// The box the input on now is about.
-    pub(crate) fn watched(&self) -> Option<Spot> {
-        let boxes = self.links.lock().unwrap().as_ref()?.boxes();
-        boxes.into_iter().find(|b| b.watched).map(|b| b.spot())
+    /// The box the input on now is about, and whether it has Silo in front.
+    pub(crate) fn watched(&self) -> Option<(LinkBox, bool)> {
+        let links = self.links.lock().unwrap().clone()?;
+        let watched = links.boxes().into_iter().find(|b| b.watched)?;
+        let in_front = is_in_front(links.as_ref(), &watched);
+        Some((watched, in_front))
+    }
+
+    /// Where a device is. One that only the server knows, by a name that is no box's, may be the TV at the only box with
+    /// Silo in front.
+    pub(crate) fn spot_of(&self, device: &Device) -> Spot {
+        let own = device.spot();
+        let Some(links) = self.links.lock().unwrap().clone().filter(|_| device.home.is_none() && device.is_tv()) else { return own };
+        let boxes = links.boxes();
+        if boxes.iter().any(|b| b.spot().is(&own)) {
+            return own;
+        }
+        let mut in_front = boxes.iter().filter(|b| is_in_front(links.as_ref(), b));
+        in_front.next().filter(|_| in_front.next().is_none()).map_or(own, LinkBox::spot)
     }
 
     /// Has the box open Silo on the title, where the profile left it. `why` is what there is to say when there is no
@@ -335,6 +350,10 @@ impl Player {
         let found = tokio::time::timeout(within, roster.wait_for(|r| r.as_ref().is_some_and(&ok))).await.ok()?.ok()?.clone();
         found
     }
+}
+
+fn is_in_front(links: &dyn Links, on: &LinkBox) -> bool {
+    links.front(&on.id).is_some_and(|app| crate::driver::SPEC.speaks_for(&app.id))
 }
 
 /// The files to try, best first: the one named, else the one last watched, the one Silo recommends, and the rest.

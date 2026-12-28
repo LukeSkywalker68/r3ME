@@ -10,6 +10,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
 
+/// Whether two names are the same to people.
+pub fn alike(a: &str, b: &str) -> bool {
+    a.trim().to_lowercase() == b.trim().to_lowercase()
+}
+
 /// A device with the server's app open.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Player {
@@ -23,20 +28,34 @@ pub struct Player {
     pub starts: bool,
     /// It takes the rest: pause, stop, another place in the title, another track.
     pub obeys: bool,
+    /// Who is signed in there, by name, and who watches along; nobody before anyone is.
+    pub viewers: Vec<String>,
+    /// One of them is whom the remote is for.
+    pub mine: bool,
+    /// The server says that it is in the same house.
+    pub near: bool,
     pub playing: Option<Playing>,
 }
 
 impl Player {
-    fn is_at(&self, spot: &Spot) -> bool {
+    pub(crate) fn is_at(&self, spot: &Spot) -> bool {
         !self.address.is_empty() && self.address == spot.address
     }
 
-    fn is_called_like(&self, spot: &Spot) -> bool {
+    pub(crate) fn is_called_like(&self, spot: &Spot) -> bool {
         share_a_word(&self.name, &spot.name)
     }
 
-    fn is_called(&self, name: &str) -> bool {
-        self.name.trim().eq_ignore_ascii_case(name.trim())
+    pub(crate) fn is_called(&self, name: &str) -> bool {
+        alike(&self.name, name)
+    }
+
+    pub(crate) fn is_watched_by(&self, name: &str) -> bool {
+        self.viewers.iter().any(|v| alike(v, name))
+    }
+
+    pub(crate) fn plays(&self, title: &Title) -> bool {
+        self.playing.as_ref().is_some_and(|now| now.title.id == title.id)
     }
 
     /// The one of these places it is: by its address, or else by its name.
@@ -140,6 +159,8 @@ pub trait Server: Send + Sync + 'static {
     const PACE: Duration = Duration::from_secs(2);
     /// How long after the remote woke up it may still have to find out what plays. Until then, what played before stands.
     const WAKES_WITHIN: Duration = Duration::ZERO;
+    /// It lists a device with its app open also while that plays nothing.
+    const LISTS_IDLE: bool = true;
 
     fn spec(&self) -> &'static Spec;
 
@@ -192,7 +213,12 @@ pub trait Server: Send + Sync + 'static {
         None
     }
 
-    /// What a field of its setup can point at. The players are not asked of it.
+    /// The people who use it, by name, whom the remote is for first. One who may not know is told of nobody.
+    fn viewers(&self) -> impl Future<Output = Vec<String>> + Send {
+        async { Vec::new() }
+    }
+
+    /// What a field of its setup can point at. The players and the viewers are not asked of it.
     fn targets(&self, _kind: TargetKind) -> impl Future<Output = Vec<Target>> + Send {
         async { Vec::new() }
     }
@@ -207,94 +233,15 @@ pub trait Server: Send + Sync + 'static {
     fn rest(&self) {}
 }
 
-/// Which device the remote is about: the one the setup names, itself or by the box it is on, or else the one at the box
-/// that the input on now is about, or else the one it was last used with, before others.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Choice {
-    pub set: Option<String>,
-    pub at: Option<Spot>,
-    pub watched: Option<Spot>,
-    pub last: Option<String>,
-}
-
-impl Choice {
-    fn find<'a>(&self, spot: &Spot, mut these: impl Iterator<Item = &'a Player> + Clone) -> Option<&'a Player> {
-        these.clone().find(|p| p.is_at(spot)).or_else(|| these.find(|p| p.is_called_like(spot)))
-    }
-
-    /// What Now Playing follows.
-    pub fn playing<'a>(&self, players: &'a [Player]) -> Option<&'a Player> {
-        let playing = || players.iter().filter(|p| p.playing.is_some());
-        if let Some(name) = &self.set {
-            return playing().find(|p| p.is_called(name));
-        }
-        if let Some(spot) = &self.at {
-            return self.find(spot, playing());
-        }
-        let watched = self.watched.as_ref().and_then(|spot| self.find(spot, playing()));
-        let last = || self.last.as_deref().and_then(|name| playing().find(|p| p.is_called(name)));
-        watched.or_else(last).or_else(|| playing().find(|p| p.is_tv)).or_else(|| playing().next())
-    }
-
-    /// Where a title picked on the remote goes: a TV, or what the setup names. With an input on that is about one box, no
-    /// other TV will do: it may be in another room.
-    pub fn target<'a>(&self, players: &'a [Player]) -> Option<&'a Player> {
-        let ready = || players.iter().filter(|p| p.starts);
-        if let Some(name) = &self.set {
-            return ready().find(|p| p.is_called(name));
-        }
-        let tvs = || ready().filter(|p| p.is_tv);
-        if let Some(spot) = self.at.as_ref().or(self.watched.as_ref()) {
-            return self.find(spot, tvs());
-        }
-        let last = self.last.as_deref().and_then(|name| tvs().find(|p| p.is_called(name)));
-        last.or_else(|| tvs().find(|p| p.playing.is_some())).or_else(|| tvs().next())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn player(name: &str, address: &str, is_tv: bool, plays: bool) -> Player {
-        let playing = plays.then(|| Playing::new(Title::default(), false, 0.0));
-        Player { id: name.into(), name: name.into(), address: address.into(), is_tv, starts: true, obeys: true, playing }
-    }
-
-    fn name(p: Option<&Player>) -> Option<&str> {
-        p.map(|p| p.name.as_str())
-    }
-
     #[test]
-    fn a_tv_comes_before_a_phone_and_the_last_one_used_before_another() {
-        let all = [player("Phone", "", false, true), player("Bedroom", "", true, true), player("Living room", "", true, false)];
-        let auto = Choice::default();
-        assert_eq!((name(auto.playing(&all)), name(auto.target(&all))), (Some("Bedroom"), Some("Bedroom")));
-        let last = Choice { last: Some("Living room".into()), ..Default::default() };
-        assert_eq!((name(last.playing(&all)), name(last.target(&all))), (Some("Bedroom"), Some("Living room")));
-        assert_eq!((name(auto.playing(&all[..1])), name(auto.target(&all[..1]))), (Some("Phone"), None), "a phone is not picked by itself");
-        let set = Choice { set: Some("phone".into()), ..Default::default() };
-        assert_eq!((name(set.playing(&all)), name(set.target(&all))), (Some("Phone"), Some("Phone")));
-    }
-
-    #[test]
-    fn the_box_of_the_input_on_now_is_told_by_its_address_or_else_by_its_name() {
-        let on = Choice { watched: Some(Spot::new("192.168.1.28", "Nvidia Shield")), last: Some("Bedroom".into()), ..Default::default() };
-        let all = [player("SHIELD", "192.168.1.99", true, true), player("Bedroom", "", true, true), player("Den", "192.168.1.28", true, true)];
-        assert_eq!((name(on.playing(&all)), name(on.target(&all))), (Some("Den"), Some("Den")), "of two that could be it, the one at its address");
-        assert_eq!(name(on.target(&all[..2])), Some("SHIELD"), "the server may hear it from something in between");
-        assert_eq!((name(on.playing(&all[1..2])), name(on.target(&all[1..2]))), (Some("Bedroom"), None), "what plays elsewhere is shown, and a title does not start there");
-        let set = Choice { at: Some(Spot::new("192.168.1.28", "Nvidia Shield")), last: Some("Bedroom".into()), ..Default::default() };
-        assert_eq!((name(set.playing(&all[1..2])), name(set.playing(&all))), (None, Some("Den")), "a box the setup names is the only one");
+    fn a_player_is_placed_by_its_address_or_else_by_its_name() {
         let spots = [Spot::new("192.168.1.20", "Apple TV"), Spot::new("192.168.1.28", "Nvidia Shield")];
-        assert_eq!(all[2].place(&spots, Clone::clone), Some(&spots[1]));
-        assert_eq!(all[1].place(&spots, Clone::clone), None);
-    }
-
-    #[test]
-    fn one_that_takes_no_title_is_no_place_for_one() {
-        let deaf = Player { starts: false, ..player("SHIELD", "", true, true) };
-        assert_eq!((name(Choice::default().playing(std::slice::from_ref(&deaf))), name(Choice::default().target(std::slice::from_ref(&deaf)))), (Some("SHIELD"), None));
+        let of = |name: &str, address: &str| Player { name: name.into(), address: address.into(), ..Default::default() }.place(&spots, Clone::clone).cloned();
+        assert_eq!((of("Den", "192.168.1.28"), of("SHIELD", ""), of("Bedroom", "")), (Some(spots[1].clone()), Some(spots[1].clone()), None));
     }
 
     #[test]

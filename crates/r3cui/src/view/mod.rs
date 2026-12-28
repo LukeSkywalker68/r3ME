@@ -377,6 +377,7 @@ pub(crate) fn apply_now(app: &AppWindow, m: &Model) {
     app.global::<Playback>().set_staged(m.staged);
     app.global::<Playback>().set_title(m.title.as_str().into());
     app.global::<Playback>().set_sub(m.media_sub.as_str().into());
+    app.global::<Playback>().set_viewer(m.viewer.as_str().into());
     app.global::<Playback>().set_paused(m.paused);
     let known = m.duration > 0.0;
     let times = known.then(|| playback_times(m.position, m.duration, now, ::clock::state().h24));

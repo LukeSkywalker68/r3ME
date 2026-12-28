@@ -13,6 +13,8 @@ pub mod field {
     pub const SERVER: &str = "server";
     pub const USER: &str = "user";
     pub const PASSWORD: &str = "password";
+    /// Whose library it is, when that is not the one who signs in.
+    pub const PROFILE: &str = "profile";
     pub const TOKEN: &str = "token";
     pub const USER_ID: &str = "user_id";
     /// The account the token was made with.
@@ -27,6 +29,7 @@ const fn hidden(key: &'static str, label: &'static str) -> Field {
 
 const SERVER: Field = Field { key: field::SERVER, label: "Address", kind: FieldKind::Url, required: true, default: None };
 const PASSWORD: Field = Field { key: field::PASSWORD, label: "Password", kind: FieldKind::Secret, required: false, default: None };
+const PROFILE: Field = Field { key: field::PROFILE, label: "Profile", kind: FieldKind::Target(TargetKind::Profile), required: false, default: None };
 const PROVIDES: Provides = Provides { remote: true, ui: true, ..Provides::NOTHING };
 
 pub static JELLYFIN: Spec = Spec {
@@ -39,7 +42,9 @@ pub static JELLYFIN: Spec = Spec {
         SERVER,
         Field { key: field::USER, label: "User name", kind: FieldKind::Text, required: false, default: None },
         PASSWORD,
+        PROFILE,
         PLAY_ON_FIELD,
+        VIEWER_FIELD,
         SEEN_FIELD,
         hidden(field::TOKEN, "Token"),
         hidden(field::USER_ID, "User"),
@@ -65,7 +70,9 @@ pub static EMBY: Spec = Spec {
         SERVER,
         Field { key: field::USER, label: "User name", kind: FieldKind::Text, required: true, default: None },
         PASSWORD,
+        PROFILE,
         PLAY_ON_FIELD,
+        VIEWER_FIELD,
         SEEN_FIELD,
         hidden(field::TOKEN, "Token"),
         hidden(field::USER_ID, "User"),
@@ -106,7 +113,7 @@ pub fn start(flavour: Flavour, setup: &DriverEntry) -> Shelf {
         Shelf::idle(spec, missing)
     } else {
         let device = setup.text(field::DEVICE).unwrap_or_else(uuid);
-        Shelf::start(Library::new(spec, Api::new(flavour, base, device, account, login)), setup)
+        Shelf::start(Library::new(spec, Api::new(flavour, base, device, account, login, setup.text(field::PROFILE))), setup)
     };
     if flavour == Flavour::Jellyfin { shelf.with_pairing(by_code) } else { shelf }
 }

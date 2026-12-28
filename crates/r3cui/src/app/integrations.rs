@@ -338,7 +338,7 @@ fn automatic() -> &'static str {
 /// What a field left empty does: a driver finds its own profile and player, and goes without anything else.
 fn unset(kind: FieldKind) -> &'static str {
     match kind {
-        FieldKind::Target(TargetKind::Profile | TargetKind::Server | TargetKind::MediaPlayer | TargetKind::Emitter) => automatic(),
+        FieldKind::Target(TargetKind::Profile | TargetKind::Viewer | TargetKind::Server | TargetKind::MediaPlayer | TargetKind::Emitter) => automatic(),
         _ => i18n::tr("None"),
     }
 }
@@ -369,6 +369,7 @@ fn field_label(f: &Field) -> &'static str {
         "Profile" => i18n::tr("Profile"),
         "Profile PIN" => i18n::tr("Profile PIN"),
         "Play on" => i18n::tr("Play on"),
+        "Now Playing shows" => i18n::tr("Now Playing shows"),
         "Name" => i18n::tr("Name"),
         "Send from" => i18n::tr("Send from"),
         "Global Caché address" => i18n::tr("Global Caché address"),
@@ -1984,7 +1985,28 @@ mod tests {
         let (mut host, mut ui) = pairable();
         tap(&mut ui, &mut host, manage_row());
         tap(&mut ui, &mut host, "Pairable");
-        assert_eq!(labels(&ui.page(&host)), ["Host", "Pair", "Remove Pairable"]);
+        assert_eq!(labels(&ui.page(&host)), ["Host", "Now Playing shows", "Pair", "Remove Pairable"]);
+    }
+
+    #[tokio::test]
+    async fn whose_playback_a_box_shows_is_found_out_until_somebody_is_picked() {
+        let (mut host, mut ui) = pairable();
+        tap(&mut ui, &mut host, manage_row());
+        tap(&mut ui, &mut host, "Pairable");
+        let value = |ui: &Integrations, host: &Host| ui.page(host).rows[1].value.clone();
+        assert_eq!(value(&ui, &host), automatic());
+        let effect = tap(&mut ui, &mut host, "Now Playing shows");
+        assert_eq!(effect, Effect::Load { driver: "fake-pairable".into(), kind: TargetKind::Viewer });
+        let person = |name: &str| Target { id: name.into(), name: name.into() };
+        ui.targets_loaded("fake-pairable", TargetKind::Viewer, vec![person("Ann"), person("Kids")]);
+        assert_eq!(labels(&ui.page(&host)), [automatic(), "Ann", "Kids"]);
+        tap(&mut ui, &mut host, "Kids");
+        assert_eq!(value(&ui, &host), "Kids");
+        tap(&mut ui, &mut host, "Now Playing shows");
+        ui.targets_loaded("fake-pairable", TargetKind::Viewer, vec![person("Ann"), person("Kids")]);
+        assert!(ui.page(&host).rows[2].checked);
+        tap(&mut ui, &mut host, automatic());
+        assert_eq!(value(&ui, &host), automatic());
     }
 
     #[tokio::test]

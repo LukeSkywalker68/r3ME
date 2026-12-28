@@ -1,11 +1,11 @@
 //! Starting titles on a TV, and telling it to pause and the like: through the server where its app listens to that, and
 //! else by the TV's own box, which opens links and takes keys.
 
-use crate::driver::plays;
+use crate::choice::Choice;
 use crate::follow::{Follower, Heard};
-use crate::server::{Choice, Command, Link, Opens, Player, Server, Where};
+use crate::server::{alike, Command, Link, Opens, Player, Server, Where};
 use crate::title::Title;
-use r3cui_sdk::api::{LinkBox, Links, RemoteKey};
+use r3cui_sdk::api::{LinkBox, Links, Media, RemoteKey, Showing};
 use r3cui_sdk::spot::{share_a_word, Spot};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -28,10 +28,10 @@ const ASKED_FOR: Duration = Duration::from_secs(120);
 const APPLE: &str = "appletv";
 
 /// How starting a title went, when it went well.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Started {
-    /// It plays on the device of this name.
-    On(String),
+    /// It plays on this device.
+    On(Box<Player>),
     /// The TV was told, and there is no way to see what became of it.
     Told(String),
     /// Nothing came of what the user was asked for.
@@ -91,13 +91,8 @@ impl<S: Server> Play<S> {
         all
     }
 
-    /// The box the input on now is about.
-    pub(crate) fn watched(&self) -> Option<Spot> {
-        self.boxes().iter().find(|b| b.watched).map(LinkBox::spot)
-    }
-
     /// Whether the app is in front on a box.
-    fn is_on(&self, id: &str) -> bool {
+    pub(crate) fn is_on(&self, id: &str) -> bool {
         let Some(app) = self.links().and_then(|l| l.front(id)).filter(|app| self.server.spec().speaks_for(&app.id)) else { return false };
         self.seen.lock().unwrap().insert(id.into(), app.id);
         true
@@ -108,10 +103,28 @@ impl<S: Server> Play<S> {
         self.server.link(title, Where { is_apple: on.id == APPLE, app: app.as_deref() })
     }
 
-    /// The box a player is on: by its address or its name, or else the only one with the app in front.
-    pub(crate) fn box_of(&self, player: &Player) -> Option<LinkBox> {
+    /// Keeps up with what a box shows, for as long as that is held.
+    pub(crate) fn look(&self, id: &str) -> Option<Showing> {
+        self.links()?.look(id)
+    }
+
+    /// What a box says it plays. An app that does not say goes by its own name, which tells nothing.
+    pub(crate) fn said(&self, id: &str, showing: &Showing) -> Option<Media> {
+        let app = self.links()?.front(id)?;
+        let stage = showing.stage.borrow();
+        stage.media.clone().filter(|m| !m.title.is_empty() && !alike(&m.title, &app.name))
+    }
+
+    /// The box a player is on: the one looked at if it is there, or else the one at its address. One of ours, or at home,
+    /// may also go by a box's name, or be on the only one with the app in front.
+    pub(crate) fn box_of(&self, player: &Player, choice: &Choice, players: &[Player]) -> Option<LinkBox> {
         let boxes = self.boxes();
-        player.place(&boxes, LinkBox::spot).or_else(|| only(&boxes, |b| self.is_on(&b.id))).cloned()
+        let looked_at = || boxes.iter().find(|b| choice.place.as_ref() == Some(&b.spot())).filter(|_| choice.is_there(player, players));
+        let at = || boxes.iter().find(|b| player.is_at(&b.spot()));
+        let like = || boxes.iter().find(|b| player.is_called_like(&b.spot())).filter(|_| choice.is_known(player));
+        // One that says it plays something else is not it.
+        let front = || only(&boxes, |b| self.is_on(&b.id)).filter(|_| player.is_tv && choice.said.is_none() && choice.is_known(player));
+        looked_at().or_else(at).or_else(like).or_else(front).cloned()
     }
 
     /// Remembers where the app is used, for when it is open nowhere.
@@ -131,7 +144,7 @@ impl<S: Server> Play<S> {
     fn place(&self, choice: &Choice) -> Option<(Arc<dyn Links>, LinkBox)> {
         let (links, boxes) = (self.links()?, self.boxes());
         let at = |spot: &Spot| only(&boxes, |b| b.spot() == *spot).or_else(|| only(&boxes, |b| b.spot().is(spot)));
-        let set = choice.at.as_ref().and_then(at).or_else(|| choice.set.as_deref().and_then(|name| only(&boxes, |b| share_a_word(&b.name, name))));
+        let set = choice.to.as_ref().and_then(at).or_else(|| choice.named.as_deref().and_then(|name| only(&boxes, |b| share_a_word(&b.name, name))));
         let last = || self.last.borrow().as_ref().and_then(at);
         let found = set.or_else(|| only(&boxes, |b| b.watched)).or_else(|| only(&boxes, |b| self.is_on(&b.id))).or_else(last).or_else(|| only(&boxes, |_| true));
         found.cloned().map(|on| (links, on))
@@ -139,7 +152,7 @@ impl<S: Server> Play<S> {
 
     /// What to do while the app is open nowhere and no box can be told to open it.
     fn nowhere(&self, choice: &Choice) -> String {
-        let (app, on) = (self.app(), choice.set.as_deref().unwrap_or("your TV"));
+        let (app, on) = (self.app(), choice.named.as_deref().unwrap_or("your TV"));
         if self.boxes().is_empty() {
             return format!("Open {app} on {on} first. To have it opened from here, add the TV's box under Integrations.");
         }
@@ -168,6 +181,10 @@ impl<S: Server> Play<S> {
         if link.address.is_empty() {
             return Err(format!("Open {} on {} first", self.app(), on.name));
         }
+        // Open there for somebody the server knows and this remote does not: one of that name may be in any house.
+        if link.opens == Opens::App && self.is_on(&on.id) && ready.as_ref().is_some_and(|p| choice.stranger(p).is_some()) {
+            return Err(format!("Who is on {}? Pick them under Integrations, {}, Now Playing shows.", on.name, self.app()));
+        }
         tell(News::Say(format!("Opening {} on {}…", self.app(), on.name)));
         tracing::info!("{}: {} by its link on {}", self.server.spec().id, title.id, on.name);
         links.open(&on.id, &link.address).ok_or_else(|| self.nowhere(choice))?.await?;
@@ -175,8 +192,8 @@ impl<S: Server> Play<S> {
         if link.opens == Opens::Title && !self.follows() {
             return Ok(Started::Told(format!("{} was told to play it", on.name)));
         }
-        let plays = |p: &[Player]| plays(p, title).is_some();
-        let ready = |p: &[Player]| if link.opens == Opens::App { choice.target(p).is_some() } else { plays(p) };
+        let plays = |p: &[Player]| p.iter().find(|p| p.plays(title) && choice.may_be(p, &on.spot())).cloned();
+        let ready = |p: &[Player]| if link.opens == Opens::App { choice.target(p).is_some() } else { plays(p).is_some() };
         let mut found = None;
         if link.opens != Opens::Page {
             found = self.follower.until(OPEN_WITHIN, ready).await;
@@ -189,13 +206,11 @@ impl<S: Server> Play<S> {
             tell(News::Asks { on: on.id.clone(), what });
             found = self.follower.until(ASKED_FOR, ready).await;
         }
-        match found {
-            None => Ok(Started::Left),
-            Some(players) => match choice.target(&players).filter(|_| link.opens == Opens::App) {
-                Some(target) => self.start_on(target, title).await,
-                None => Ok(Started::On(on.name)),
-            },
+        let Some(players) = found else { return Ok(Started::Left) };
+        if let Some(target) = choice.target(&players).filter(|_| link.opens == Opens::App) {
+            return self.start_on(target, title).await;
         }
+        Ok(plays(&players).map_or(Started::Left, |p| Started::On(Box::new(p))))
     }
 
     async fn start_on(&self, target: &Player, title: &Title) -> Result<Started, String> {
@@ -203,10 +218,10 @@ impl<S: Server> Play<S> {
         tracing::info!("{}: {} on {}", self.server.spec().id, title.id, target.name);
         self.server.start(target, title, from).await.map_err(|e| e.to_string())?;
         self.follower.look();
-        match self.follower.until(START_WITHIN, |p| plays(p, title).is_some()).await {
-            Some(_) => Ok(Started::On(target.name.clone())),
-            None => Err(format!("{} did not start it", target.name)),
-        }
+        let started = |p: &&Player| p.plays(title) && (p.id == target.id || alike(&p.name, &target.name));
+        let players = self.follower.until(START_WITHIN, |p| p.iter().any(|p| started(&p))).await;
+        let there = players.as_ref().and_then(|p| p.iter().find(started));
+        there.map(|p| Started::On(Box::new(p.clone()))).ok_or_else(|| format!("{} did not start it", target.name))
     }
 
     /// The user has gone to this input: opens the app on the TV too, unless it is open there. Without a box to do that,
@@ -214,8 +229,7 @@ impl<S: Server> Play<S> {
     pub(crate) async fn open_app(&self, choice: &Choice, say: impl Fn(String)) -> Result<(), String> {
         let _following = self.follower.busy();
         let Some((links, on)) = self.place(choice) else { return Ok(()) };
-        let is_open = |p: &[Player]| choice.target(p).is_some() || choice.playing(p).is_some_and(|p| p.is_tv);
-        if self.is_on(&on.id) || self.follower.ask(PLAYERS_SOON).await.is_some_and(|p| is_open(&p)) {
+        if self.is_on(&on.id) || self.follower.ask(PLAYERS_SOON).await.is_some_and(|p| choice.is_open(&p)) {
             return Ok(());
         }
         let link = self.link(None, &on);
@@ -224,7 +238,8 @@ impl<S: Server> Play<S> {
         opening.await
     }
 
-    pub(crate) async fn tell(&self, player: &Player, command: Command) -> Result<(), String> {
+    /// `on` is the box it is on, if it is on one.
+    pub(crate) async fn tell(&self, player: &Player, on: Option<LinkBox>, command: Command) -> Result<(), String> {
         if player.obeys {
             return self.server.tell(player, command).await.map_err(|e| e.to_string());
         }
@@ -233,7 +248,7 @@ impl<S: Server> Play<S> {
             Command::Stop => RemoteKey::Stop,
             Command::Seek(_) | Command::Audio(_) | Command::Subtitle(_) => return Ok(()),
         };
-        let pressed = self.box_of(player).is_some_and(|b| self.press(&b.id, key));
+        let pressed = on.is_some_and(|b| self.press(&b.id, key));
         pressed.then_some(()).ok_or_else(|| format!("{} cannot be told from here", player.name))
     }
 

@@ -652,6 +652,10 @@ msgid "Now playing"
 msgstr "Most játszott"
 
 #: ui/stage/playing-screen.slint
+msgid "{} is watching"
+msgstr "{} nézi"
+
+#: ui/stage/playing-screen.slint
 msgid "{}  ·  paused"
 msgstr "{}  ·  szüneteltetve"
 
@@ -934,6 +938,10 @@ msgstr "Profil PIN-kódja"
 #: src/app/integrations.rs
 msgid "Play on"
 msgstr "Lejátszás itt"
+
+#: src/app/integrations.rs
+msgid "Now Playing shows"
+msgstr "Kinek a lejátszása"
 
 #: src/app/integrations.rs
 msgid "Send from"

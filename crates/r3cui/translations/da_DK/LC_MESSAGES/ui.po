@@ -652,6 +652,10 @@ msgid "Now playing"
 msgstr "Afspilles nu"
 
 #: ui/stage/playing-screen.slint
+msgid "{} is watching"
+msgstr "{} ser nu"
+
+#: ui/stage/playing-screen.slint
 msgid "{}  ·  paused"
 msgstr "{}  ·  sat på pause"
 
@@ -934,6 +938,10 @@ msgstr "Profilens pinkode"
 #: src/app/integrations.rs
 msgid "Play on"
 msgstr "Afspil på"
+
+#: src/app/integrations.rs
+msgid "Now Playing shows"
+msgstr "Viser afspilning for"
 
 #: src/app/integrations.rs
 msgid "Send from"

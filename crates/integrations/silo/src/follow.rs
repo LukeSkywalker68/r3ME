@@ -5,8 +5,8 @@
 use crate::api::{Api, Error, DEVICE_NAME, TIMEOUT};
 use crate::lan::{AtHome, Find, Lan};
 use shelf::need::{Busy, Count, Need};
-use crate::roster::{Listed, Roster};
-use crate::wire::Snapshot;
+use crate::roster::{Known, Listed, Roster};
+use crate::wire::{Snapshot, Whose};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -22,6 +22,10 @@ const FORGET_AFTER: usize = 3;
 const RETRY: [u64; 5] = [1, 2, 5, 10, 30];
 /// A server that cannot follow devices (it has no Redis) is asked again this seldom.
 const UNABLE: Duration = Duration::from_secs(300);
+
+/// How long after one that was missing, or after a failure, the household's playback is read again.
+const MISSED: Duration = Duration::from_secs(3);
+const LATER: Duration = Duration::from_secs(20);
 
 /// How the last poll went.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -52,7 +56,9 @@ impl Follower {
         let lan = Lan::start(find, &need);
         let (listed, link) = (Arc::new(watch::channel(None).0), Arc::<watch::Sender<Link>>::default());
         let (roster_tx, roster) = watch::channel(None);
-        tokio::spawn(join(listed.subscribe(), lan.tvs(), roster_tx));
+        let (known_tx, known) = watch::channel(Known::new());
+        tokio::spawn(join(api.clone(), listed.subscribe(), lan.tvs(), known, roster_tx));
+        tokio::spawn(tell_apart(api.clone(), lan.tvs(), known_tx));
         tokio::spawn(Poll { api: api.clone(), listed: listed.clone(), link: link.clone() }.run(need.watch()));
         Self { api, lan, listed, roster, link, need }
     }
@@ -102,9 +108,9 @@ async fn sync(api: &Api, revision: i64, wait: Duration) -> crate::Result<Snapsho
 }
 
 /// Makes one roster of what the server lists and of the TVs at home, whenever either changes.
-async fn join(mut listed: watch::Receiver<Option<Listed>>, mut tvs: watch::Receiver<Vec<AtHome>>, roster: watch::Sender<Option<Roster>>) {
+async fn join(api: Api, mut listed: watch::Receiver<Option<Listed>>, mut tvs: watch::Receiver<Vec<AtHome>>, mut known: watch::Receiver<Known>, roster: watch::Sender<Option<Roster>>) {
     loop {
-        let now = Roster::of(listed.borrow_and_update().clone(), tvs.borrow_and_update().clone());
+        let now = Roster::of(listed.borrow_and_update().clone(), tvs.borrow_and_update().clone(), api.acting().whose(), &known.borrow_and_update());
         roster.send_if_modified(|r| {
             let news = now.is_some() || r.is_some();
             *r = now;
@@ -113,10 +119,53 @@ async fn join(mut listed: watch::Receiver<Option<Listed>>, mut tvs: watch::Recei
         let more = tokio::select! {
             r = listed.changed() => r.is_ok(),
             r = tvs.changed() => r.is_ok(),
+            r = known.changed() => r.is_ok(),
             () = roster.closed() => false,
         };
         if !more {
             return;
+        }
+    }
+}
+
+/// Finds out whose playback a TV at home shows, once for each thing it plays: it does not say so itself, and the server
+/// tells the household's first profile.
+async fn tell_apart(api: Api, mut tvs: watch::Receiver<Vec<AtHome>>, known: watch::Sender<Known>) {
+    let (mut missed, mut quiet) = (HashSet::new(), Instant::now());
+    loop {
+        let playing: HashSet<String> = tvs.borrow_and_update().iter().filter_map(|tv| tv.playing.as_ref()?.state.session_id.clone()).filter(|id| !id.is_empty()).collect();
+        missed.retain(|id| playing.contains(id));
+        let unknown: Vec<&String> = playing.iter().filter(|id| !known.borrow().contains_key(*id)).collect();
+        if !unknown.is_empty() && Instant::now() >= quiet {
+            match api.household().await {
+                Ok(all) => {
+                    let mut now: Known = known.borrow().iter().filter(|(id, _)| playing.contains(*id)).map(|(id, whose)| (id.clone(), whose.clone())).collect();
+                    now.extend(all.into_iter().filter_map(|s| Some((s.id, Whose::Of(s.profile_id?, s.profile_name)))));
+                    for id in unknown.iter().filter(|id| !now.contains_key(**id)).copied().collect::<Vec<_>>() {
+                        // One that has only just begun may not be listed yet.
+                        if missed.insert(id.clone()) {
+                            quiet = Instant::now() + MISSED;
+                        } else {
+                            now.insert(id.clone(), Whose::Stranger);
+                        }
+                    }
+                    known.send_if_modified(|k| {
+                        let news = *k != now;
+                        *k = now;
+                        news
+                    });
+                }
+                Err(e) => {
+                    tracing::info!("silo: whose playback it is: {e}");
+                    quiet = Instant::now() + if e.is_unable() { UNABLE } else { LATER };
+                }
+            }
+        }
+        let waits = playing.iter().any(|id| !known.borrow().contains_key(id));
+        tokio::select! {
+            r = tvs.changed() => if r.is_err() { return },
+            () = tokio::time::sleep_until(quiet.into()), if waits => {}
+            () = known.closed() => return,
         }
     }
 }
