@@ -160,11 +160,13 @@ pub(crate) fn own_mark(host: &Host, input: &Input) -> &'static str {
 }
 
 /// An input as the screen shows it: with the mark and colour the user gave it, or else the mark of the driver in its
-/// slots, or else one found from its name.
-pub(crate) fn entry(host: &Host, input: Input) -> InputEntry {
+/// slots, or else one found from its name. `on` is the one r3cui is on, while that is on: a device that can have several
+/// on at once says which.
+pub(crate) fn entry(host: &Host, input: Input, on: Option<&str>) -> InputEntry {
+    let on = host.is_on(&input).unwrap_or(on == Some(input.id.as_str()));
     let icon = input.icon.as_deref().and_then(|i| host.modules().mark(i)).map_or_else(|| own_mark(host, &input), |m| m.path);
     let colour = input.colour.as_deref().and_then(swatch::by_id);
-    InputEntry { id: input.id, name: input.name, icon, colour }
+    InputEntry { id: input.id, name: input.name, icon, colour, on }
 }
 
 pub(crate) fn no_inputs(host: &Host, links_down: bool) -> NoInputs {
@@ -431,5 +433,30 @@ mod tests {
         for unfinished in [Health::NotSetUp, Health::NotPaired] {
             assert_eq!(reach(bound(unfinished), true), Reach::Source(bound(unfinished).unwrap()));
         }
+    }
+
+    /// Several activities may be on; of a receiver's inputs, and of those made by hand, it is the one r3cui is on.
+    #[tokio::test]
+    async fn an_input_says_whether_it_is_on() {
+        use host::testing::{Fakes, FAKE_DEVICE, FAKE_OWN_KEYS};
+        use host::{Binding, Modules};
+        let fakes = Fakes::default();
+        let of = |kind: &str| {
+            let mut m = Modules::default();
+            m.add_driver(kind, Default::default());
+            m.bind(Role::Source, Some(Binding { driver: kind.into(), target: kind.into() }));
+            m.add_input("By hand", None, None).unwrap();
+            let host = Host::new(fakes.registry(), m);
+            fakes.get(kind).set_sources(Sources { current: "Film".into(), list: vec!["Film".into(), "Music".into(), "TV".into()] });
+            host
+        };
+        let on = |host: &Host, now: Option<&str>| host.inputs().into_iter().map(|i| entry(host, i, now)).filter(|i| i.on).map(|i| i.name).collect::<Vec<_>>();
+        let activities = of(FAKE_OWN_KEYS.id);
+        fakes.get(FAKE_OWN_KEYS.id).set_inputs_on(&["Music", "Film"]);
+        assert_eq!((on(&activities, Some("Film")), activities.has_activities()), (vec!["Film".to_string(), "Music".into()], true));
+        let own = activities.inputs().into_iter().find(|i| i.custom).unwrap().id;
+        assert_eq!(on(&activities, Some(&own)), ["Film", "Music", "By hand"]);
+        let receiver = of(FAKE_DEVICE.id);
+        assert_eq!((on(&receiver, Some("TV")), on(&receiver, None), receiver.has_activities()), (vec!["TV".to_string()], vec![], false));
     }
 }

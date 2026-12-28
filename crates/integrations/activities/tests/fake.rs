@@ -40,6 +40,7 @@ async fn an_activity_is_an_input_that_starts_and_power_that_turns_it_off() {
     core.set_state("film", State::On);
     until(&mut progress, Option::is_none).await;
     until(&mut under_way, |busy| !busy).await;
+    assert_eq!(driver.inputs_on().unwrap().borrow().len(), 1, "and says so for each of them");
 
     power.send(PowerIntent::Set(false));
     assert_eq!(core.orders(2).await[1], ("film".into(), false));

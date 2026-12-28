@@ -23,6 +23,8 @@ pub(crate) struct Model {
     pub input: String,
     /// The inputs to choose from, in order, hidden ones left out.
     pub inputs: Vec<InputEntry>,
+    /// Those of the device are activities, and are called so.
+    pub activities: bool,
     /// Why `inputs` is empty.
     pub no_inputs: NoInputs,
     /// Something takes voice: the voice key talks instead of opening the inputs.
@@ -84,6 +86,7 @@ pub(crate) struct InputEntry {
     pub icon: &'static str,
     /// The colour the user gave it.
     pub colour: Option<&'static Swatch>,
+    pub on: bool,
 }
 
 /// Why there are no inputs to choose from.

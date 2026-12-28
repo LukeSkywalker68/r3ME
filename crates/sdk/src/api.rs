@@ -757,6 +757,10 @@ pub trait Driver: Send + Sync {
     }
     /// The boxes that open links, for a driver whose own app runs on one.
     fn links(&self, _boxes: Arc<dyn Links>) {}
+    /// The inputs that are on, by name, for a driver that can have several on at once, as activities can.
+    fn inputs_on(&self) -> Option<watch::Receiver<Vec<String>>> {
+        None
+    }
     /// Whether what was asked for here is still being done, such as the steps that bring an activity on.
     fn under_way(&self) -> Option<watch::Receiver<bool>> {
         None

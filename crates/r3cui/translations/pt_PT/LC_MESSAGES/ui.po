@@ -119,11 +119,11 @@ msgstr "Entradas"
 msgid "Menu"
 msgstr "Menu"
 
-#: ui/overlays/hold.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint ui/stage/off.slint src/app/integrations.rs src/app/session.rs src/app/teaching.rs src/remote/power_saving.rs src/view/clock.rs
+#: ui/overlays/hold.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint ui/stage/off.slint src/app/integrations.rs src/app/session.rs src/app/teaching.rs src/remote/power_saving.rs src/view/clock.rs src/view/mod.rs
 msgid "Off"
 msgstr "Desligada"
 
-#: ui/overlays/hold.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint src/app/integrations.rs src/app/software.rs src/app/teaching.rs src/view/clock.rs
+#: ui/overlays/hold.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint src/app/integrations.rs src/app/software.rs src/app/teaching.rs src/view/clock.rs src/view/mod.rs
 msgid "On"
 msgstr "Ligada"
 
@@ -162,6 +162,10 @@ msgstr "Automático"
 #: ui/pages/display.slint
 msgid "Auto brightness"
 msgstr "Brilho automático"
+
+#: ui/pages/inputs.slint ui/widgets/mini-screen.slint
+msgid "Activities"
+msgstr "Atividades"
 
 #: ui/pages/integrations.slint
 msgid "Code"

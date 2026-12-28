@@ -47,12 +47,13 @@ pub fn wall_style(n: Option<i32>) -> crate::WallStyle {
 impl Settings {
     /// The colour for an input, by its id.
     pub fn accent_for(&self, source: &str) -> Option<&str> {
+        self.source_accent(source).or(self.accent.as_deref())
+    }
+
+    /// The colour that is given for inputs of such a name.
+    pub fn source_accent(&self, source: &str) -> Option<&str> {
         let name = source.to_lowercase();
-        self.source_accents
-            .iter()
-            .find(|(fragment, _)| name.contains(fragment.as_str()))
-            .map(|(_, colour)| colour.as_str())
-            .or(self.accent.as_deref())
+        self.source_accents.iter().find(|(fragment, _)| name.contains(fragment.as_str())).map(|(_, colour)| colour.as_str())
     }
 
     /// A first `modules.json` from what `settings.json` used to hold. Home Assistant has to be set up anew: the old
@@ -155,5 +156,6 @@ mod tests {
         assert_eq!(s.accent_for("PLAYSTATION 5"), Some("#0000FF"));
         assert_eq!(s.accent_for("Silo"), Some("#FF0000"));
         assert_eq!(s.accent_for("TV Audio"), Some("#FFFFFF"));
+        assert_eq!((s.source_accent("TV Audio"), s.source_accent("My Silo")), (None, Some("#FF0000")), "its own, or none");
     }
 }

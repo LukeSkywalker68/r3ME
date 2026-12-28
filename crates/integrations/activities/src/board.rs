@@ -185,6 +185,11 @@ impl Board {
         Sources { current: self.current.as_deref().and_then(|id| self.name(id)).unwrap_or_default(), list: self.names() }
     }
 
+    /// Those that are on or on the way, by name.
+    pub fn on(&self) -> Vec<String> {
+        self.all().into_iter().filter(|(id, _)| self.up.contains(id)).map(|(_, name)| name).collect()
+    }
+
     /// An order is still being carried out, or waits for the core to begin with it.
     pub fn is_under_way(&self) -> bool {
         self.runs.iter().any(|r| r.failed.is_none())
@@ -250,8 +255,9 @@ mod tests {
     fn a_group_goes_from_one_to_the_other() {
         let mut b = Board::new(None);
         b.listed(list([On, Off, Off]));
-        assert_eq!(b.pick("TV"), Some(order("tv", true)));
+        assert_eq!((b.on(), b.pick("TV")), (vec!["Film".to_string()], Some(order("tv", true))));
         b.listed(list([On, Off, Asked]));
+        assert_eq!(b.on(), ["Film", "TV"], "both, until the other is off");
         b.listed(list([failed("no answer"), Off, at(1)]));
         assert_eq!((b.sources().current.as_str(), b.progress().unwrap().failed), ("TV", None), "how the one left went is not what was asked");
         b.listed(list([Off, Off, On]));

@@ -363,6 +363,8 @@ export struct Choice {
     value: string,
     // A brand mark before the label.
     icon: string,
+    // The mark's own colour, where it is drawn in one; clear for none.
+    tint: color,
     // A stroked glyph before the label, when there is no brand mark.
     glyph: RowGlyph,
     // The current choice: a tick.

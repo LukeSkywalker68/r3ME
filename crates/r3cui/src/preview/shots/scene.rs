@@ -32,13 +32,14 @@ impl Scene {
     pub(super) fn new() -> Self {
         let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
         let found = demo_found(WIFI_HOME, &demo_saved());
+        let input = var("UC_DEMO_SOURCE").unwrap_or_else(|| START_INPUT.into());
         let model = Model {
             volume: START_LEVEL,
             has_volume: true,
-            input: var("UC_DEMO_SOURCE").unwrap_or_else(|| START_INPUT.into()),
+            input: input.clone(),
             inputs: INPUTS
                 .into_iter()
-                .map(|s| InputEntry { id: s.into(), name: s.into(), icon: if s == SILO { silo::driver::SPEC.icon } else { marks::guess(s).path }, colour: None })
+                .map(|s| InputEntry { id: s.into(), name: s.into(), icon: if s == SILO { silo::driver::SPEC.icon } else { marks::guess(s).path }, colour: None, on: s == input })
                 .collect(),
             title: var("UC_DEMO_TITLE").unwrap_or_else(|| FILM_TITLE.into()),
             duration: FILM_LENGTH.as_secs_f64(),

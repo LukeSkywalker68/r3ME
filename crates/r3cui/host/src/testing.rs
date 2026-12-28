@@ -89,6 +89,7 @@ struct Inner {
     links: Mutex<Option<Arc<dyn Links>>>,
     opened: Mutex<Vec<String>>,
     targets: Mutex<Vec<Target>>,
+    on: watch::Sender<Vec<String>>,
 }
 
 fn drain<T>(rx: &Mutex<mpsc::UnboundedReceiver<T>>) -> Vec<T> {
@@ -123,6 +124,7 @@ impl FakeDriver {
             links: Mutex::default(),
             opened: Mutex::default(),
             targets: Mutex::default(),
+            on: watch::channel(Vec::new()).0,
         }))
     }
 
@@ -186,6 +188,11 @@ impl FakeDriver {
 
     pub fn set_progress(&self, p: Option<Progress>) {
         self.0.progress.send_replace(p);
+    }
+
+    /// These inputs are on; only one whose inputs bring their own buttons says so.
+    pub fn set_inputs_on(&self, names: &[&str]) {
+        self.0.on.send_replace(names.iter().map(|n| n.to_string()).collect());
     }
 
     pub fn set_under_way(&self, yes: bool) {
@@ -315,6 +322,10 @@ impl Driver for FakeDriver {
 
     fn under_way(&self) -> Option<watch::Receiver<bool>> {
         Some(self.0.under_way.subscribe())
+    }
+
+    fn inputs_on(&self) -> Option<watch::Receiver<Vec<String>>> {
+        self.0.spec.provides.own_keys.then(|| self.0.on.subscribe())
     }
 }
 

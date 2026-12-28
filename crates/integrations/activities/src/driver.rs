@@ -87,6 +87,8 @@ pub struct Activities {
     status: watch::Receiver<Status>,
     progress: watch::Receiver<Option<Progress>>,
     under_way: watch::Receiver<bool>,
+    /// Those that are on, by name.
+    on: watch::Receiver<Vec<String>>,
     renewed: watch::Receiver<Paired>,
     /// Every activity's id and name.
     all: watch::Receiver<Vec<(String, String)>>,
@@ -121,11 +123,12 @@ impl Activities {
         let (busy, under_way) = watch::channel(false);
         let (last, renewed) = watch::channel(Vec::new());
         let (named, all) = watch::channel(Vec::new());
-        let views = Views { status: health, sources, power: is_on, progress: going, under_way: busy, last, all: named };
+        let (up, on) = watch::channel(Vec::new());
+        let views = Views { status: health, sources, power: is_on, progress: going, under_way: busy, on: up, last, all: named };
         let remote = watch::channel(None).0;
         let desk = Desk { board: Board::new(entry.text(field::LAST)), remote: remote.subscribe(), list: None, asks: asks.downgrade(), views };
         tokio::spawn(desk.run(asked));
-        Self { remote, asks, keys, volume, source, power, status, progress, under_way, renewed, all }
+        Self { remote, asks, keys, volume, source, power, status, progress, under_way, on, renewed, all }
     }
 }
 
@@ -155,6 +158,7 @@ struct Views {
     power: watch::Sender<Option<Power>>,
     progress: watch::Sender<Option<Progress>>,
     under_way: watch::Sender<bool>,
+    on: watch::Sender<Vec<String>>,
     last: watch::Sender<Paired>,
     all: watch::Sender<Vec<(String, String)>>,
 }
@@ -220,6 +224,7 @@ impl Desk {
         }
         // Before the activity is said to be the one on now: whoever waits for it to be on then knows that it is not yet.
         show(&self.views.under_way, self.board.is_under_way());
+        show(&self.views.on, self.board.on());
         show(&self.views.sources, Some(self.board.sources()));
         show(&self.views.power, Some(Power { on: self.board.is_on() }));
         show(&self.views.progress, self.board.progress());
@@ -311,6 +316,10 @@ impl Driver for Activities {
 
     fn under_way(&self) -> Option<watch::Receiver<bool>> {
         Some(self.under_way.clone())
+    }
+
+    fn inputs_on(&self) -> Option<watch::Receiver<Vec<String>>> {
+        Some(self.on.clone())
     }
 
     /// Not a credential, but kept the same way: the activity power starts, from one day to the next.

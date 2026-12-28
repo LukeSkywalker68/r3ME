@@ -222,6 +222,9 @@ impl Host {
             if let Some(under_way) = r.driver.under_way() {
                 watch_all.push(forward(under_way, changed.clone()));
             }
+            if let Some(on) = r.driver.inputs_on() {
+                watch_all.push(forward(on, changed.clone()));
+            }
         }
         self.forwarders = watch_all;
         self.changed.send_modify(|n| *n += 1);
@@ -339,6 +342,23 @@ impl Host {
             }
         }
         all
+    }
+
+    /// The Inputs device, while there is one.
+    fn source_driver(&self) -> Option<&Arc<dyn Driver>> {
+        self.modules.global.source.as_ref().and_then(|b| self.running.get(&b.driver)).map(|r| &r.driver)
+    }
+
+    /// Whether `input` is on, where its device can have several on at once and says so.
+    pub fn is_on(&self, input: &Input) -> Option<bool> {
+        let on = self.source_driver().filter(|_| !input.custom)?.inputs_on()?;
+        let is_on = on.borrow().contains(&input.id);
+        Some(is_on)
+    }
+
+    /// The inputs are activities: each brings its own buttons.
+    pub fn has_activities(&self) -> bool {
+        self.source_driver().is_some_and(|d| d.spec().provides.own_keys)
     }
 
     /// The driver the keys of `input` go to while the user set none: its own Inputs device, if that takes them, or else

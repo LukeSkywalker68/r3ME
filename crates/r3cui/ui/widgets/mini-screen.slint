@@ -8,6 +8,7 @@ import { HoldKind, MiniView, PhysicalKey, VoiceStage } from "../types.slint";
 import { OffView } from "../stage/off.slint";
 import { VolumeChip } from "../stage/volume-chip.slint";
 import { ChoiceList } from "choice-list.slint";
+import { InputCards } from "input-cards.slint";
 import { HoldRing } from "hold-ring.slint";
 import { VoiceScreen } from "../overlays/voice-screen.slint";
 import { VolumeReadout } from "../overlays/volume-readout.slint";
@@ -77,11 +78,10 @@ export component MiniScreen inherits Rectangle {
         focused-row: Onboard.mini-focus;
         action: Icons.power;
     }
-    if Onboard.mini == MiniView.inputs: ChoiceList {
-        show-title: false;
+    if Onboard.mini == MiniView.inputs: InputCards {
+        title: Control.activities ? @tr("Activities") : @tr("Inputs");
         rows: root.sampled ? Sample.inputs : Control.input-choices;
         focused-row: Onboard.mini-focus;
-        empty: Control.no-inputs.notice.headline;
         pick(i) => {
             Onboard.touched = true;
             Onboard.pick-input(i);

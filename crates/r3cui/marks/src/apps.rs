@@ -70,9 +70,34 @@ pub fn app(name: &str) -> Option<&'static App> {
     APPS.iter().find(|a| a.name.eq_ignore_ascii_case(name))
 }
 
+/// The colour a mark is known by, by its path: that of the app it belongs to, or one of these. None for a mark without one,
+/// and for artwork, which brings its own.
+pub fn colour(path: &str) -> Option<(u8, u8, u8)> {
+    use super::{consoles, media, pc, Mark};
+    const OWN: [(&Mark, (u8, u8, u8)); 7] = [
+        // Drawn in two ways: this one is the chevron alone.
+        (&media::PLEX, (235, 175, 0)),
+        (&media::NVIDIA, (118, 185, 0)),
+        (&media::ANDROID, (61, 220, 132)),
+        (&consoles::XBOX, (76, 209, 55)),
+        (&consoles::PLAYSTATION, (46, 123, 255)),
+        (&consoles::SWITCH, (255, 60, 40)),
+        (&pc::WINDOWS, (38, 152, 240)),
+    ];
+    let of_app = || APPS.iter().find(|a| a.path == path && a.path != super::SILO_ART).map(|a| a.rgb);
+    OWN.iter().find(|(mark, _)| mark.path == path).map(|(_, rgb)| *rgb).or_else(of_app)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mark_has_the_colour_it_is_known_by() {
+        let of = |mark: &crate::Mark| colour(mark.path);
+        assert_eq!((of(&crate::media::NVIDIA), of(&crate::PLEX)), (Some((118, 185, 0)), app("Plex").map(|a| a.rgb)));
+        assert_eq!((of(crate::GENERIC), colour(crate::SILO_ART), of(crate::guess("Apple TV"))), (None, None, None), "Apple's is drawn in white");
+    }
 
     #[test]
     fn every_app_is_named_once_and_can_be_seen_on_black() {

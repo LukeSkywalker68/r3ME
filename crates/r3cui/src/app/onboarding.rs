@@ -152,7 +152,7 @@ mod tests {
     #[test]
     fn the_small_screen_is_built_from_the_real_primitives() {
         // The inputs are the remote's own; only a remote with none yet is lent the tour's.
-        for needle in ["ChoiceList", "HoldRing", "rows: Menu.rows", "rows: root.sampled ? Sample.inputs : Control.input-choices", "VolumeReadout"] {
+        for needle in ["ChoiceList", "InputCards", "HoldRing", "rows: Menu.rows", "rows: root.sampled ? Sample.inputs : Control.input-choices", "VolumeReadout"] {
             assert!(MINI.contains(needle), "the small screen uses {needle}");
         }
         assert!(HOLD.contains("HoldRing"), "the hold overlay draws the same ring");

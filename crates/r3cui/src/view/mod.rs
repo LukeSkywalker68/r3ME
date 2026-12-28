@@ -78,6 +78,14 @@ fn input_accent(input: Option<&crate::app::model::InputEntry>, id: &str) -> Opti
     given.or_else(|| settings::get().accent_for(id).and_then(parse_color))
 }
 
+/// The colour an input's mark is drawn in on its card: the one the user gave the input, or `settings.json` has for its
+/// name, or else the one the mark is known by. Clear for none: it is white then.
+fn mark_tint(input: &crate::app::model::InputEntry) -> slint::Color {
+    let of = |(r, g, b)| slint::Color::from_rgb_u8(r, g, b);
+    let named = || [&input.id, &input.name].into_iter().find_map(|n| settings::get().source_accent(n)).and_then(parse_color);
+    input.colour.map(|c| of(c.rgb)).or_else(named).or_else(|| marks::colour(input.icon).map(of)).unwrap_or_default()
+}
+
 /// The interface colour. Callable at any time from the UI thread.
 pub(crate) fn set_accent(app: &AppWindow, color: slint::Color) {
     app.global::<Theme>().set_accent(color);
@@ -328,12 +336,16 @@ pub(crate) fn apply_now(app: &AppWindow, m: &Model) {
         app.global::<Control>().set_inputs(ModelRc::new(VecModel::from(rows)));
     }
     app.global::<Control>().set_input_index(current);
-    let inputs: Vec<Choice> = m
-        .inputs
-        .iter()
-        .enumerate()
-        .map(|(i, s)| Choice { label: (&s.name).into(), icon: s.icon.into(), checked: i as i32 == current, ..Default::default() })
-        .collect();
+    let card = |s: &crate::app::model::InputEntry| Choice {
+        label: (&s.name).into(),
+        detail: if s.on { i18n::tr("On") } else { i18n::tr("Off") }.into(),
+        icon: s.icon.into(),
+        tint: mark_tint(s),
+        dot: if s.on { Dot::Up } else { Dot::None },
+        ..Default::default()
+    };
+    let inputs: Vec<Choice> = m.inputs.iter().map(card).collect();
+    app.global::<Control>().set_activities(m.activities);
     if app.global::<Control>().get_input_choices().iter().ne(inputs.iter().cloned()) {
         app.global::<Control>().set_input_choices(ModelRc::new(VecModel::from(inputs)));
     }

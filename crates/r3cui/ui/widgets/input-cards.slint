@@ -1,0 +1,147 @@
+import { Art, Logo } from "../marks/icons.slint";
+import { Theme, Layout, Motion } from "../theme.slint";
+import { Choice, Dot } from "../types.slint";
+
+// One input: its logo on a round black ground, its name, and whether it is on.
+component InputCard inherits Rectangle {
+    in property <Choice> choice;
+    in property <bool> focused;
+    callback tapped();
+
+    property <bool> on: root.choice.dot == Dot.up;
+    border-radius: Layout.card-radius;
+    background: touch.pressed ? Theme.raised-on : Theme.raised-hi;
+    Rectangle {
+        x: 24px;
+        y: (parent.height - self.height) / 2;
+        width: 76px;
+        height: 76px;
+        border-radius: self.width / 2;
+        background: Theme.bg;
+        clip: true;
+        Logo {
+            commands: root.choice.icon;
+            // Artwork keeps a fifth clear to its sides; an uploaded logo may be a name, which is wide and low.
+            size: self.art ? 48px : 42px;
+            across: 60px;
+            tint: root.choice.tint.alpha > 0 ? root.choice.tint : Theme.text;
+        }
+    }
+    name := Text {
+        x: 124px;
+        y: (parent.height - self.height - state.height - 4px) / 2;
+        width: parent.width - self.x - 20px;
+        overflow: elide;
+        text: root.choice.label;
+        font-size: 28px;
+        font-weight: root.focused ? 500 : 400;
+        color: root.on || root.focused ? Theme.text : Theme.text-dim;
+    }
+    state := Text {
+        x: name.x;
+        y: name.y + name.height + 4px;
+        width: name.width;
+        overflow: elide;
+        text: root.choice.detail;
+        font-size: 18px;
+        letter-spacing: 0.6px;
+        color: root.on ? Theme.good : Theme.t2;
+    }
+    // Over the card, so that the corners stay round.
+    Rectangle {
+        border-radius: parent.border-radius;
+        border-width: root.focused ? Layout.focus-ring - 1px : 0px;
+        border-color: Theme.accent;
+    }
+    touch := TouchArea {
+        mouse-cursor: Theme.cursor;
+        clicked => { root.tapped(); }
+    }
+}
+
+// The inputs, a large card for each, under a picture with what they are called. The picture gives way as there are more
+// of them, down to a height that leaves room for four, and goes along when the list is moved.
+export component InputCards inherits Rectangle {
+    in property <string> title;
+    in property <[Choice]> rows;
+    in property <int> focused-row: -1;
+    callback pick(int);
+
+    property <length> card-h: 124px;
+    property <length> gap: 12px;
+    property <length> pitch: root.card-h + root.gap;
+    property <length> cards-h: root.rows.length * root.pitch - root.gap;
+    property <length> head-h: clamp(root.height - Layout.bottom-inset - root.cards-h, 232px, 316px);
+    property <length> whole-h: root.head-h + root.cards-h + Layout.bottom-inset;
+    property <bool> scrolls: root.whole-h > root.height;
+
+    // Keys move the focus: the card is kept in view, clear of the navbar, with a part of the next one to show that there
+    // is more. On the first ones the picture comes back.
+    function reveal() {
+        if (!root.scrolls || root.focused-row < 0) {
+            list.content-y = 0;
+            return;
+        }
+        let top = root.head-h + root.focused-row * root.pitch;
+        let least = Layout.navbar-h + Layout.gap-m;
+        let peek = root.focused-row < root.rows.length - 1 ? root.card-h / 2 : Layout.bottom-inset;
+        if (top + root.card-h + peek + list.content-y > root.height) {
+            list.content-y = max(root.height - root.whole-h, root.height - top - root.card-h - peek);
+        } else if (root.focused-row < 2) {
+            list.content-y = 0;
+        } else if (top + list.content-y < least + root.pitch / 2) {
+            list.content-y = min(0px, least + root.pitch / 2 - top);
+        }
+    }
+    changed focused-row => { root.reveal(); }
+    init => { root.reveal(); }
+
+    background: Theme.bg;
+    clip: true;
+    list := Flickable {
+        width: root.width;
+        height: root.height;
+        content-height: max(root.whole-h, root.height);
+        interactive: root.scrolls;
+        animate content-y { duration: Motion.list-scroll; easing: ease-out; }
+        Rectangle {
+            y: 0;
+            width: root.width;
+            height: root.head-h;
+            clip: true;
+            Image {
+                y: parent.height - self.height;
+                width: root.width;
+                height: self.width * 632 / 960;
+                source: @image-url("../assets/room.jpg");
+            }
+            // Dark behind the clock and the title, and into the black under it.
+            Rectangle { background: @linear-gradient(180deg, #000000B0 0%, #00000070 24%, #00000066 62%, #000000CC 88%, #000000 100%); }
+            Text {
+                y: Layout.navbar-h + (parent.height - Layout.navbar-h - self.height) * 0.42;
+                width: parent.width;
+                horizontal-alignment: center;
+                text: root.title;
+                font-size: 44px;
+                font-weight: 400;
+                color: Theme.text;
+            }
+        }
+        for row[i] in root.rows: InputCard {
+            x: 10px;
+            y: root.head-h + i * root.pitch;
+            width: root.width - 20px;
+            height: root.card-h;
+            choice: row;
+            focused: i == root.focused-row;
+            tapped => { root.pick(i); }
+        }
+    }
+    // Under the clock once cards are there.
+    Rectangle {
+        y: 0;
+        height: Layout.navbar-h + Layout.gap-l;
+        background: @linear-gradient(180deg, #000000 0%, #000000 66%, #00000000 100%);
+        opacity: clamp((-list.content-y - root.head-h + 2 * self.height) / self.height, 0, 1);
+    }
+}

@@ -518,7 +518,9 @@ impl Session<'_> {
             .map(|(id, name, status)| health::Link { in_use: host.in_use(&id, current), name, status: if self.links_down { Status::new(Health::Down) } else { status } })
             .collect();
         let warning = health::warning(&self.wifi.ssid, &links);
-        let inputs: Vec<InputEntry> = host.inputs().into_iter().filter(|i| !i.hidden).map(|i| global::entry(host, i)).collect();
+        let input = current.map_or(g.input.clone(), |i| i.id.clone());
+        let on = g.on.then_some(input.as_str());
+        let inputs: Vec<InputEntry> = host.inputs().into_iter().filter(|i| !i.hidden).map(|i| global::entry(host, i, on)).collect();
         let no_inputs = global::no_inputs(host, self.links_down);
         let reach = |role| global::reach_of(host, self.links_down, role);
         let now = Instant::now();
@@ -543,12 +545,13 @@ impl Session<'_> {
             volume_max: g.volume_max,
             muted: g.muted,
             inputs,
+            activities: host.has_activities(),
             no_inputs,
             has_voice: host.has_voice(),
             holds: host.holds(),
             voice: self.voice.shown(host.voice().as_ref()).cloned(),
             progress: host.progress().filter(|p| self.front.put_away != Some((p.run, p.failed.is_some()))),
-            input: current.map_or(g.input, |i| i.id.clone()),
+            input,
             switching: g.switching,
             staged: current.is_some_and(|i| i.ui.is_some()),
             library: stage.library.is_some(),

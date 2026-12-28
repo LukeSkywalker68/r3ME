@@ -27,6 +27,8 @@ export global Control {
     in property <[InputRow]> inputs;
     in property <int> input-index;
     in property <[Choice]> input-choices;
+    // The inputs are activities, and are called so.
+    in property <bool> activities;
     in property <NoInputs> no-inputs;
     // Shown when the role's key is pressed while it cannot be used, in place of what the key would do.
     in property <Notice> volume-notice;
