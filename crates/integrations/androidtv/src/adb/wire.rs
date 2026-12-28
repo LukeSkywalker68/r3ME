@@ -1,11 +1,12 @@
 //! ADB as a client speaks it to a box (AOSP's `adb/protocol.txt`): messages of six little-endian words and a payload,
-//! the introduction, in which the box checks a key or asks its user, and one shell command at a time.
+//! the introduction, in which the box checks a key or asks its user, and shell commands: one at a time, and one beside those
+//! for what may take a while.
 
 use super::key::Key;
 use std::io::{self, ErrorKind};
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::time::timeout;
+use tokio::time::{timeout, timeout_at, Instant};
 
 const HEADER: usize = 24;
 const VERSION: u32 = 0x0100_0000;
@@ -118,10 +119,67 @@ pub(crate) struct Connection<S> {
     stream: S,
     /// The number of the last stream opened on it.
     last: u32,
+    /// The command that runs beside the others.
+    beside: Option<Run>,
+}
+
+/// A command in the box's shell, on a stream of its own.
+struct Run {
+    /// The stream's number here and there; the box's is not known before it says something.
+    ours: u32,
+    theirs: u32,
+    printed: Vec<u8>,
+    is_over: bool,
+}
+
+impl Run {
+    /// Takes a message, if it is one of this stream; whether it was.
+    async fn take(&mut self, message: &Message, to: &mut (impl AsyncWrite + Unpin)) -> io::Result<bool> {
+        if message.arg1 != self.ours {
+            return Ok(false);
+        }
+        self.theirs = message.arg0;
+        match message.kind {
+            Kind::Write => {
+                self.printed.extend(&message.payload);
+                if self.printed.len() > MAX_OUTPUT {
+                    return Err(invalid("the answer is too long"));
+                }
+                write(to, Message::new(Kind::Okay, self.ours, self.theirs, [])).await?;
+            }
+            Kind::Close => {
+                self.is_over = true;
+                if !self.is_refused() {
+                    write(to, Message::new(Kind::Close, self.ours, self.theirs, [])).await?;
+                }
+            }
+            _ => {}
+        }
+        Ok(true)
+    }
+
+    /// The box gave no shell for it: it closed a stream that it never gave a number.
+    fn is_refused(&self) -> bool {
+        self.is_over && self.theirs == 0
+    }
+
+    fn said(self) -> String {
+        String::from_utf8_lossy(&self.printed).into_owned()
+    }
 }
 
 async fn step<S: AsyncRead + Unpin>(stream: &mut S) -> io::Result<Message> {
     timeout(STEP, read(stream)).await.map_err(|_| io::Error::from(ErrorKind::TimedOut))?
+}
+
+/// The next message, if it begins by then. Nothing is lost by giving up on it: its first byte has come, or it has not.
+async fn step_by<S: AsyncRead + Unpin>(stream: &mut S, by: Instant) -> io::Result<Option<Message>> {
+    let mut first = [0];
+    match timeout_at(by, stream.read_exact(&mut first)).await {
+        Ok(come) => drop(come?),
+        Err(_) => return Ok(None),
+    }
+    step(&mut (&first[..]).chain(stream)).await.map(Some)
 }
 
 impl<S: AsyncRead + AsyncWrite + Unpin> Connection<S> {
@@ -133,7 +191,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Connection<S> {
         loop {
             let message = step(&mut stream).await?;
             match message.kind {
-                Kind::Connect => return Ok(Self { stream, last: 0 }),
+                Kind::Connect => return Ok(Self { stream, last: 0, beside: None }),
                 Kind::Tls => return Err(invalid("the box only takes ADB over TLS").into()),
                 Kind::Auth if message.arg0 == AUTH_TOKEN && !signed => {
                     signed = true;
@@ -147,7 +205,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Connection<S> {
                     ask();
                     // A user who refuses is not told of: the box hangs up, or stays silent.
                     return match timeout(ASKING, read(&mut stream)).await {
-                        Ok(Ok(Message { kind: Kind::Connect, .. })) => Ok(Self { stream, last: 0 }),
+                        Ok(Ok(Message { kind: Kind::Connect, .. })) => Ok(Self { stream, last: 0, beside: None }),
                         _ => Err(Refusal::Denied),
                     };
                 }
@@ -159,31 +217,59 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Connection<S> {
     /// Runs `command` in the box's shell and returns what it printed. Not to be dropped halfway: the connection is of
     /// no use after that, nor after an error.
     pub(crate) async fn shell(&mut self, command: &str) -> io::Result<String> {
-        self.last += 1;
-        let ours = self.last;
-        write(&mut self.stream, Message::new(Kind::Open, ours, 0, format!("shell:{command}\0"))).await?;
-        let mut printed = Vec::new();
-        loop {
+        let mut run = self.begin(command).await?;
+        while !run.is_over {
             let message = step(&mut self.stream).await?;
-            if message.arg1 != ours {
-                continue;
-            }
-            match message.kind {
-                Kind::Write => {
-                    printed.extend(message.payload);
-                    if printed.len() > MAX_OUTPUT {
-                        return Err(invalid("the answer is too long"));
-                    }
-                    write(&mut self.stream, Message::new(Kind::Okay, ours, message.arg0, [])).await?;
-                }
-                Kind::Close if message.arg0 == 0 => return Err(io::Error::new(ErrorKind::PermissionDenied, "the box gave no shell")),
-                Kind::Close => {
-                    write(&mut self.stream, Message::new(Kind::Close, ours, message.arg0, [])).await?;
-                    return Ok(String::from_utf8_lossy(&printed).into_owned());
-                }
-                _ => {}
+            if !run.take(&message, &mut self.stream).await? {
+                self.aside(&message).await?;
             }
         }
+        if run.is_refused() {
+            return Err(io::Error::new(ErrorKind::PermissionDenied, "the box gave no shell"));
+        }
+        Ok(run.said())
+    }
+
+    /// Runs `command` in the box's shell beside the others, which need not wait for it: `finished` says when it is done. The
+    /// one before it is given up.
+    pub(crate) async fn start(&mut self, command: &str) -> io::Result<()> {
+        self.give_up().await?;
+        self.beside = Some(self.begin(command).await?);
+        Ok(())
+    }
+
+    /// What the command beside the others printed, once it is done, which is waited for so long. `None` until then, and when
+    /// there is none. It is not to be dropped halfway either.
+    pub(crate) async fn finished(&mut self, within: Duration) -> io::Result<Option<String>> {
+        let by = Instant::now() + within;
+        while self.beside.as_ref().is_some_and(|run| !run.is_over) {
+            let Some(message) = step_by(&mut self.stream, by).await? else { return Ok(None) };
+            self.aside(&message).await?;
+        }
+        Ok(self.beside.take().map(Run::said))
+    }
+
+    /// Lets go of the command beside the others.
+    pub(crate) async fn give_up(&mut self) -> io::Result<()> {
+        match self.beside.take() {
+            Some(run) if !run.is_over && run.theirs != 0 => write(&mut self.stream, Message::new(Kind::Close, run.ours, run.theirs, [])).await,
+            _ => Ok(()),
+        }
+    }
+
+    async fn begin(&mut self, command: &str) -> io::Result<Run> {
+        self.last += 1;
+        write(&mut self.stream, Message::new(Kind::Open, self.last, 0, format!("shell:{command}\0"))).await?;
+        Ok(Run { ours: self.last, theirs: 0, printed: Vec::new(), is_over: false })
+    }
+
+    /// Takes a message that is not for the command waited for: it may be for the one beside. One of a stream that was let go
+    /// of is for nobody.
+    async fn aside(&mut self, message: &Message) -> io::Result<()> {
+        if let Some(run) = &mut self.beside {
+            run.take(message, &mut self.stream).await?;
+        }
+        Ok(())
     }
 }
 
@@ -248,6 +334,75 @@ mod tests {
         let (more, opened) = tokio::join!(twice, Connection::open(ours, &key, None::<fn()>));
         assert!(matches!(opened, Err(Refusal::Unknown)));
         assert_eq!(more, None, "the key was not shown to it");
+    }
+
+    /// A box that let a client in, and the client.
+    async fn let_in() -> (tokio::io::DuplexStream, Connection<tokio::io::DuplexStream>) {
+        let (ours, mut tv) = tokio::io::duplex(4096);
+        write(&mut tv, Message::connect(b"device::")).await.unwrap();
+        let Ok(connection) = Connection::open(ours, &key(), None::<fn()>).await else { panic!("a box without keys lets anyone in") };
+        read(&mut tv).await.unwrap();
+        (tv, connection)
+    }
+
+    #[tokio::test]
+    async fn a_command_that_takes_long_holds_up_no_other() {
+        let (mut tv, mut connection) = let_in().await;
+        connection.start("slow").await.unwrap();
+        let slow = read(&mut tv).await.unwrap();
+        assert_eq!((slow.kind, slow.arg0, slow.payload.as_slice()), (Kind::Open, 1, &b"shell:slow\0"[..]));
+        write(&mut tv, Message::new(Kind::Okay, 71, 1, [])).await.unwrap();
+        assert_eq!(connection.finished(Duration::from_millis(20)).await.unwrap(), None);
+        // It says something while another is waited for, which gets what is its own.
+        let others = async {
+            assert_eq!(read(&mut tv).await.unwrap().payload, b"shell:ls\0");
+            for message in [Message::new(Kind::Okay, 72, 2, []), Message::new(Kind::Write, 71, 1, *b"at "), Message::new(Kind::Write, 72, 2, *b"a file")] {
+                write(&mut tv, message).await.unwrap();
+            }
+            let taken = [read(&mut tv).await.unwrap(), read(&mut tv).await.unwrap()].map(|m| (m.kind, m.arg0, m.arg1));
+            assert_eq!(taken, [(Kind::Okay, 1, 71), (Kind::Okay, 2, 72)], "the box waits for that before it goes on");
+            write(&mut tv, Message::new(Kind::Close, 72, 2, [])).await.unwrap();
+            assert_eq!(read(&mut tv).await.unwrap().kind, Kind::Close);
+        };
+        let (listed, ()) = tokio::join!(connection.shell("ls"), others);
+        assert_eq!(listed.unwrap(), "a file");
+        // The rest comes in pieces, and giving up on it halfway to the first loses nothing.
+        let last = [Message::new(Kind::Write, 71, 1, *b"last"), Message::new(Kind::Close, 71, 1, [])].map(|m| m.encode()).concat();
+        let slowly = async {
+            for piece in last.chunks(10) {
+                tv.write_all(piece).await.unwrap();
+                tokio::time::sleep(Duration::from_millis(3)).await;
+            }
+        };
+        let waiting = async {
+            for _ in 0..200 {
+                if let Some(said) = connection.finished(Duration::from_millis(1)).await.unwrap() {
+                    return said;
+                }
+            }
+            panic!("it never ends")
+        };
+        assert_eq!(tokio::join!(waiting, slowly).0, "at last");
+        assert_eq!(connection.finished(Duration::from_secs(9)).await.unwrap(), None, "there is none any more");
+    }
+
+    #[tokio::test]
+    async fn a_command_that_was_given_up_is_let_go_of_there_too() {
+        let (mut tv, mut connection) = let_in().await;
+        connection.start("slow").await.unwrap();
+        write(&mut tv, Message::new(Kind::Okay, 71, 1, [])).await.unwrap();
+        assert_eq!(connection.finished(Duration::from_millis(20)).await.unwrap(), None);
+        connection.start("another").await.unwrap();
+        let said = [read(&mut tv).await.unwrap(), read(&mut tv).await.unwrap(), read(&mut tv).await.unwrap()].map(|m| (m.kind, m.arg0, m.arg1));
+        assert_eq!(said, [(Kind::Open, 1, 0), (Kind::Close, 1, 71), (Kind::Open, 2, 0)]);
+        for message in [Message::new(Kind::Write, 71, 1, *b"late"), Message::new(Kind::Write, 72, 2, *b"mine"), Message::new(Kind::Close, 72, 2, [])] {
+            write(&mut tv, message).await.unwrap();
+        }
+        assert_eq!(connection.finished(Duration::from_secs(5)).await.unwrap().as_deref(), Some("mine"));
+        // One that gets no shell says nothing, and costs the others nothing.
+        connection.start("third").await.unwrap();
+        write(&mut tv, Message::new(Kind::Close, 0, 3, [])).await.unwrap();
+        assert_eq!(connection.finished(Duration::from_secs(5)).await.unwrap().as_deref(), Some(""));
     }
 
     #[tokio::test]

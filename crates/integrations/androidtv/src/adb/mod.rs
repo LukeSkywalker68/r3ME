@@ -1,12 +1,15 @@
 //! Android's debugging bridge (ADB), for the two things the Remote protocol cannot do: name the apps a box has, and
 //! say what plays in an app that does not speak Cast. It is an extra the user turns on, here and on the box, whose own
-//! user has to allow it once; nothing else depends on it.
+//! user has to allow it once; nothing else depends on it. What the box's own commands leave out of what plays, a small program
+//! of ours tells, which is put there for it (`helper`).
 //!
 //! The connection is made when it is needed and given up after a while of silence, so a box is not held on to and a
 //! remote that slept never waits on a dead one. The protocol is AOSP's (`adb/protocol.txt`); how it is used follows
 //! henrikwidlund's unfoldedcircle-adbtv.
 
+mod helper;
 mod key;
+mod on;
 mod shell;
 #[cfg(feature = "testing")]
 pub mod testing;
@@ -17,6 +20,7 @@ use crate::cast::CastMedia;
 use crate::endpoint::Endpoint;
 use crate::state::{Link, TvState};
 use key::Key;
+use on::{On, Songs};
 use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
@@ -39,6 +43,13 @@ const RETRY: [Duration; 4] = [Duration::from_secs(5), Duration::from_secs(15), D
 const NAMES: usize = 40;
 /// How often a box is asked what its apps are called, when the connection is lost over it.
 const NAME_ROUNDS: u8 = 3;
+/// How long everything else waits for the helper, which mostly is done by then, and how long it may take at all: a box that is
+/// starting an app has no time for it. A Shield needed half a second, and more than five while Spotify started.
+const SOON: Duration = Duration::from_millis(1200);
+const AT_MOST: Duration = Duration::from_secs(20);
+/// A box the helper failed on this often in a row is left alone with it for a while.
+const FAILS: u8 = 2;
+const RESTS: Duration = Duration::from_secs(600);
 /// A position this far from where it should be by now is another one, and not only told late.
 const DRIFT: Duration = Duration::from_millis(1500);
 
@@ -89,7 +100,7 @@ pub fn follow(endpoint: &Endpoint, key_pem: &str, tv: watch::Receiver<TvState>, 
     let (playing_tx, playing) = watch::channel(None);
     let (wanted, is_wanted) = watch::channel(false);
     let (commands, queued) = mpsc::unbounded_channel();
-    let follower = Follower { endpoint: endpoint.clone(), key, tv, access: access_tx, playing: playing_tx, wanted: is_wanted, commands: queued, waiting: VecDeque::new(), learned, named: HashSet::new(), to_ask: NAME_ROUNDS };
+    let follower = Follower { endpoint: endpoint.clone(), key, tv, access: access_tx, playing: playing_tx, wanted: is_wanted, commands: queued, waiting: VecDeque::new(), learned, named: HashSet::new(), to_ask: NAME_ROUNDS, on: None, songs: Songs::default(), helper: Health::default(), asked: None };
     tokio::spawn(follower.run());
     Some(AdbHandle { access, playing, wanted: Arc::new(wanted), commands })
 }
@@ -146,6 +157,41 @@ struct Follower {
     named: HashSet<String>,
     /// How often it may still be asked those of all its apps by itself: until it has told them, or was given up on.
     to_ask: u8,
+    on: Option<On>,
+    songs: Songs,
+    helper: Health,
+    /// What the helper is at.
+    asked: Option<Asked>,
+}
+
+/// A question to the helper, which it answers beside everything else.
+struct Asked {
+    package: String,
+    line: String,
+    since: Instant,
+    /// The box had no helper, and was given it.
+    is_given: bool,
+}
+
+/// How the helper fares on this box.
+#[derive(Default)]
+struct Health {
+    failures: u8,
+    rests_until: Option<Instant>,
+}
+
+impl Health {
+    fn is_fit(&self) -> bool {
+        self.rests_until.is_none_or(|until| Instant::now() >= until)
+    }
+
+    fn has_failed(&mut self, why: &str) {
+        tracing::info!("adb: the helper on the box failed: {why}");
+        self.failures += 1;
+        if self.failures >= FAILS {
+            *self = Self { failures: 0, rests_until: Some(Instant::now() + RESTS) };
+        }
+    }
 }
 
 /// Why a connection was left.
@@ -179,9 +225,15 @@ impl Follower {
                     (denied, failures) = (false, 0);
                     self.set(Access::Allowed);
                     let since = Instant::now();
-                    match self.serve(&mut connection).await {
+                    let left = self.serve(&mut connection).await;
+                    // What the helper was at goes with the connection, which may be lost over it.
+                    let was_asked = self.asked.take().is_some();
+                    match left {
                         Left::Dropped => return,
                         Left::Lost(e) => {
+                            if was_asked {
+                                self.helper.has_failed("the connection was lost");
+                            }
                             tracing::debug!(host = %self.endpoint.host, "adb connection lost: {e}");
                             if since.elapsed() > LASTED {
                                 continue;
@@ -227,7 +279,8 @@ impl Follower {
     fn shown(&self, now: Option<CastMedia>) {
         let same = |old: &CastMedia, new: &CastMedia| {
             let expected = if old.paused { old.position } else { old.position + new.measured_at.saturating_duration_since(old.measured_at) };
-            (&old.title, &old.subtitle, &old.package, old.paused) == (&new.title, &new.subtitle, &new.package, new.paused) && expected.abs_diff(new.position) < DRIFT
+            let says = |m: &CastMedia| (m.paused, m.total, m.is_partial);
+            (&old.title, &old.subtitle, &old.package, &old.image, &old.song) == (&new.title, &new.subtitle, &new.package, &new.image, &new.song) && says(old) == says(new) && expected.abs_diff(new.position) < DRIFT
         };
         self.playing.send_if_modified(|shown| {
             if matches!((&*shown, &now), (Some(old), Some(new)) if same(old, new)) {
@@ -346,8 +399,9 @@ impl Follower {
                     if let Err(e) = self.look(connection).await {
                         return Left::Lost(e);
                     }
-                    look = Instant::now() + LOOK_EVERY;
+                    look = Instant::now() + if self.asked.is_some() { SOON / 2 } else { LOOK_EVERY };
                 }
+                () = self.songs.answered(), if looking && self.songs.is_asking() => self.show(),
                 () = sleep(IDLE), if !looking => return Left::Idle,
             }
         }
@@ -401,18 +455,63 @@ impl Follower {
             (tv.on, tv.current_app.clone())
         };
         let session = if on { shell::playing(&connection.shell(shell::PLAYING).await?, front.as_deref()) } else { None };
-        self.shown(session.map(|s| CastMedia {
-            subtitle: if s.subtitle.is_empty() && !s.title.is_empty() { apps::name(&s.package) } else { s.subtitle },
-            title: if s.title.is_empty() { apps::name(&s.package) } else { s.title },
-            package: Some(s.package),
-            paused: s.paused,
-            position: s.position,
-            measured_at: std::time::Instant::now(),
-            total: Duration::ZERO,
-            image: String::new(),
-            song: s.song,
-        }));
+        self.on = session.map(|session| On::now(self.on.take(), session));
+        self.ask_helper(connection).await?;
+        if let Some(on) = &self.on {
+            self.songs.ask(on, lookup::at_spotify);
+        }
+        self.show();
         Ok(())
+    }
+
+    /// Asks the helper about what is on, if there may be more to say of it, and takes its answer. When that takes longer, it
+    /// is taken at a later look. A box that does not have the helper yet is given it.
+    async fn ask_helper(&mut self, connection: &mut Connection<TcpStream>) -> std::io::Result<()> {
+        if self.asked.is_none() && self.helper.is_fit() {
+            let Some(on) = self.on.as_ref().filter(|on| on.is_to_be_asked()) else { return Ok(()) };
+            let (package, Some(line)) = (on.package().to_string(), helper::ask(on.package())) else { return Ok(()) };
+            connection.start(&line).await?;
+            self.asked = Some(Asked { package, line, since: Instant::now(), is_given: false });
+            self.show();
+        }
+        let (package, said) = loop {
+            let Some(asked) = &mut self.asked else { return Ok(()) };
+            let gone = asked.since.elapsed();
+            let Some(said) = connection.finished(SOON.saturating_sub(gone)).await? else {
+                if gone > AT_MOST {
+                    self.asked = None;
+                    self.helper.has_failed("it takes too long");
+                    connection.give_up().await?;
+                }
+                return Ok(());
+            };
+            if asked.is_given || !helper::is_missing(&said) {
+                break (std::mem::take(&mut asked.package), said);
+            }
+            tracing::info!("adb: giving the box the helper that says what plays");
+            for line in helper::put() {
+                connection.shell(&line).await?;
+            }
+            (asked.is_given, asked.since) = (true, Instant::now());
+            connection.start(&asked.line).await?;
+        };
+        self.asked = None;
+        if !helper::has_worked(&said) {
+            let why = said.lines().find(|line| line.starts_with("failed=")).or(said.lines().next());
+            self.helper.has_failed(why.unwrap_or("it says nothing"));
+            return Ok(());
+        }
+        self.helper = Health::default();
+        // Another app may have come up meanwhile. That is asked about at the next look.
+        if let Some(on) = self.on.as_mut().filter(|on| on.package() == package) {
+            on.told(helper::read(&said, &package, on.described()));
+        }
+        Ok(())
+    }
+
+    /// Shows what is on with all that is known of it.
+    fn show(&self) {
+        self.shown(self.on.as_ref().map(|on| on.media(&self.songs, self.asked.is_some())));
     }
 }
 

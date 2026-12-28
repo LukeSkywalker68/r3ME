@@ -670,8 +670,11 @@ impl Session<'_> {
 
     /// Fetch the artwork whenever what's playing changes: the poster, and behind it the item's backdrop (the poster
     /// again when it has none), blurred. A song that comes without a cover, or with one that may not be its own, gets the one
-    /// found for it. Without either the screen takes the colour of the app that plays it.
+    /// found for it. Without either the screen takes the colour of the app that plays it. What is still to come is waited for.
     fn sync_poster(&mut self, weak: &slint::Weak<AppWindow>, media: Option<&Media>, app: Option<&marks::App>) {
+        if media.is_some_and(|m| m.poster_pending) {
+            return;
+        }
         let now = Artwork::of(media, app);
         if now == self.front.artwork {
             return;

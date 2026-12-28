@@ -1,6 +1,6 @@
 //! Pictures by name, from public pages that ask for no account: the icon its store shows of a TV app, with what it calls
-//! it, and the cover of a song that came without one. Nothing is sent but that name. Each of these waits for the net, so
-//! they are called off the async threads, and give the address of the picture.
+//! it, and the cover of a song that came without one. Nothing is sent but that name, or the number Spotify has for the song.
+//! Each of these waits for the net, so they are called off the async threads, and give the address of the picture.
 
 use serde_json::Value;
 use std::io::Read;
@@ -9,6 +9,8 @@ use std::time::Duration;
 const GOOGLE_PLAY: &str = "https://play.google.com/store/apps/details";
 const APP_STORE: &str = "https://itunes.apple.com/lookup";
 const DEEZER: &str = "https://api.deezer.com/search";
+/// What Spotify has other pages show of its songs: https://developer.spotify.com/documentation/embeds/reference/oembed
+const SPOTIFY: &str = "https://open.spotify.com/oembed";
 const TIMEOUT: Duration = Duration::from_secs(8);
 /// A page of Google Play is over a megabyte, and names its picture near the end.
 const MAX_BODY: u64 = 6 << 20;
@@ -25,6 +27,15 @@ pub struct Cover {
     pub address: String,
     /// It is surely this song's: by whose the song is, or how long. Otherwise it goes by the name alone.
     pub is_sure: bool,
+}
+
+/// What Spotify says of a song.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AtSpotify {
+    /// Where the cover of its album is.
+    pub cover: Option<String>,
+    /// Whose it is, or the first of them.
+    pub artist: Option<String>,
 }
 
 /// An app as its store shows it.
@@ -67,6 +78,42 @@ pub fn cover(title: &str, artist: &str, album: &str, length: Duration) -> Result
     let answer = read(&place("R3CUI_DEEZER", DEEZER), &[("q", &bare(&title)), ("limit", "100")])?;
     answer.map_or(Ok(None), |answer| cover_by_name(&answer, &title, length))
 }
+
+/// A song by what Spotify itself calls it and its artist, `spotify:track:...` and `spotify:artist:...`, either of which may be
+/// missing. So a song's video has the cover of the song, though the app has only a still of the video.
+pub fn at_spotify(song: &str, artist: &str) -> Result<AtSpotify, NoAnswer> {
+    let says = |of: &str, kind: &str, what: &str| {
+        let is_one = of.strip_prefix("spotify:").and_then(|rest| rest.strip_prefix(kind)?.strip_prefix(':')).is_some_and(|number| !number.is_empty() && number.chars().all(|c| c.is_ascii_alphanumeric()));
+        let answer = if is_one { read(&place("R3CUI_SPOTIFY", SPOTIFY), &[("url", of)])? } else { None };
+        Ok(answer.and_then(|answer| said_by_spotify(&answer, what)))
+    };
+    // Each is a question of its own, and somebody looks at the screen.
+    let (cover, artist) = std::thread::scope(|both| {
+        let artist = both.spawn(|| says(artist, "artist", "title"));
+        (says(song, "track", "thumbnail_url"), artist.join().unwrap_or(Err(NoAnswer)))
+    });
+    match (cover, artist) {
+        (Err(NoAnswer), Err(NoAnswer)) => Err(NoAnswer),
+        (cover, artist) => Ok(AtSpotify { cover: cover.ok().flatten().filter(|a| is_web(a)).map(|a| large_at_spotify(&a)), artist: artist.ok().flatten() }),
+    }
+}
+
+fn said_by_spotify(answer: &str, what: &str) -> Option<String> {
+    let answer: Value = serde_json::from_str(answer).ok()?;
+    answer[what].as_str().map(str::trim).filter(|said| !said.is_empty()).map(str::to_string)
+}
+
+/// The place of an album's cover at Spotify as large as a screen wants it. What is named is 300 pixels wide, and the same is
+/// there at 640: the first digits say which. Any other address stays as it is.
+pub fn large_at_spotify(address: &str) -> String {
+    address.replacen(&format!("{SPOTIFYS_COVER}00001e02"), &format!("{SPOTIFYS_COVER}0000b273"), 1)
+}
+
+/// Whether this is where Spotify has the cover of an album, and not a still of a video.
+pub fn is_cover_at_spotify(address: &str) -> bool {
+    is_web(address) && address.contains(SPOTIFYS_COVER)
+}
+const SPOTIFYS_COVER: &str = "/image/ab67616d";
 
 /// Whether two titles are of the same song, as far as they can tell.
 pub fn is_same_title(a: &str, b: &str) -> bool {
@@ -357,6 +404,23 @@ mod tests {
         // One of a song's own name with a dash in it, and letters that are not as long in small ones.
         assert_eq!(of("Leaves - Live", "Young K"), song("Leaves - Live", "Young K"));
         assert_eq!(of("\u{0130}stanbul Official Video", "Santana"), song("\u{0130}stanbul Official Video", "Santana"));
+    }
+
+    #[test]
+    fn spotify_says_whose_a_song_is_and_where_its_cover_is() {
+        // As it answered for a video and for its artist in December 2026.
+        let video = r#"{"html":"<iframe></iframe>","version":"1.0","provider_name":"Spotify","type":"video","title":"Oye Como Va","thumbnail_url":"https://image-cdn-ak.spotifycdn.com/image/ab67616d00001e02ddd5c55e72df037e1c5abf4a","thumbnail_width":300,"thumbnail_height":300}"#;
+        let cover = said_by_spotify(video, "thumbnail_url").unwrap();
+        assert!(is_cover_at_spotify(&cover));
+        assert_eq!(large_at_spotify(&cover), "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273ddd5c55e72df037e1c5abf4a");
+        assert_eq!(said_by_spotify(r#"{"type":"rich","title":" Santana "}"#, "title").as_deref(), Some("Santana"));
+        assert_eq!((said_by_spotify("<html>", "title"), said_by_spotify(r#"{"title":""}"#, "title"), said_by_spotify("{}", "title")), (None, None, None));
+        let still = "https://image-cdn.spotifycdn.com/image/ab6742d3000053b7b8ab0f1debc64206dc89bdf9";
+        assert_eq!((is_cover_at_spotify(still), large_at_spotify(still).as_str()), (false, still), "a still of a video");
+        assert!(!is_cover_at_spotify("content://image/ab67616d00001e02") && !is_cover_at_spotify(""));
+        for none in ["", "spotify:track:", "spotify:episode:6f4mUfjnJhgUP8L06ZlOhG", "spotify:track:a&b=c", "https://open.spotify.com/track/1"] {
+            assert_eq!(at_spotify(none, none), Ok(AtSpotify::default()), "{none:?} is not asked for");
+        }
     }
 
     #[test]

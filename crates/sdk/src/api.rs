@@ -207,6 +207,8 @@ pub struct Media {
     pub song: Option<Song>,
     /// The `poster` may be that of the song before: a cover that is found for this one goes before it.
     pub poster_in_doubt: bool,
+    /// Its picture is still being found out. The one before it stays that long, so that the screen does not go bare in between.
+    pub poster_pending: bool,
 }
 
 /// A piece of music, beside its title.
@@ -240,6 +242,7 @@ impl Media {
             viewer: String::new(),
             song: None,
             poster_in_doubt: false,
+            poster_pending: false,
         }
     }
 

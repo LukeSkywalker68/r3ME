@@ -58,10 +58,14 @@ pub(crate) fn named(answer: &str) -> impl Iterator<Item = (&str, &str)> {
     lines.map(|(package, name)| (package, name.rsplit(" -> ").next().unwrap_or(name).trim())).filter(move |(package, name)| is_package(package) && is_name(name))
 }
 
-/// An app's media session, as far as a box tells of it: not how long the title is, and no picture.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// An app's media session, as far as `dumpsys` tells of it: not how long the title is, and no picture.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Session {
     pub(crate) package: String,
+    /// How many things it says of what it plays.
+    pub(crate) size: usize,
+    /// The three lines of them there are to read, in one.
+    pub(crate) described: String,
     /// Empty when the app does not say, as some streaming services do not.
     pub(crate) title: String,
     pub(crate) subtitle: String,
@@ -97,9 +101,9 @@ pub(crate) fn playing(answer: &str, front: Option<&str>) -> Option<Session> {
     let mut playing = sessions.swap_remove(at);
     // An app may have a session apart for its video, which names nothing: another of its own does.
     if playing.title.is_empty() {
-        let mut of_it = told.iter().filter(|(package, _)| *package == playing.package).map(|(package, text)| described(package, text));
-        if let Some((title, subtitle, song)) = of_it.rfind(|(title, ..)| !title.is_empty()) {
-            (playing.title, playing.subtitle, playing.song) = (title, subtitle, song);
+        let mut of_it = told.iter().filter(|(package, _)| *package == playing.package).map(|(_, text)| playing.clone().named(text));
+        if let Some(named) = of_it.rfind(|s| !s.title.is_empty()) {
+            playing = named;
         }
     }
     Some(playing)
@@ -133,20 +137,22 @@ impl State {
     }
 }
 
-/// `text` is `size=7, description=<title>, <subtitle>, <description>`, each `null` when it is not known, or `null` itself.
 fn session(package: &str, state: &State, text: &str, up: Option<i64>) -> Option<Session> {
     let paused = state.number == PAUSED;
     if !paused && !PLAYS.contains(&state.number) {
         return None;
     }
-    let (title, subtitle, song) = described(package, text);
-    Some(Session { package: package.into(), title, subtitle, paused, position: state.position(up), song })
+    Some(Session { package: package.into(), paused, position: state.position(up), ..Session::default() }.named(text))
 }
 
-/// The title and the line under it that a session's metadata has, and whose music it is.
-fn described(package: &str, text: &str) -> (String, String, Option<Song>) {
-    let description = text.split_once("description=").map_or("", |(_, description)| description);
-    if apps::is_music(package) { of_music(description) } else { of_anything(description) }
+impl Session {
+    /// The same with the names in a session's metadata: `size=7, description=<title>, <subtitle>, <description>`, each `null`
+    /// when it is not known, or `null` itself.
+    fn named(self, text: &str) -> Self {
+        let (size, described) = text.trim().split_once(", description=").unwrap_or_default();
+        let (title, subtitle, song) = if apps::is_music(&self.package) { of_music(described) } else { of_anything(described) };
+        Self { title, subtitle, song, size: size.trim_start_matches("size=").parse().unwrap_or_default(), described: described.into(), ..self }
+    }
 }
 
 fn said(part: &str) -> &str {
@@ -241,6 +247,7 @@ mod tests {
         let film = playing(&answer(&[film]), None).unwrap();
         assert_eq!((film.package.as_str(), film.title.as_str(), film.subtitle.as_str(), film.paused), ("org.siloserver.silo", "Hello, Dolly!", "Gene Kelly", false));
         assert_eq!(film.position, Duration::from_secs(70), "ten seconds have passed since it said so");
+        assert_eq!((film.size, film.described.as_str()), (6, "Hello, Dolly!, Gene Kelly, null"));
         let newer = record("a.b", &state("PLAYING(3)", 60_000, 2.0, 4_990_250), "size=1, description=Film, null, null");
         assert_eq!(playing(&answer(&[newer]), None).map(|s| (s.subtitle, s.position)), Some((String::new(), Duration::from_secs(80))));
     }
@@ -283,6 +290,7 @@ mod tests {
         for all in [[video.clone(), quiet.clone()], [quiet, video.clone()]] {
             let on = playing(&answer(&all), Some("com.spotify.tv.android")).unwrap();
             assert_eq!((on.title.as_str(), on.song.map(|s| s.artist), on.paused, on.position), ("Oye Como Va", Some("Santana".to_string()), false, Duration::from_secs(60)));
+            assert_eq!((on.size, on.described.as_str()), (5, "Oye Como Va, Santana, Abraxas"));
         }
         let other = record("com.aspiro.tidal", &state("1", 0, 0.0, 1), "size=5, description=Europa, Santana, Amigos");
         assert_eq!(playing(&answer(&[video, other]), Some("com.spotify.tv.android")).unwrap().title, "", "not what another app has");

@@ -3,6 +3,23 @@
 R3ME, the Remote 3 Media Edition, began on 27 December 2026 as a fork of [r3cui](https://github.com/jackhric/r3cui) by jackhric, from its version 0.7.0. This is what changed since then.
 What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
+## 0.15.0 (29 December 2026)
+
+### New
+
+- **Now Playing:** With Developer access, a Shield or Android TV shows a bar and the time left too, for every app that says how long its title is.
+- **Now Playing:** Where an app on a Shield or Android TV has a picture of what it plays, the remote shows that.
+
+### Changed
+
+- **Developer access:** For this the remote puts a small helper on the box, which only reads what plays. The guide says what it does and how to remove it.
+
+### Fixed
+
+- **Covers:** Music videos in Spotify on a Shield or Android TV have the right cover, and their artist. The remote now goes by Spotify's own number for the song instead of its title.
+- **Covers:** Songs and podcasts in Spotify on a Shield or Android TV have the very picture that Spotify shows.
+- **Titles:** Songs with a comma in their title, such as "Hello, Goodbye", are no longer cut there.
+
 ## 0.14.1 (28 December 2026)
 
 ### Fixed

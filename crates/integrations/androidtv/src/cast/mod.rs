@@ -56,12 +56,16 @@ pub struct CastMedia {
     pub measured_at: Instant,
     /// Zero for a live stream.
     pub total: Duration,
+    /// Whether it can be moved on from here, as only over Cast.
+    pub seekable: bool,
     /// Where its picture is, when it has one.
     pub image: String,
     /// The app that plays it, as the box calls it. Cast has names of its own for them.
     pub package: Option<String>,
     /// Whose music it is, when it is some.
     pub song: Option<Song>,
+    /// There is more to come, such as its picture.
+    pub is_partial: bool,
 }
 
 enum Command {
@@ -291,9 +295,11 @@ impl Receiver<'_> {
             position: seconds(&status[key::CURRENT_TIME]),
             measured_at: Instant::now(),
             total: item.total,
+            seekable: !item.total.is_zero(),
             image: item.image.clone(),
             package: None,
             song: item.song.clone(),
+            is_partial: false,
         });
         self.media.send_replace(now);
         Ok(())

@@ -105,17 +105,18 @@ What a TV box shows depends on the app in front of it:
 |---|---|---|
 | Silo, Plex, Jellyfin, Emby, with their integration set up | The poster, the time left, and what the app lets you change: skipping, audio tracks, subtitles | The same |
 | Stremio, Nuvio, with their integration set up | The poster and the time left. Needs [Developer access](#nvidia-shield) | The same, without anything more |
-| Netflix, YouTube, HBO Max and any other | The app's logo or name, the title if the app tells it, and how far it is. Needs [Developer access](#nvidia-shield) | The picture the app gives, or its logo, the title and the time left |
+| Netflix, YouTube, HBO Max and any other | The picture the app gives, or its logo, the title and the time left. Needs [Developer access](#nvidia-shield) | The same, without anything more |
 
-A Shield or Android TV does not say how long a title in Netflix or YouTube is, so there is no bar for those.
+Not every app tells all of that. Where one does not say how long its title is, there is no bar, only how far it is.
 
-Some songs come without a cover: those in Spotify, TIDAL and other music apps on a Shield or Android TV, and some on an Eversolo
-or a Denon. The remote then looks one up by the artist and the title, at Deezer, and sends nothing else there.
+Spotify's songs, music videos and podcasts on a Shield or Android TV have the very cover Spotify has for them. Its app only gives a
+still of a video, so for those the remote asks Spotify's public preview page about the song, by Spotify's own number for it and
+without your account.
 
-Spotify's music videos on a Shield, and everything in Spotify or TIDAL on an Apple TV, come without the artist. The remote then
-goes by the title, and on an Apple TV by the length too. Where several well-known songs share a title, such as "Hello", it can
-stay without a cover, as that is better than a wrong one. If you play the song itself first and then switch to its video, it is
-sure.
+Songs elsewhere may come without a cover, as from TIDAL, and some on an Eversolo or a Denon. The remote then looks one up by the
+artist and the title, at Deezer, and sends nothing else there. In Spotify and TIDAL on an Apple TV nobody says who the artist is, so
+it goes by the title and the length. Where several well-known songs share a title, such as "Hello", it can stay without a cover, as
+that is better than a wrong one.
 
 ### Three looks to choose from
 
@@ -433,6 +434,13 @@ plays in apps that say nothing otherwise, such as Netflix, Stremio and Nuvio. On
 press OK on **Build** seven times, then switch on **Network debugging** under **Developer options**. Switch **Developer access** on in
 the remote and allow it on the TV. ADB is not encrypted and can do anything on the box, so leave it off on a network you share with
 strangers.
+
+Android's own commands tell the title of what plays, but not how long it is, its picture, or which song it is. So the remote puts a
+small helper of its own (6 KB) into the box's folder for temporary files, and has it look whenever something else plays. The helper
+reads what the apps say of what they play, tells the remote, and ends. It changes nothing on the box and sends nothing to anybody else,
+and you can [read what it does](crates/integrations/androidtv/helper/R3cuiSays.java). It needs Android 10 or later. To remove it, switch
+**Developer access** off in the remote and run `adb shell rm "/data/local/tmp/r3cui-says-*"` from a computer, or leave it there:
+nothing else starts it.
 
 ## Infrared
 

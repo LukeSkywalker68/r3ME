@@ -2,15 +2,17 @@
 //! user about one it does not know, and answers the few commands this client sends, in the words of Android 11.
 
 use super::key::{signed_by, Key, TOKEN};
-use super::shell;
+use super::on::{On, Songs};
+use super::{helper, shell};
 use super::wire::{read, write, Connection, Kind, Message, Refusal, AUTH_PUBLIC_KEY, AUTH_SIGNATURE, AUTH_TOKEN};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use tokio::io::AsyncWrite;
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{broadcast, watch};
+use tokio::sync::{broadcast, mpsc, watch};
 use tokio::task::JoinHandle;
 
 /// A look at what a real box says, for whoever works on this. It runs the lines it is given and nothing else.
@@ -31,10 +33,49 @@ impl Look {
         self.0.shell(line).await.map_err(|e| e.to_string())
     }
 
-    /// What plays, in the box's own words, and what is made of it while `front` is the app in front.
-    pub async fn playing(&mut self, front: Option<&str>) -> Result<(String, String), String> {
+    /// All that the session of an app says, by the helper, which is put there for it.
+    pub async fn full(&mut self, package: &str) -> Result<String, String> {
+        let line = helper::ask(package).ok_or("no package")?;
+        let mut said = self.in_its_time(&line).await?;
+        if helper::is_missing(&said) {
+            for line in helper::put() {
+                self.says(&line).await?;
+            }
+            said = self.in_its_time(&line).await?;
+        }
+        Ok(said)
+    }
+
+    /// As the follower runs it: a box that is starting an app takes long over it.
+    async fn in_its_time(&mut self, line: &str) -> Result<String, String> {
+        self.0.start(line).await.map_err(|e| e.to_string())?;
+        self.0.finished(super::AT_MOST).await.map_err(|e| e.to_string())?.ok_or_else(|| "the helper takes too long".into())
+    }
+
+    /// What the remote shows of it, with all that the helper and Spotify have to add.
+    pub async fn shown(&mut self, front: Option<&str>) -> Result<String, String> {
+        let Some(session) = shell::playing(&self.says(shell::PLAYING).await?, front) else { return Ok("nothing".into()) };
+        let (mut on, mut songs) = (On::now(None, session), Songs::default());
+        let said = self.full(on.package()).await?;
+        on.told(helper::read(&said, on.package(), on.described()));
+        songs.ask(&on, lookup::at_spotify);
+        if songs.is_asking() {
+            songs.answered().await;
+        }
+        let media = on.media(&songs, false);
+        Ok(format!("{:?} by {:?}, {} s long, picture {}", media.title, media.subtitle, media.total.as_secs(), media.image.chars().take(100).collect::<String>()))
+    }
+
+    /// Takes the helper off the box again, and says what of ours is left there.
+    pub async fn tidy(&mut self) -> Result<String, String> {
+        self.says(&helper::remove()).await
+    }
+
+    /// What plays, in the box's own words, and the app that is taken from it, with what is made of that, while `front` is the
+    /// app in front.
+    pub async fn playing(&mut self, front: Option<&str>) -> Result<(String, Option<(String, String)>), String> {
         let answer = self.says(shell::PLAYING).await?;
-        let made = shell::playing(&answer, front).map_or("nothing".into(), |s| format!("{s:?}"));
+        let made = shell::playing(&answer, front).map(|s| (s.package.clone(), format!("{s:?}")));
         Ok((answer, made))
     }
 }
@@ -59,6 +100,8 @@ pub struct FakeSession {
     pub album: String,
     pub paused: bool,
     pub position_seconds: u64,
+    /// What only the helper finds in it, by its names there: `("android.media.metadata.DURATION", "219701")`.
+    pub also: Vec<(String, String)>,
 }
 
 struct Shared {
@@ -75,6 +118,14 @@ struct Shared {
     opened: Mutex<Vec<String>>,
     session: Mutex<Option<FakeSession>>,
     looks: AtomicUsize,
+    /// The helper as far as it has come, in its letters.
+    coming: Mutex<String>,
+    has_helper: AtomicBool,
+    /// What it answers instead of what there is, on a box it does not work on.
+    fails: Mutex<Option<String>>,
+    helped: AtomicUsize,
+    /// How long that takes.
+    helper_takes: Mutex<Duration>,
     asleep: AtomicBool,
     kick: broadcast::Sender<()>,
     started: Instant,
@@ -110,6 +161,11 @@ impl FakeAdb {
             opened: Mutex::default(),
             session: Mutex::default(),
             looks: AtomicUsize::new(0),
+            coming: Mutex::default(),
+            has_helper: AtomicBool::new(false),
+            fails: Mutex::default(),
+            helped: AtomicUsize::new(0),
+            helper_takes: Mutex::default(),
             asleep: AtomicBool::new(false),
             kick: broadcast::channel(1).0,
             started: Instant::now(),
@@ -170,6 +226,26 @@ impl FakeAdb {
         self.shared.looks.load(Ordering::SeqCst)
     }
 
+    /// Whether it was given the helper, whole.
+    pub fn has_helper(&self) -> bool {
+        self.shared.has_helper.load(Ordering::SeqCst)
+    }
+
+    /// How often that was run.
+    pub fn helped(&self) -> usize {
+        self.shared.helped.load(Ordering::SeqCst)
+    }
+
+    /// How long it takes from now on, while the box goes on with everything else.
+    pub fn set_helper_takes(&self, time: Duration) {
+        *self.shared.helper_takes.lock().unwrap() = time;
+    }
+
+    /// From now on the helper only says this there; `None` for a box it works on.
+    pub fn set_helper_fails(&self, saying: Option<&str>) {
+        *self.shared.fails.lock().unwrap() = saying.map(str::to_string);
+    }
+
     /// Asleep, a box is still there for its debugging bridge.
     pub fn set_asleep(&self, asleep: bool) {
         self.shared.asleep.store(asleep, Ordering::SeqCst);
@@ -226,30 +302,79 @@ async fn client(mut tcp: TcpStream, shared: &Shared) -> io::Result<()> {
     }
     shared.let_in.fetch_add(1, Ordering::SeqCst);
     write(&mut tcp, Message::connect(b"device::ro.product.name=fake;ro.product.model=FakeTV;ro.product.device=fake;features=cmd,shell_v2")).await?;
-    let mut streams = 100;
+    let (mut from, mut to) = tcp.split();
+    let (come, coming) = mpsc::unbounded_channel();
+    let reading = async {
+        while let Ok(message) = read(&mut from).await {
+            let _ = come.send(message);
+        }
+    };
+    tokio::select! {
+        served = serve(coming, &mut to, shared) => served,
+        () = reading => Ok(()),
+    }
+}
+
+/// A command in the fake's shell, on a stream of its own.
+struct Running {
+    ours: u32,
+    theirs: u32,
+    command: String,
+    /// When it is done.
+    at: Instant,
+    /// What it has printed, once it is done, in parts: a box waits for each to be taken before it sends the next.
+    left: Option<VecDeque<Vec<u8>>>,
+    waits: bool,
+}
+
+/// Runs what is asked, each command beside the others.
+async fn serve(mut coming: mpsc::UnboundedReceiver<Message>, to: &mut (impl AsyncWrite + Unpin), shared: &Shared) -> io::Result<()> {
+    let (mut streams, mut all) = (100, Vec::<Running>::new());
     loop {
-        let message = read(&mut tcp).await?;
-        if message.kind != Kind::Open {
-            continue;
-        }
-        let (theirs, destination) = (message.arg0, String::from_utf8_lossy(&message.payload).into_owned());
-        let Some(command) = destination.strip_prefix("shell:").and_then(|c| c.strip_suffix('\0')) else {
-            write(&mut tcp, Message::new(Kind::Close, 0, theirs, [])).await?;
-            continue;
-        };
-        streams += 1;
-        write(&mut tcp, Message::new(Kind::Okay, streams, theirs, [])).await?;
-        let answer = run(command, shared);
-        // In two parts: a box waits for each to be taken before it sends the next.
-        let (first, second) = answer.as_bytes().split_at(answer.len() / 2);
-        for part in [first, second] {
-            write(&mut tcp, Message::new(Kind::Write, streams, theirs, part)).await?;
-            let taken = read(&mut tcp).await?;
-            if (taken.kind, taken.arg0, taken.arg1) != (Kind::Okay, theirs, streams) {
-                return Ok(());
+        let next = all.iter().enumerate().filter(|(_, run)| !run.waits).min_by_key(|(_, run)| run.at).map(|(i, run)| (i, run.at));
+        let message = tokio::select! {
+            biased;
+            message = coming.recv() => message,
+            () = tokio::time::sleep_until(next.map_or_else(Instant::now, |(_, at)| at).into()), if next.is_some() => {
+                let Some((i, _)) = next else { continue };
+                let run = &mut all[i];
+                let command = &run.command;
+                let left = run.left.get_or_insert_with(|| {
+                    let answer = self::run(command, shared).into_bytes();
+                    let (first, second) = answer.split_at(answer.len() / 2);
+                    [first, second].map(<[u8]>::to_vec).into()
+                });
+                match left.pop_front() {
+                    Some(part) => {
+                        run.waits = true;
+                        write(to, Message::new(Kind::Write, run.ours, run.theirs, part)).await?;
+                    }
+                    None => {
+                        write(to, Message::new(Kind::Close, run.ours, run.theirs, [])).await?;
+                        all.remove(i);
+                    }
+                }
+                continue;
             }
+        };
+        let Some(message) = message else { return Ok(()) };
+        match message.kind {
+            Kind::Open => {
+                let (theirs, destination) = (message.arg0, String::from_utf8_lossy(&message.payload).into_owned());
+                let Some(command) = destination.strip_prefix("shell:").and_then(|c| c.strip_suffix('\0')) else {
+                    write(to, Message::new(Kind::Close, 0, theirs, [])).await?;
+                    continue;
+                };
+                streams += 1;
+                write(to, Message::new(Kind::Okay, streams, theirs, [])).await?;
+                let is_helper = command.contains("R3cuiSays") && shared.has_helper.load(Ordering::SeqCst);
+                let takes = if is_helper { *shared.helper_takes.lock().unwrap() } else { Duration::ZERO };
+                all.push(Running { ours: streams, theirs, command: command.into(), at: Instant::now() + takes, left: None, waits: false });
+            }
+            Kind::Okay => all.iter_mut().filter(|run| (run.theirs, run.ours) == (message.arg0, message.arg1)).for_each(|run| run.waits = false),
+            Kind::Close => all.retain(|run| (run.theirs, run.ours) != (message.arg0, message.arg1)),
+            _ => {}
         }
-        write(&mut tcp, Message::new(Kind::Close, streams, theirs, [])).await?;
     }
 }
 
@@ -296,6 +421,26 @@ fn run(command: &str, shared: &Shared) -> String {
             shared.looks.fetch_add(1, Ordering::SeqCst);
             sessions(shared.session.lock().unwrap().as_ref(), UPTIME + shared.started.elapsed())
         }
+        _ if command.contains("R3cuiSays") => {
+            if !shared.has_helper.load(Ordering::SeqCst) {
+                return "r3cui-says: none\n".into();
+            }
+            shared.helped.fetch_add(1, Ordering::SeqCst);
+            let asked = command.split("R3cuiSays ").nth(1).and_then(|rest| rest.split(';').next()).unwrap_or_default();
+            shared.fails.lock().unwrap().clone().unwrap_or_else(|| all_said(shared.session.lock().unwrap().as_ref().filter(|s| s.package == asked)))
+        }
+        _ if command.starts_with("echo '") => {
+            let mut coming = shared.coming.lock().unwrap();
+            if !command.contains("' >> ") {
+                coming.clear();
+            }
+            coming.push_str(command.split('\'').nth(1).unwrap_or_default());
+            String::new()
+        }
+        _ if command.starts_with("base64 -d < ") => {
+            shared.has_helper.store(helper::is_whole(&shared.coming.lock().unwrap()), Ordering::SeqCst);
+            String::new()
+        }
         _ if command.contains("cmd overlay lookup") => {
             shared.named.fetch_add(1, Ordering::SeqCst);
             let labels = shared.labels.lock().unwrap();
@@ -318,18 +463,28 @@ fn run(command: &str, shared: &Shared) -> String {
     }
 }
 
+/// What the helper prints of a session.
+fn all_said(session: Option<&FakeSession>) -> String {
+    let Some(s) = session else { return "sessions=1\n".into() };
+    let shown = [("TITLE", &s.title), ("ARTIST", &s.subtitle), ("ALBUM", &s.album)].into_iter().filter(|(_, is)| !is.is_empty());
+    let shown = shown.map(|(name, is)| format!("android.media.metadata.{name}={is}\n")).collect::<String>();
+    let also = s.also.iter().map(|(name, is)| format!("{name}={is}\n")).collect::<String>();
+    format!("sessions=1\npackage={}\n{shown}{also}", s.package)
+}
+
 fn sessions(session: Option<&FakeSession>, up: Duration) -> String {
     let record = session.map_or_else(String::new, |s| {
         let or_null = |text: &str| if text.is_empty() { "null".to_string() } else { text.to_string() };
         let (state, speed) = if s.paused { (2, "0.0") } else { (3, "1.0") };
         format!(
-            "    {0} {0}/media (userId=0)\n      ownerPid=2817, ownerUid=10088, userId=0\n      package={0}\n      launchIntent=null\n      mediaButtonReceiver=null\n      active=true\n      flags=3\n      rating type=0\n      controllers: 4\n      state=PlaybackState {{state={state}, position={1}, buffered position=0, speed={speed}, updated={2}, actions=1078, custom actions=[], active item id=-1, error=null}}\n      audioAttrs=AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_MOVIE flags=0x0 tags= bundle=null\n      volumeType=1, controlType=2, max=0, current=0\n      metadata: size=6, description={3}, {4}, {5}\n      queueTitle=null, size=0\n",
+            "    {0} {0}/media (userId=0)\n      ownerPid=2817, ownerUid=10088, userId=0\n      package={0}\n      launchIntent=null\n      mediaButtonReceiver=null\n      active=true\n      flags=3\n      rating type=0\n      controllers: 4\n      state=PlaybackState {{state={state}, position={1}, buffered position=0, speed={speed}, updated={2}, actions=1078, custom actions=[], active item id=-1, error=null}}\n      audioAttrs=AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_MOVIE flags=0x0 tags= bundle=null\n      volumeType=1, controlType=2, max=0, current=0\n      metadata: size={6}, description={3}, {4}, {5}\n      queueTitle=null, size=0\n",
             s.package,
             s.position_seconds * 1000,
             up.as_millis(),
             or_null(&s.title),
             or_null(&s.subtitle),
             or_null(&s.album),
+            3 + s.also.len(),
         )
     });
     format!("{:.2} 9000.50\nMEDIA SESSION SERVICE (dumpsys media_session)\n\n1 sessions listeners.\nGlobal priority session is null\nUser Records:\nRecord for full_user=0\n  Media button session is null\n  Sessions Stack - have {} sessions:\n{record}\nAudio playback (lastly played comes first)\n", up.as_secs_f64(), usize::from(session.is_some()))

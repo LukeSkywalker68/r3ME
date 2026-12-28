@@ -601,9 +601,9 @@ fn stage_of(state: &TvState, front: Option<&str>, playing: Option<&CastMedia>) -
         position: playing.position,
         measured_at: playing.measured_at,
         total: playing.total,
-        // Over Cast, which is also where a length comes from.
-        seekable: !playing.total.is_zero(),
+        seekable: playing.seekable,
         poster: playing.image.clone(),
+        poster_pending: playing.is_partial,
         song: playing.song.clone(),
         ..Media::titled(&playing.title)
     });
@@ -740,6 +740,7 @@ mod tests {
         let media = shown.media.unwrap();
         assert_eq!((media.title.as_str(), media.subtitle.as_str(), media.paused), ("Big Buck Bunny", "Blender Foundation", false));
         assert_eq!((media.position, media.total, media.poster.as_str()), (Duration::from_secs(60), Duration::from_secs(596), "http://tv.test/bunny.jpg"));
+        assert!(media.seekable && !media.poster_pending);
         assert_eq!(shown.app, Some(youtube()));
 
         tv.set_cast_paused(true);
@@ -1272,7 +1273,7 @@ mod tests {
         ui.send(UiIntent::Shown(true));
         let media = until(&mut stage, |s| s.media.is_some()).await.media.unwrap();
         assert_eq!((media.title.as_str(), media.subtitle.as_str(), media.paused), ("Hello, Dolly!", "Silo", false));
-        assert_eq!((media.position.as_secs(), media.total), (60, Duration::ZERO), "a session does not say how long it is");
+        assert_eq!((media.position.as_secs(), media.total), (60, Duration::ZERO), "it does not say how long it is");
         adb.play(Some(FakeSession { paused: true, ..session }));
         until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.paused)).await;
 
@@ -1308,5 +1309,72 @@ mod tests {
         let looks = adb.looks();
         tokio::time::sleep(Duration::from_millis(2300)).await;
         assert_eq!(adb.looks(), looks, "it is left alone when nobody looks");
+    }
+
+    #[tokio::test]
+    async fn how_long_it_is_and_its_picture_come_by_the_helper_where_that_works() {
+        let (tv, adb, d) = debugging(&SHIELD, FakeUser::Allows).await;
+        let film = |title: &str, seconds: u64| FakeSession {
+            package: "com.google.android.youtube.tv".into(),
+            title: title.into(),
+            subtitle: "Somebody".into(),
+            also: vec![("android.media.metadata.DURATION".into(), format!("{}", seconds * 1000)), ("android.media.metadata.ART_URI".into(), format!("https://i.example/{seconds}.jpg"))],
+            ..Default::default()
+        };
+        tv.set_app("com.google.android.youtube.tv");
+        adb.play(Some(film("Up", 6000)));
+        let_in(&d, &adb).await;
+        let ui = d.ui().unwrap();
+        let mut stage = ui.view.clone();
+        assert!(!adb.has_helper(), "a box nobody looks at is given nothing");
+        ui.send(UiIntent::Shown(true));
+        let whole = |title: &'static str| move |s: &Stage| s.media.as_ref().is_some_and(|m| m.title == title && !m.poster_pending);
+        let up = until(&mut stage, whole("Up")).await.media.unwrap();
+        assert_eq!((up.subtitle.as_str(), up.total.as_secs(), up.poster.as_str(), up.seekable), ("Somebody", 6000, "https://i.example/6000.jpg", false));
+        assert!(adb.has_helper());
+        // It is asked about each title once, and not at every look.
+        let looks = adb.looks();
+        eventually("it is looked at again", || adb.looks() > looks).await;
+        assert_eq!(adb.helped(), 1);
+        adb.play(Some(film("Down", 60)));
+        let down = until(&mut stage, whole("Down")).await.media.unwrap();
+        assert_eq!((down.total.as_secs(), down.poster.as_str(), adb.helped()), (60, "https://i.example/60.jpg", 2));
+        // On a box it does not work on there is what the box itself says, and it is soon left alone.
+        adb.set_helper_fails(Some("failed=java.lang.SecurityException: Missing permission to control media.\n"));
+        adb.play(Some(film("Brave", 90)));
+        let brave = until(&mut stage, whole("Brave")).await.media.unwrap();
+        assert_eq!((brave.subtitle.as_str(), brave.total, brave.poster.as_str()), ("Somebody", Duration::ZERO, ""));
+        eventually("it is tried twice", || adb.helped() == 4).await;
+        let looks = adb.looks();
+        eventually("it is looked at again", || adb.looks() > looks + 1).await;
+        assert_eq!(adb.helped(), 4);
+    }
+
+    #[tokio::test]
+    async fn a_box_that_is_slow_with_the_helper_is_not_slow_with_anything_else() {
+        let (tv, adb, d) = debugging(&SHIELD, FakeUser::Allows).await;
+        let film = |title: &str| FakeSession { package: "a.b".into(), title: title.into(), also: vec![("android.media.metadata.DURATION".into(), "6000000".into())], ..Default::default() };
+        adb.set_apps(&["org.jellyfin.androidtv/.ui.startup.StartupActivity"]);
+        tv.set_app("a.b");
+        adb.play(Some(film("Up")));
+        let_in(&d, &adb).await;
+        let ui = d.ui().unwrap();
+        let mut stage = ui.view.clone();
+        ui.send(UiIntent::Shown(true));
+        until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.title == "Up" && !m.total.is_zero())).await;
+        // As a Shield is while it starts an app.
+        adb.set_helper_takes(Duration::from_secs(6));
+        adb.play(Some(film("Down")));
+        let down = until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.title == "Down")).await.media.unwrap();
+        assert!(down.poster_pending && down.total.is_zero(), "it is shown at once");
+        let (asked, looks) = (std::time::Instant::now(), adb.looks());
+        open(&d, "app.org.jellyfin.androidtv");
+        eventually("another app opens meanwhile", || adb.opened() == ["org.jellyfin.androidtv"]).await;
+        assert!(asked.elapsed() < Duration::from_secs(3), "{:?}", asked.elapsed());
+        let down = until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.title == "Down" && !m.poster_pending)).await.media.unwrap();
+        assert!(down.total.is_zero() && asked.elapsed() < Duration::from_secs(5), "its picture is not waited for all that time");
+        let down = tokio::time::timeout(Duration::from_secs(8), stage.wait_for(|s| s.media.as_ref().is_some_and(|m| !m.total.is_zero()))).await.unwrap().unwrap().media.clone().unwrap();
+        assert_eq!((down.title.as_str(), down.total.as_secs()), ("Down", 6000));
+        assert!(adb.looks() > looks + 2 && adb.let_in() == 1, "nor is the connection lost over it");
     }
 }
