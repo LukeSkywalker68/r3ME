@@ -6,8 +6,16 @@
   </picture>
 </p>
 
+<h1 align="center">R3ME: Remote 3 Media Edition</h1>
+
 <p align="center">
-  <b>r3ME</b>: a simplified <a href="https://www.unfoldedcircle.com/">Unfolded Circle Remote 3</a> interface for a home theater
+  <b>The remote that knows what's playing.</b>
+</p>
+
+<p align="center">
+  Your libraries, posters and album covers on the <a href="https://www.unfoldedcircle.com/">Unfolded Circle Remote 3</a>,
+  for Silo, Plex, Jellyfin, Emby, Stremio and more.<br>
+  <sub>An independent project, not made by Unfolded Circle</sub>
 </p>
 
 <p align="center">
@@ -195,7 +203,7 @@ the remote, such as Netflix, your apps are the second page.
   </a>
 </p>
 
-r3ME works with [Silo](https://siloserver.org). You need a Silo Server the remote can reach, at home or on the internet, and
+R3ME works with [Silo](https://siloserver.org). You need a Silo Server the remote can reach, at home or on the internet, and
 Silo's app on your TV (Apple TV, Android TV or Roku), signed in to the same server.
 
 1. Add **Silo**, and enter your server's **Address**, such as `silo.example.org`.
@@ -305,7 +313,7 @@ and descriptions, never for what to play.
 
 ## Activities
 
-The activities you made for the original UI are still on the remote, and r3ME can run them: nothing has to be set up again.
+The activities you made for the original UI are still on the remote, and R3ME can run them: nothing has to be set up again.
 
 <p align="center">
   <img alt="Holding Home: the activities to pick from" src="docs/images/devices/activities.png" width="23%">
@@ -330,8 +338,8 @@ Then:
 Good to know:
 
 - Activities still run through the integrations you set up in the original UI, so leave those as they are.
-- You make and change activities in the remote's web configurator, as before. r3ME notices by itself.
-- A long press set up in an activity, and its own pages with buttons, are not shown in r3ME.
+- You make and change activities in the remote's web configurator, as before. R3ME notices by itself.
+- A long press set up in an activity, and its own pages with buttons, are not shown in R3ME.
 - An activity can be set, in its options in the web configurator, to keep the remote from sleeping. It then does so for as long
   as it is on, and empties the battery within hours.
 
