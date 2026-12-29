@@ -14,6 +14,8 @@ permissions:
 jobs:
   build:
     name: Build site
+    # The site is r3cui's own. In a fork without one it would fail with every push that touches a picture.
+    if: github.repository == 'jackhric/r3cui'
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

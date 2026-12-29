@@ -14,6 +14,8 @@ concurrency:
 
 jobs:
   release-please:
+    # Only r3cui itself has this App and its key. In a fork it would fail with every push.
+    if: github.repository == 'jackhric/r3cui'
     runs-on: ubuntu-26.04
     environment: release
     steps:
