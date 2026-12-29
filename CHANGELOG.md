@@ -3,6 +3,17 @@
 R3ME, the Remote 3 Media Edition, began on 27 December 2026 as a fork of [r3cui](https://github.com/jackhric/r3cui) by jackhric, from its version 0.7.0. This is what changed since then.
 What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
+## 0.16.0 (30 December 2026)
+
+### Added
+
+- **Home screen:** Holding Home opens a tile for each input or activity, with what plays and its picture over them, or the time. Menu, Home screen changes to the large cards of before.
+- **Live TV:** Your channels, with their numbers, logos and what is on, a swipe from Now Playing while iMPlayer, TiviMate or IPTVX is open. They come from a Dispatcharr, a playlist (M3U) or a server with a login (Xtream).
+- **Live TV:** Now Playing shows what is on, how far it is, and the number and name of the channel.
+- **Live TV:** OK, a tap or the channel keys go to a channel: on a Shield or Android TV by its number, on an Apple TV through the app's own list.
+- **Aircon:** An air conditioner in Home Assistant has a tile on the home screen with its temperature, and a page for that, how it runs, the fan and the swing.
+- **Local TV:** A box that only knows infrared has a list of its channels. Its digits are learned from its old remote.
+
 ## 0.15.1 (29 December 2026)
 
 ### Fixed
