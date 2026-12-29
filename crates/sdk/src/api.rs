@@ -230,6 +230,10 @@ pub struct Media {
     pub format: String,
     /// Any shape: a poster, a square cover, or a wide still.
     pub poster: String,
+    /// Where else there is one, if `poster` leads nowhere.
+    pub poster_else: String,
+    /// It is a logo, such as a channel's: shown whole, on a ground of its own.
+    pub poster_is_logo: bool,
     pub backdrop: String,
     pub audio: Vec<Track>,
     pub audio_current: Option<usize>,
@@ -270,6 +274,8 @@ impl Media {
             seekable: false,
             format: String::new(),
             poster: String::new(),
+            poster_else: String::new(),
+            poster_is_logo: false,
             backdrop: String::new(),
             audio: Vec::new(),
             audio_current: None,
@@ -372,6 +378,8 @@ pub struct LibraryItem {
     pub detail: String,
     pub progress: f32,
     pub poster: String,
+    /// Where else there is one, if `poster` leads nowhere.
+    pub poster_else: String,
     /// `poster` is a wide picture, such as an episode's still: the wall shows it whole, over the title.
     pub wide: bool,
     /// A card whose picture does not say what it is, so its name is written on it.
@@ -512,6 +520,8 @@ pub enum TargetKind {
     Server,
     /// Which part of a list of channels.
     Group,
+    /// Where channels are from.
+    Country,
     /// A program on a box that runs them.
     App,
     /// Anything else a device can be told: an output, a sound mode, a key it was taught.

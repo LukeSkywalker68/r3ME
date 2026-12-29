@@ -522,10 +522,16 @@ number, its logo and what is on.
 
 Now Playing shows what is on, how far it is, and the number and name of the channel.
 
+**Logos** come from [tv-logos](https://github.com/tv-logo/tv-logos), a free collection for channels of over fifty countries, and
+from your list where that has none. The remote looks in the country a name begins with, as in `US: HBO`, or else in the one of its
+time zone; **Logos from** sets another. Turn on **The list's own logos first** to have those of your list before the others. The
+remote fetches a country's overview and the logos it shows from GitHub. Your list itself is not sent anywhere.
+
 - It knows **iMPlayer** on a Shield, an Android TV or an Apple TV, and **TiviMate** and **IPTVX**. Changing channels was tried with
   iMPlayer on both boxes and with TiviMate on a Shield.
-- On a Shield or Android TV the number is typed. That box needs [Developer access](#nvidia-shield) for the remote to know which
-  channel is on.
+- On a Shield or Android TV the number is typed, and the app goes there after about three seconds. iMPlayer goes at once with the
+  channel keys. That box needs [Developer access](#nvidia-shield) for the remote to know which channel is on.
+- Quick presses count together, and what you press while a channel is changing comes right after it.
 - An Apple TV has no digits, so the remote goes through the app's list, a press for each channel. The app needs up to ten
   seconds to say where it is, and then the remote puts the list away with one more OK.
 
@@ -536,6 +542,9 @@ For a box with an aerial, or any other that only knows its own remote: a list of
 
 **Channels** are written as a name and a number each: `TV5 5.01, RPTV 5.02, GMA 7.01`. It is easier to type on the
 [remote's web page](#your-own-logos). Then open the activity or input the box is on, and pick Local TV for **Screen** and for **Remote**.
+
+The channels get their [logos](#live-tv) by their names. For another country than that of the remote's time zone, pick it under
+**Logos from**. A channel without one shows its number.
 
 The box says nothing back, so the channel that is marked is the one you last picked here. **Menu** opens the box's own menu, and
 the arrows are for that until you leave it with **Back**.
@@ -683,6 +692,7 @@ What was added here learned from:
 - [Stremio](https://github.com/Stremio): its [add-on documentation](https://github.com/Stremio/stremio-addon-sdk) and
   [stremio-core](https://github.com/Stremio/stremio-core), and [Nuvio](https://github.com/NuvioMedia/NuvioTV) by its TV app
 - [Simple Icons](https://simpleicons.org): the logos of the TV apps
+- [tv-logos](https://github.com/tv-logo/tv-logos): the logos of the TV channels, which the remote fetches from there
 - [Denon AVR](https://github.com/unfoldedcircle/integration-denonavr), [Android TV](https://github.com/unfoldedcircle/integration-androidtv),
   [Apple TV](https://github.com/unfoldedcircle/integration-appletv) and
   [Global Caché](https://github.com/unfoldedcircle/integration-globalcache) by Unfolded Circle, and
@@ -709,5 +719,5 @@ Silo is a trademark of Silo Media L.L.C. This project works with Silo. It is not
 Silo Media.
 
 NVIDIA and SHIELD are trademarks of NVIDIA Corporation. Denon, Marantz, Eversolo, Global Caché, Plex, Jellyfin, Emby, Stremio,
-Nuvio, and the names and logos of the TV apps are trademarks of their owners. This project is not made by, affiliated with or
+Nuvio, and the names and logos of the TV apps and channels are trademarks of their owners. This project is not made by, affiliated with or
 endorsed by any of them.

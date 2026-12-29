@@ -7,7 +7,7 @@
 //! apps, and what plays is an app's media session, as the Cast receiver has nothing to say.
 //!
 //! With `--tv`, iMPlayer is in front there and plays the third of the channels US: One to US: Eight. It goes to another by
-//! its number, or by the keys for one up and one down.
+//! its number, or by the keys for one up and one down. `--tv="US: One,US: Two,US: Three"` gives them other names.
 
 use androidtv::adb::testing::{FakeAdb, FakeSession, FakeUser};
 use androidtv::adb::ADB_PORT;
@@ -18,9 +18,9 @@ use androidtv::{KeyCode, PAIRING_PORT, REMOTE_PORT};
 const IMPLAYER: &str = "com.myiptvonline.implayer";
 const CHANNELS: [&str; 8] = ["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight"];
 
-/// What iMPlayer says of its channel `number`: no more than its name.
-fn channel(number: usize) -> FakeSession {
-    FakeSession { package: IMPLAYER.into(), title: format!("US: {}", CHANNELS[number - 1]), ..Default::default() }
+/// What iMPlayer says of a channel: no more than its name.
+fn channel(name: &str) -> FakeSession {
+    FakeSession { package: IMPLAYER.into(), title: name.into(), ..Default::default() }
 }
 
 #[tokio::main]
@@ -30,14 +30,17 @@ async fn main() {
     let cast_port = args.next().and_then(|port| port.parse().ok()).unwrap_or(CAST_PORT);
     let image = args.next().unwrap_or_default();
     let tv = FakeTv::start_with(FakeOptions { remote_addr: format!("127.0.0.1:{REMOTE_PORT}"), pairing_addr: format!("127.0.0.1:{PAIRING_PORT}"), cast_addr: format!("127.0.0.1:{cast_port}"), ..FakeOptions::default() }).await;
-    let is_live = flags.iter().any(|flag| flag == "--tv");
+    let live = flags.iter().find_map(|flag| flag.strip_prefix("--tv"));
+    let is_live = live.is_some();
+    let named = live.and_then(|names| names.strip_prefix('=')).map(|names| names.split(',').map(str::to_string).collect::<Vec<_>>());
+    let channels = named.unwrap_or_else(|| CHANNELS.map(|name| format!("US: {name}")).to_vec());
     let adb = if is_live || flags.iter().any(|flag| flag == "--adb") { Some(FakeAdb::start_at(&format!("127.0.0.1:{ADB_PORT}")).await) } else { None };
     if let Some(adb) = &adb {
         adb.set_apps(&["org.siloserver.silo/.tv.MainTvActivity", "com.netflix.ninja/.MainActivity", "com.google.android.youtube.tv/.MainActivity", "com.example.weatherbox/.Main"]);
         adb.play(Some(FakeSession { package: "org.siloserver.silo".into(), title: "Big Buck Bunny".into(), subtitle: "Blender Foundation".into(), position_seconds: 60, ..Default::default() }));
         tv.set_app("org.siloserver.silo");
         if is_live {
-            adb.play(Some(channel(3)));
+            adb.play(Some(channel(&channels[2])));
             tv.set_app(IMPLAYER);
         }
     } else {
@@ -80,14 +83,14 @@ async fn main() {
                         (_, KeyCode::ChannelDown) => Some(on - 1),
                         _ => None,
                     };
-                    on = to.filter(|to| (1..=CHANNELS.len()).contains(to)).unwrap_or(on);
-                    adb.iter().for_each(|adb| adb.play(Some(channel(on))));
+                    on = to.filter(|to| (1..=channels.len()).contains(to)).unwrap_or(on);
+                    adb.iter().for_each(|adb| adb.play(Some(channel(&channels[on - 1]))));
                 }
                 keys = pressed.len();
-                if let Some((number, _)) = typed.take_if(|(_, at)| at.elapsed().as_millis() > 800) {
+                if let Some((number, _)) = typed.take_if(|(_, at)| at.elapsed().as_millis() > 2500) {
                     println!("typed: channel {number}");
-                    on = Some(number).filter(|to| (1..=CHANNELS.len()).contains(to)).unwrap_or(on);
-                    adb.iter().for_each(|adb| adb.play(Some(channel(on))));
+                    on = Some(number).filter(|to| (1..=channels.len()).contains(to)).unwrap_or(on);
+                    adb.iter().for_each(|adb| adb.play(Some(channel(&channels[on - 1]))));
                 }
                 if let Some(adb) = &adb {
                     let apps = adb.opened();

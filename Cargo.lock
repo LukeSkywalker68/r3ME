@@ -2452,6 +2452,7 @@ name = "infrared"
 version = "0.16.0"
 dependencies = [
  "infrared",
+ "lookup",
  "r3cui-sdk",
  "tokio",
  "tracing",
@@ -2693,6 +2694,7 @@ version = "0.16.0"
 dependencies = [
  "base64 0.22.1",
  "flate2",
+ "lookup",
  "r3cui-sdk",
  "serde",
  "serde_json",

@@ -4,7 +4,8 @@
 //! app counts the channels within the group that is open there, and so does this.
 //!
 //! Layers, bottom up: `playlist` and `xtream` (what the sources answer), `guide` (what is on, out of XMLTV or a server's own
-//! words), `source` (asking for both) and `driver` (its entry in r3cui).
+//! words), `source` (asking for both), `way` (going to a channel, whatever the TV is slow to do) and `driver` (its entry in
+//! r3cui).
 
 pub mod driver;
 pub mod guide;
@@ -12,6 +13,7 @@ pub mod playlist;
 pub mod source;
 #[cfg(test)]
 mod testing;
+pub mod way;
 pub mod xtream;
 
 /// A channel, in its place in its group.

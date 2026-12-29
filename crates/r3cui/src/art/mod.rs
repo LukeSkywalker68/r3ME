@@ -92,6 +92,17 @@ pub(crate) fn fetch_image(url: &str) -> anyhow::Result<image::DynamicImage> {
     Ok(image::load_from_memory(&bytes)?)
 }
 
+/// The one at `or`, if there is such an address, where `url` leads to none.
+pub(crate) fn fetch_image_or(url: &str, or: &str) -> anyhow::Result<image::DynamicImage> {
+    match fetch_image(url) {
+        Err(e) if !or.is_empty() => {
+            tracing::debug!("picture {}: {e:#}", shown(url));
+            fetch_image(or)
+        }
+        fetched => fetched,
+    }
+}
+
 pub(crate) type Pixels = slint::SharedPixelBuffer<slint::Rgba8Pixel>;
 pub(crate) fn pixels(img: image::RgbaImage) -> Pixels {
     Pixels::clone_from_slice(img.as_raw(), img.width(), img.height())
@@ -136,21 +147,38 @@ impl Cut {
             Self::Wall => fill(WALL_POSTER_SIZE),
             Self::Card => whole_on_card(img, fill(CARD_SIZE)),
             Self::Scene => fill(SCENE_SIZE),
-            Self::Logo => logo_on_tile(img),
+            Self::Logo => logo_on_tile(img, LOGO_TILE, LOGO_ROOM),
         };
         slint::SharedPixelBuffer::clone_from_slice(cut.as_raw(), cut.width(), cut.height())
     }
 }
 
-/// The tile a channel's logo stands on, and how far from its edge.
+/// The tile a channel's logo stands on, and the room it has there.
 const LOGO_TILE: (u32, u32) = (168, 126);
-const LOGO_EDGE: u32 = 14;
+const LOGO_ROOM: (u32, u32) = (140, 98);
+/// The same where it stands for what plays.
+const LOGO_SCREEN: (u32, u32) = (816, 460);
+const LOGO_SCREEN_ROOM: (u32, u32) = (500, 250);
+/// A small logo is not drawn larger than so many times what it is.
+const LOGO_GROWS: u32 = 3;
+
+/// A channel's logo as the picture of what plays.
+pub(crate) fn logo_on_screen(img: &image::DynamicImage) -> image::DynamicImage {
+    logo_on_tile(img, LOGO_SCREEN, LOGO_SCREEN_ROOM).into()
+}
+
+/// The colour such a picture has around its logo.
+pub(crate) fn ground(on_screen: &image::DynamicImage) -> slint::Color {
+    use image::GenericImageView;
+    let [r, g, b, _] = on_screen.get_pixel(0, 0).0;
+    slint::Color::from_rgb_u8(r, g, b)
+}
 
 /// The tile is dark, as the screen is, or light under a logo that would not be seen on that.
-fn logo_on_tile(img: &image::DynamicImage) -> image::RgbImage {
-    let (w, h) = LOGO_TILE;
+fn logo_on_tile(img: &image::DynamicImage, (w, h): (u32, u32), room: (u32, u32)) -> image::RgbImage {
     let bare = bare_logo(img);
-    let logo = bare.as_ref().unwrap_or(img).resize(w - 2 * LOGO_EDGE, h - 2 * LOGO_EDGE, image::imageops::FilterType::Triangle).to_rgba8();
+    let logo = bare.as_ref().unwrap_or(img);
+    let logo = logo.resize(room.0.min(logo.width() * LOGO_GROWS), room.1.min(logo.height() * LOGO_GROWS), image::imageops::FilterType::Triangle).to_rgba8();
     let seen: Vec<_> = logo.pixels().filter(|p| p.0[3] > 127).collect();
     let light = |p: &image::Rgba<u8>| p.0[..3].iter().copied().max().unwrap_or_default();
     let is_dark = bare.is_some() && seen.iter().filter(|p| light(p) < 90).count() * 2 > seen.len();
@@ -342,6 +370,16 @@ mod tests {
         };
         assert_eq!(logo(250), (0x1C, 250, 250));
         assert_eq!(logo(10), (0xE4, 10, 10));
+        // As the picture of what plays it is whole too, however wide, and a small one is not blown up.
+        let on_screen = |w: u32, h: u32| {
+            let mut img = image::RgbaImage::from_pixel(w + 120, h + 120, image::Rgba([0, 0, 0, 0]));
+            (60..60 + w).for_each(|x| (60..60 + h).for_each(|y| img.put_pixel(x, y, image::Rgba([250, 250, 250, 255]))));
+            let screen = logo_on_screen(&img.into()).to_rgb8();
+            assert_eq!(screen.dimensions(), LOGO_SCREEN);
+            let lit = |along: &mut dyn Iterator<Item = (u32, u32)>| along.filter(|(x, y)| screen.get_pixel(*x, *y).0[0] > 200).count() as u32;
+            (lit(&mut (0..LOGO_SCREEN.0).map(|x| (x, LOGO_SCREEN.1 / 2))), lit(&mut (0..LOGO_SCREEN.1).map(|y| (LOGO_SCREEN.0 / 2, y))))
+        };
+        assert_eq!((on_screen(1000, 100), on_screen(400, 400), on_screen(50, 20)), ((500, 50), (250, 250), (150, 60)));
         let wide = Cut::Card.pixels(&edged(1920, 1080));
         assert_eq!((wide.width(), wide.height()), CARD_SIZE);
         assert_eq!([left, middle, right].map(|(x, y)| at(&wide, x, y)), [(0, 0, 255), (255, 0, 0), (0, 0, 255)], "it fills the card, with its edges");

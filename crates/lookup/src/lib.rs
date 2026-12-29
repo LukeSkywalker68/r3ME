@@ -1,7 +1,10 @@
 //! Pictures by name, from public pages that ask for no account: the icon its store shows of a TV app, with what it calls
-//! it, and the cover of a song that came without one. Nothing is sent but that name, or the number Spotify has for the song.
+//! it, the cover of a song that came without one, and the logo of a TV channel (`channels`). Nothing is sent but the name of the
+//! app or the song, or the number Spotify has for that.
 //! Each of these waits for the net, so they are called off the async threads, and give the address of the picture.
 
+pub mod channels;
+mod countries;
 mod songs;
 
 pub use songs::Songs;

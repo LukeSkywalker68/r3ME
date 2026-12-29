@@ -7,10 +7,12 @@ description = "Infrared for r3cui: a device whose keys are learned from its own 
 
 [dependencies]
 r3cui-sdk = { path = "../../sdk" }
+lookup = { path = "../../lookup" }
 tokio = { workspace = true, features = ["io-util"] }
 tracing.workspace = true
 
 [dev-dependencies]
+lookup = { path = "../../lookup", features = ["testing"] }
 infrared = { path = ".", features = ["testing"] }
 r3cui-sdk = { path = "../../sdk", features = ["testing"] }
 tokio = { workspace = true, features = ["test-util", "signal"] }

@@ -47,6 +47,8 @@ export component ChannelWall inherits Rectangle {
             border-color: root.accent;
             // With neither a logo nor a guide its number is on the tile, and its name alone beside that.
             property <bool> plain: it.poster.width == 0 && it.meta == "";
+            // Without a guide the two lines are in the middle.
+            property <length> down: it.meta == "" ? 14px : 0px;
             // Its logo, or its number where it has none.
             Rectangle {
                 x: 10px;
@@ -80,7 +82,7 @@ export component ChannelWall inherits Rectangle {
             // What is on comes first; a channel without a guide has its name there.
             Text {
                 x: 108px;
-                y: channel.plain ? (parent.height - self.height) / 2 : 9px;
+                y: channel.plain ? (parent.height - self.height) / 2 : 9px + channel.down;
                 width: parent.width - self.x - 14px;
                 height: 26px;
                 text: it.meta != "" ? it.meta : it.title;
@@ -92,7 +94,7 @@ export component ChannelWall inherits Rectangle {
             }
             if !channel.plain: Text {
                 x: 108px;
-                y: 34px;
+                y: 34px + channel.down;
                 width: parent.width - self.x - 14px;
                 height: 20px;
                 text: it.meta != "" ? it.rating + " · " + it.title : it.rating;

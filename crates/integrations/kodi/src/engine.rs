@@ -42,6 +42,8 @@ pub enum Answer {
 #[derive(Debug, Default)]
 pub struct Engine {
     pub state: KodiState,
+    /// Something began to play since Kodi was last asked what does: the answer may be from before that.
+    began: bool,
 }
 
 impl Engine {
@@ -51,7 +53,7 @@ impl Engine {
                 self.state.link = Link::Up;
                 self.state.server = server;
                 // Notifications were missed while away: start again from what Kodi says now.
-                vec![Query::ActivePlayers]
+                self.ask_what_plays()
             }
             Event::Disconnected { error, retry_in } => {
                 self.state.link = Link::Down { error, retry_in };
@@ -59,8 +61,13 @@ impl Engine {
                 vec![]
             }
             Event::Notified(n) => self.notified(n, now),
-            Event::Answer(a) => self.answered(a),
+            Event::Answer(a) => self.answered(a, now),
         }
+    }
+
+    fn ask_what_plays(&mut self) -> Vec<Query> {
+        self.began = false;
+        vec![Query::ActivePlayers]
     }
 
     fn notified(&mut self, n: Notification, now: Instant) -> Vec<Query> {
@@ -68,6 +75,7 @@ impl Engine {
             Notification::Play(e) | Notification::AvStart(e) => {
                 let p = self.playback_for(e.player, PlayerKind::Video, now);
                 p.timeline.speed = e.speed;
+                self.began = true;
                 vec![Query::Item(e.player), Query::Timeline(e.player), Query::Streams(e.player)]
             }
             Notification::AvChange(e) => vec![Query::Streams(e.player)],
@@ -93,13 +101,15 @@ impl Engine {
                 self.state.screensaver = on;
                 vec![]
             }
-            Notification::Wake => vec![Query::ActivePlayers],
+            Notification::Wake => self.ask_what_plays(),
             _ => vec![],
         }
     }
 
-    fn answered(&mut self, a: Answer) -> Vec<Query> {
+    fn answered(&mut self, a: Answer, now: Instant) -> Vec<Query> {
         match a {
+            // What began since is asked about already.
+            Answer::ActivePlayers(_) if self.began => vec![],
             Answer::ActivePlayers(players) => {
                 // The video player if there is one, else whatever plays.
                 let Some(active) = players.iter().find(|p| p.kind == PlayerKind::Video).or(players.first()).cloned() else {
@@ -109,7 +119,7 @@ impl Engine {
                 let id = active.playerid;
                 if self.state.playback.as_ref().is_none_or(|p| p.player != id) {
                     self.state.playback = None;
-                    self.playback_for(id, active.kind, Instant::now());
+                    self.playback_for(id, active.kind, now);
                 }
                 vec![Query::Item(id), Query::Timeline(id), Query::Streams(id)]
             }
@@ -122,11 +132,15 @@ impl Engine {
             Answer::Timeline(player, props, measured_at) => {
                 if let Some(p) = self.playing(player) {
                     let t = &mut p.timeline;
-                    if let Some(time) = props.time {
-                        (t.position, t.measured_at) = (time.0, measured_at);
-                    }
                     if let Some(total) = props.totaltime {
                         t.total = total.0;
+                    }
+                    // It was paused or moved since: this is where it was before.
+                    if measured_at < t.measured_at {
+                        return vec![Query::Timeline(player)];
+                    }
+                    if let Some(time) = props.time {
+                        (t.position, t.measured_at) = (time.0, measured_at);
                     }
                     if let Some(speed) = props.speed {
                         t.speed = speed;
@@ -154,6 +168,10 @@ impl Engine {
                 // Asking about a player that has gone: nothing plays any more.
                 if matches!(e, Error::Rpc { .. }) && !matches!(q, Query::ActivePlayers) {
                     self.state.playback = None;
+                    // It may have been asked before the one that plays now began.
+                    if self.began {
+                        return self.ask_what_plays();
+                    }
                 }
                 vec![]
             }
@@ -247,6 +265,36 @@ mod tests {
         assert_eq!(e.apply(Event::Notified(Notification::Seek(seek)), later), vec![]);
         assert_eq!(e.state.playback.as_ref().unwrap().timeline.position_at(later), Duration::from_secs(3000));
         e.apply(Event::Notified(Notification::Stop { end: false }), later);
+        assert!(e.state.playback.is_none());
+    }
+
+    #[test]
+    fn an_answer_from_before_does_not_undo_what_happened_since() {
+        let (mut e, t) = (Engine::default(), Instant::now());
+        let after = |seconds| t + Duration::from_secs(seconds);
+        e.apply(Event::Connected { server: None }, t);
+        let begins = e.apply(Event::Notified(Notification::Play(event(Speed::NORMAL))), after(1));
+        assert_eq!(begins, vec![Query::Item(P), Query::Timeline(P), Query::Streams(P)]);
+        assert_eq!(e.apply(Event::Answer(Answer::ActivePlayers(vec![])), after(1)), vec![]);
+        assert!(e.state.playback.is_some(), "nothing played when Kodi was asked, and now something does");
+        let seek = SeekEvent { player: P, speed: Speed::NORMAL, time: Some(Time(Duration::from_secs(5000))) };
+        e.apply(Event::Notified(Notification::Seek(seek)), after(4));
+        let at = |position| PlayerProps { time: Some(Time(Duration::from_secs(position))), totaltime: Some(Time(Duration::from_secs(8931))), ..Default::default() };
+        assert_eq!(e.apply(Event::Answer(Answer::Timeline(P, at(2), after(3))), after(4)), vec![Query::Timeline(P)], "asked again");
+        let timeline = e.state.playback.as_ref().unwrap().timeline;
+        assert_eq!((timeline.position, timeline.total), (Duration::from_secs(5000), Duration::from_secs(8931)));
+        assert_eq!(e.apply(Event::Answer(Answer::Timeline(P, at(5001), after(5))), after(5)), vec![]);
+        assert_eq!(e.state.playback.as_ref().unwrap().timeline.position, Duration::from_secs(5001));
+        // A question from before it began, which Kodi refused: what plays is asked for once more, and no more than that.
+        let refused = || Event::Answer(Answer::Failed(Query::Item(P), Error::Rpc { method: "Player.GetItem", code: -32100, message: "".into() }));
+        assert_eq!(e.apply(refused(), after(6)), vec![Query::ActivePlayers]);
+        assert_eq!(e.apply(refused(), after(6)), vec![]);
+        let active = vec![ActivePlayer { playerid: P, kind: PlayerKind::Video }];
+        assert_eq!(e.apply(Event::Answer(Answer::ActivePlayers(active)), after(7)).len(), 3);
+        assert!(e.state.playback.is_some());
+        // Asked again later, as after a sleep, Kodi's word counts.
+        e.apply(Event::Notified(Notification::Wake), after(9));
+        e.apply(Event::Answer(Answer::ActivePlayers(vec![])), after(9));
         assert!(e.state.playback.is_none());
     }
 

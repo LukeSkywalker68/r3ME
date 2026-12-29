@@ -10,6 +10,9 @@ export global Playback {
     out property <string> under: root.found-artist == "" ? root.sub : root.found-artist;
     in property <string> viewer;
     in property <image> poster;
+    // The poster is a logo, whole on a ground of this colour.
+    in property <bool> poster-is-logo;
+    in property <color> poster-ground;
     in property <bool> demo-poster;
     in-out property <color> poster-accent;
     in-out property <bool> poster-tinted;

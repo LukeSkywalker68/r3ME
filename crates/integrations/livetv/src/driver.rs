@@ -3,7 +3,9 @@
 
 use crate::guide::{Guide, Programme, Time};
 use crate::source::{Channels, Setup, Source};
+use crate::way::{Order, Tv, Way};
 use crate::{same_name, Channel};
+use lookup::channels::{countries, search, Logo, Search};
 use r3cui_sdk::api::*;
 use r3cui_sdk::spot::Spot;
 use r3cui_sdk::DriverEntry;
@@ -19,6 +21,8 @@ pub mod field {
     pub const PASSWORD: &str = "password";
     pub const GUIDE: &str = "guide";
     pub const GROUP: &str = "group";
+    pub const COUNTRY: &str = "country";
+    pub const OWN_LOGOS: &str = "own_logos";
 }
 
 /// The TV apps, as the boxes call them: iMPlayer on Android TV and on the Apple TV, TiviMate, IPTVX.
@@ -36,6 +40,8 @@ pub static SPEC: Spec = Spec {
         Field { key: field::PASSWORD, label: "Password", kind: FieldKind::Secret, required: false, default: None },
         Field { key: field::GROUP, label: "Group", kind: FieldKind::Target(TargetKind::Group), required: false, default: None },
         Field { key: field::GUIDE, label: "Guide address", kind: FieldKind::Url, required: false, default: None },
+        Field { key: field::COUNTRY, label: "Logos from", kind: FieldKind::Target(TargetKind::Country), required: false, default: None },
+        Field { key: field::OWN_LOGOS, label: "The list's own logos first", kind: FieldKind::Toggle, required: false, default: None },
     ],
     address: Some(field::ADDRESS),
     provides: Provides { ui: true, library: true, channels: true, ..Provides::NOTHING },
@@ -58,11 +64,9 @@ const GUIDE_OLD: Duration = Duration::from_secs(15 * 60);
 /// So many channels around the highlighted one have what is on ready, and so many are asked for at a time.
 const NEAR: usize = 9;
 const AT_ONCE: usize = 3;
-/// How long a TV app may take to say that it is on another channel. iMPlayer on an Apple TV took up to ten seconds.
-const ARRIVES_WITHIN: Duration = Duration::from_secs(20);
 const NOTICE: Duration = Duration::from_secs(6);
-/// An app that was led through its list leaves that open over the picture. One more OK puts it away, once the channel is there.
-const SETTLES: Duration = Duration::from_millis(700);
+/// The apps that go up and down a channel at once by the keys for that. Others want an OK after them, or do not know them.
+const BY_KEYS: &[&str] = &["com.myiptvonline.implayer"];
 /// Where Left and Right go in the list.
 const LEAP: usize = 6;
 
@@ -94,7 +98,7 @@ impl LiveTv {
         let (linked, news) = watch::channel(0);
         if let Some(setup) = setup {
             let (done, answers) = mpsc::unbounded_channel();
-            let brain = Brain { source: Source::new(setup), links: links.clone(), done, stage, status: status_tx, groups: groups_tx, list: None, list_id: 0, revision: 0, read_at: None, tries: 0, guide: Guide::default(), asked: HashMap::new(), asking: 0, guide_at: None, shown: false, browse: false, looks: false, look: None, on: None, used: None, focus: 0, moved: false, going: None, notice: None };
+            let brain = Brain { source: Source::new(setup), links: links.clone(), done, stage, status: status_tx, groups: groups_tx, country: entry.text(field::COUNTRY).filter(|c| !c.is_empty()), own_logos: entry.flag(field::OWN_LOGOS), logos: Vec::new(), search: None, list: None, list_id: 0, revision: 0, read_at: None, tries: 0, guide: Guide::default(), asked: HashMap::new(), asking: 0, guide_at: None, shown: false, browse: false, looks: false, look: None, on: None, used: None, focus: 0, moved: false, way: Way::default(), notice: None };
             tokio::spawn(brain.run(keys, intents, answers, news));
         }
         Self { status, remote, ui, groups, links, linked }
@@ -126,8 +130,10 @@ impl Driver for LiveTv {
     fn targets(&self, kind: TargetKind) -> Targets<'_> {
         let mut groups = self.groups.clone();
         Box::pin(async move {
-            if kind != TargetKind::Group {
-                return Vec::new();
+            match kind {
+                TargetKind::Group => {}
+                TargetKind::Country => return countries().map(|name| Target { id: name.into(), name: name.into() }).collect(),
+                _ => return Vec::new(),
             }
             // The list may just be on its way.
             let _ = tokio::time::timeout(Duration::from_secs(20), groups.wait_for(|g| !g.is_empty())).await;
@@ -142,9 +148,10 @@ enum Done {
     Again,
     Guide(Result<Guide, Error>),
     Programmes(String, Result<Vec<Programme>, Error>),
+    /// The logos found for the channels of the list with this id.
+    Logos(u64, Vec<Option<Logo>>),
+    /// How the order with this number went.
     Told(u64, Result<(), String>),
-    /// The list in the app on this box is to go.
-    PutAway(String),
 }
 
 /// What a TV app plays.
@@ -153,19 +160,11 @@ struct On {
     spot: Spot,
     /// Its place in the list; `None` for a channel of another group.
     at: Option<usize>,
+    /// The app goes up and down a channel by the keys for that.
+    by_keys: bool,
     paused: bool,
     /// The app's own picture of it.
     poster: String,
-}
-
-/// On the way to a channel.
-struct Going {
-    id: u64,
-    to: usize,
-    from: Option<usize>,
-    until: Instant,
-    /// It came out elsewhere once, and was led on from there.
-    led_on: bool,
 }
 
 struct Brain {
@@ -175,6 +174,12 @@ struct Brain {
     stage: watch::Sender<Stage>,
     status: watch::Sender<Status>,
     groups: watch::Sender<Vec<String>>,
+    /// Where the logos are from, for channels that do not say so.
+    country: Option<String>,
+    own_logos: bool,
+    /// For each channel, the one found for it; none until they are looked up.
+    logos: Vec<Option<Logo>>,
+    search: Option<Search>,
     list: Option<Arc<Channels>>,
     list_id: u64,
     revision: u64,
@@ -195,7 +200,7 @@ struct Brain {
     focus: usize,
     /// The user has moved it since they came: it stays there, whatever the TV does.
     moved: bool,
-    going: Option<Going>,
+    way: Way,
     notice: Option<(String, Instant)>,
 }
 
@@ -232,6 +237,7 @@ impl Brain {
         self.read();
         loop {
             self.look_at_box();
+            self.go_on();
             self.ask();
             self.show();
             let due = self.due();
@@ -302,11 +308,22 @@ impl Brain {
             return;
         }
         tracing::info!("livetv: {} channels in {:?}, {} groups", list.channels.len(), list.group, list.groups.len());
-        self.list = Some(Arc::new(list));
+        let before = self.list.replace(Arc::new(list));
+        let name_before = |i: usize| before.as_ref()?.channels.get(i).map(|c| c.name.as_str());
+        let now = self.list.clone().unwrap_or_default();
+        self.way.listed(|i| now.channels.iter().position(|c| Some(c.name.as_str()) == name_before(i)));
         (self.list_id, self.guide, self.guide_at) = (ticket(), Guide::default(), None);
         self.asked.clear();
+        self.find_logos();
         self.hear();
         self.focus = self.on.as_ref().and_then(|on| on.at).unwrap_or(self.focus).min(self.channels().len().saturating_sub(1));
+    }
+
+    fn find_logos(&mut self) {
+        let (id, done) = (self.list_id, self.done.clone());
+        let names = self.channels().iter().map(|c| c.name.clone()).collect();
+        self.logos.clear();
+        self.search = Some(search(names, self.country.clone(), move |logos| drop(done.send(Done::Logos(id, logos)))));
     }
 
     /// Finds out what is on, while somebody looks: all at once from a file, or else for the channels near the highlight.
@@ -347,9 +364,12 @@ impl Brain {
 
     /// Looks at the box while somebody looks here, or wants to know what is open there.
     fn look_at_box(&mut self) {
-        let wanted = (self.shown || self.looks || self.going.is_some()).then(|| self.watched()).flatten();
+        let wanted = (self.shown || self.looks || self.way.is_going()).then(|| self.watched()).flatten();
         let holds = self.look.as_ref().is_some_and(|(id, l)| wanted.as_ref().is_some_and(|w| w.id == *id) && l.stage.has_changed().is_ok());
         if !holds {
+            if self.look.as_ref().is_some_and(|(id, _)| wanted.as_ref().is_none_or(|w| w.id != *id)) {
+                self.way.leave();
+            }
             self.look = wanted.and_then(|w| Some((w.id.clone(), self.boxes()?.look(&w.id)?)));
             self.hear();
         }
@@ -365,13 +385,21 @@ impl Brain {
         let named = stage.app.as_ref().map(|a| a.id.as_str()).filter(|id| !id.is_empty()).or(stage.front.as_deref());
         // A box that does not name the app is believed when what it plays is called as one of these is.
         let ours = named.map(|app| SPEC.speaks_for(app));
+        let by_keys = named.is_some_and(|app| BY_KEYS.contains(&app));
         let spot = self.boxes().and_then(|b| b.boxes().into_iter().find(|b| b.id == id)).map(|b| b.spot());
-        let on = stage.media.as_ref().zip(spot).and_then(|(media, spot)| {
-            let at = place(self.channels(), media);
-            (ours.unwrap_or(at.is_some())).then(|| On { spot, at, paused: media.paused, poster: media.poster.clone() })
-        });
         let was = self.on.as_ref().and_then(|on| on.at);
+        let meant = self.way.target(self.tv());
+        let on = stage.media.as_ref().zip(spot).and_then(|(media, spot)| {
+            // Of several with the same name it is the one it was to go to, or was on.
+            let channels = self.channels();
+            let is_called_so = |at: usize, i: &usize| channels.get(*i).is_some_and(|c| same_name(&c.name, &channels[at].name));
+            let at = place(channels, media).map(|at| [meant, was].into_iter().flatten().find(|i| is_called_so(at, i)).unwrap_or(at));
+            (ours.unwrap_or(at.is_some())).then(|| On { spot, at, by_keys, paused: media.paused, poster: media.poster.clone() })
+        });
         self.on = on;
+        if ours == Some(false) {
+            self.way.leave();
+        }
         let at = self.on.as_ref().and_then(|on| on.at);
         match at.filter(|_| at != was) {
             Some(at) => {
@@ -383,45 +411,51 @@ impl Brain {
         }
     }
 
+    fn tv(&self) -> Tv {
+        let on = self.on.as_ref();
+        Tv { digits: self.watched().is_some_and(|b| b.digits), by_keys: on.is_some_and(|on| on.by_keys), at: on.and_then(|on| on.at) }
+    }
+
     /// The TV is on another channel than before.
     fn arrived(&mut self, at: usize) {
+        let order = self.way.heard(self.tv(), Instant::now());
+        order.into_iter().for_each(|order| self.order(order));
         // The highlight goes along, unless the user is on their way through the list.
         if !self.moved {
-            self.focus = at;
-        }
-        let Some(going) = self.going.as_mut() else { return };
-        if going.to == at || going.from == Some(at) {
-            if self.going.take_if(|g| g.to == at).is_some() {
-                if let Some(on) = self.watched().filter(|b| !b.digits) {
-                    self.after(SETTLES, Done::PutAway(on.id));
-                }
-            }
-            return;
-        }
-        let (to, led_on) = (going.to, going.led_on);
-        self.going = None;
-        if led_on {
-            self.say("The TV went to another channel");
-        } else {
-            // An app that opens its list with the first press comes out one off. From here the way is known.
-            self.go(to, true);
+            self.focus = self.way.target(self.tv()).unwrap_or(at);
         }
     }
 
-    fn go(&mut self, to: usize, led_on: bool) {
-        let from = self.on.as_ref().and_then(|on| on.at);
-        if to >= self.channels().len() || from == Some(to) {
-            return;
+    /// Does what there is to do on the way to a channel.
+    fn go_on(&mut self) {
+        while let Some(order) = self.way.next(self.tv(), Instant::now()) {
+            self.order(order);
         }
-        let steps = from.map(|from| to as i32 - from as i32);
-        let Some(answer) = self.watched().and_then(|b| self.boxes()?.tune(&b.id, Tune { number: to as u32 + 1, steps })) else {
-            self.say("Open the TV app first");
-            return;
-        };
-        let (id, done) = (ticket(), self.done.clone());
-        self.moved = false;
-        self.going = Some(Going { id, to, from, until: Instant::now() + ARRIVES_WITHIN, led_on });
-        tokio::spawn(async move { drop(done.send(Done::Told(id, answer.await))) });
+    }
+
+    fn order(&mut self, order: Order) {
+        match order {
+            Order::Say(what) => self.say(what),
+            Order::PutAway => self.pass_on(RemoteKey::Select),
+            Order::Tune { id, to, steps } => {
+                let answer = self.watched().and_then(|b| self.boxes()?.tune(&b.id, Tune { number: to as u32 + 1, steps }));
+                let done = self.done.clone();
+                tokio::spawn(async move {
+                    let went = match answer {
+                        Some(answer) => answer.await,
+                        None => Err("Open the TV app first".into()),
+                    };
+                    let _ = done.send(Done::Told(id, went));
+                });
+            }
+        }
+    }
+
+    fn pick(&mut self, to: usize) {
+        if to < self.channels().len() {
+            self.moved = false;
+            self.way.pick(to, Instant::now());
+        }
     }
 
     fn say(&mut self, text: impl Into<String>) {
@@ -438,15 +472,17 @@ impl Brain {
             RemoteKey::Down => self.focus = (self.focus + 1).min(last),
             RemoteKey::Left => self.focus = self.focus.saturating_sub(LEAP),
             RemoteKey::Right => self.focus = (self.focus + LEAP).min(last),
-            RemoteKey::Select => self.go(self.focus, false),
+            RemoteKey::Select => self.pick(self.focus),
             RemoteKey::ChannelUp | RemoteKey::ChannelDown => {
                 // From where it is on the way to, so that several presses add up.
-                let from = self.going.as_ref().map(|g| g.to).or_else(|| self.on.as_ref()?.at);
+                let from = self.way.target(self.tv());
                 let next = from.and_then(|at| if key == RemoteKey::ChannelUp { Some(at + 1).filter(|n| *n <= last) } else { at.checked_sub(1) });
                 match next {
                     Some(next) => {
-                        self.focus = next;
-                        self.go(next, false);
+                        (self.focus, self.moved) = (next, false);
+                        if self.way.zap(next, self.tv(), Instant::now()) {
+                            self.pass_on(key);
+                        }
                     }
                     // A channel of another group: the app knows its way there.
                     None if from.is_none() => self.pass_on(key),
@@ -482,7 +518,7 @@ impl Brain {
             }
             UiIntent::Look(yes) => self.looks = yes,
             UiIntent::Focus(at) => (self.focus, self.moved) = (at.min(self.channels().len().saturating_sub(1)), true),
-            UiIntent::Select => self.go(self.focus, false),
+            UiIntent::Select => self.pick(self.focus),
             UiIntent::PlayPause => self.pass_on(RemoteKey::PlayPause),
             UiIntent::Seek(_) | UiIntent::Audio(_) | UiIntent::Subtitle(_) | UiIntent::Back | UiIntent::NowPlaying | UiIntent::Picked => {}
         }
@@ -492,6 +528,8 @@ impl Brain {
         match done {
             Done::List(list) => self.listed(list),
             Done::Again => self.read(),
+            Done::Logos(id, logos) if id == self.list_id => self.logos = logos,
+            Done::Logos(..) => {}
             Done::Guide(guide) => {
                 self.asking = 0;
                 match guide {
@@ -506,16 +544,9 @@ impl Brain {
                     Err(e) => tracing::debug!("livetv guide of {id}: {e}"),
                 }
             }
-            Done::Told(id, Err(why)) if self.going.as_ref().is_some_and(|g| g.id == id) => {
-                self.going = None;
-                self.say(why);
-            }
-            Done::Told(..) => {}
-            // Not when it is already on the way to another: that OK would choose one in between.
-            Done::PutAway(on) => {
-                if let Some(boxes) = self.boxes().filter(|_| self.going.is_none()) {
-                    boxes.press(&on, RemoteKey::Select);
-                }
+            Done::Told(id, went) => {
+                let matters = self.way.told(id, went.is_ok(), Instant::now());
+                went.err().filter(|_| matters).into_iter().for_each(|why| self.say(why));
             }
         }
     }
@@ -527,30 +558,37 @@ impl Brain {
         let guide = guide.map(|t| at + Duration::from_secs((t - now()).clamp(1, 60) as u64));
         // The bars go on.
         let bars = self.shown.then(|| at + Duration::from_secs(60));
-        let others = [guide, bars, self.notice.as_ref().map(|n| n.1), self.going.as_ref().map(|g| g.until)];
+        let others = [guide, bars, self.notice.as_ref().map(|n| n.1), self.way.due(self.tv())];
         others.into_iter().flatten().min().unwrap_or(at + Duration::from_secs(3600))
     }
 
     fn time_passes(&mut self) {
-        let at = Instant::now();
-        self.notice.take_if(|n| n.1 <= at);
-        if self.going.take_if(|g| g.until <= at).is_some() {
-            self.say("The TV stayed where it was");
-        }
+        self.notice.take_if(|n| n.1 <= Instant::now());
     }
 
     // What there is to see.
 
+    /// The logo of a channel, and another for when that is not to be had. What is only called after the channel comes after the
+    /// list's own, as does everything where the user wants that.
+    fn logo(&self, i: usize, c: &Channel) -> (String, String) {
+        let found = self.logos.get(i).and_then(Option::as_ref);
+        let address = found.map(|l| l.address.clone()).unwrap_or_default();
+        let is_first = c.logo.is_empty() || found.is_some_and(|l| l.is_own) && !self.own_logos;
+        if is_first { (address, c.logo.clone()) } else { (c.logo.clone(), address) }
+    }
+
     fn item(&self, i: usize, c: &Channel, now: Time) -> LibraryItem {
         let (on, next) = self.guide.at(&c.guide, now);
+        let (poster, poster_else) = self.logo(i, c);
         LibraryItem {
             title: c.name.clone(),
             rating: (i + 1).to_string(),
             meta: on.map(|p| p.title.clone()).unwrap_or_default(),
             detail: next.map(|p| p.title.clone()).unwrap_or_default(),
             progress: on.map_or(0.0, |p| share(p, now)),
-            poster: c.logo.clone(),
-            on: self.going.as_ref().map(|g| g.to).or_else(|| self.on.as_ref()?.at) == Some(i),
+            poster,
+            poster_else,
+            on: self.way.target(self.tv()) == Some(i),
             ..Default::default()
         }
     }
@@ -561,12 +599,14 @@ impl Brain {
         let c = self.channels().get(at)?;
         let (programme, _) = self.guide.at(&c.guide, now);
         let number = format!("{} · {}", at + 1, c.name);
-        let poster = Some(c.logo.clone()).filter(|l| !l.is_empty()).unwrap_or_else(|| on.poster.clone());
+        let (logo, poster_else) = self.logo(at, c);
+        let poster_is_logo = !logo.is_empty();
+        let poster = if poster_is_logo { logo } else { on.poster.clone() };
         let media = match programme {
             Some(p) => Media { subtitle: number, position: Duration::from_secs((now - p.from).max(0) as u64), total: Duration::from_secs((p.to - p.from).max(0) as u64), ..Media::titled(&p.title) },
             None => Media { subtitle: format!("Channel {}", at + 1), ..Media::titled(&c.name) },
         };
-        Some(Media { paused: on.paused, poster, on: Some(on.spot.clone()), ..media })
+        Some(Media { paused: on.paused, poster, poster_else, poster_is_logo, on: Some(on.spot.clone()), ..media })
     }
 
     fn show(&mut self) {
@@ -601,6 +641,7 @@ impl Brain {
 mod tests {
     use super::*;
     use crate::testing::{server, FakeBox};
+    use crate::way::{ELSEWHERE, GATHER, NUMBER_ENDS, NUMBER_TAKES, SETTLES};
     use r3cui_sdk::testing::{entry, until};
 
     const IMPLAYER: &str = "com.myiptvonline.implayer";
@@ -707,36 +748,164 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_channel_keys_go_on_from_where_the_tv_is_led_to() {
-        let mut set = set().await;
-        set.tell(UiIntent::Shown(true));
-        set.the_box.plays(IMPLAYER, "US: Two", "");
-        until(&mut set.stage, |s| s.media.is_some()).await;
-        set.key(RemoteKey::ChannelUp);
-        assert_eq!(set.tuned().await, [(3, Some(1))]);
-        set.key(RemoteKey::ChannelUp);
-        assert_eq!(set.tuned().await[0].0, 4, "two presses, two channels");
-        set.the_box.plays(IMPLAYER, "US: Four", "");
-        until(&mut set.stage, |s| s.media.as_ref().is_some_and(|m| m.title == "US: Four")).await;
-        set.key(RemoteKey::ChannelDown);
-        assert_eq!(set.tuned().await, [(3, Some(-1))]);
-    }
-
-    #[tokio::test]
-    async fn an_app_that_comes_out_one_off_is_led_on_once() {
+    async fn an_app_that_knows_the_channel_keys_gets_them_as_they_are() {
         let mut set = set().await;
         set.tell(UiIntent::Browse(true));
         set.tell(UiIntent::Shown(true));
         set.the_box.plays(IMPLAYER, "US: Two", "");
         set.library(|l| on(l) == Some("2")).await;
+        set.key(RemoteKey::ChannelUp);
+        set.key(RemoteKey::ChannelUp);
+        assert_eq!(set.library(|l| on(l) == Some("4")).await.focus, 3, "two presses, two channels, shown at once");
+        assert_eq!(*set.the_box.pressed.lock().unwrap(), [RemoteKey::ChannelUp; 2]);
+        set.the_box.plays(IMPLAYER, "US: Three", "");
+        until(&mut set.stage, |s| s.media.as_ref().is_some_and(|m| m.title == "US: Three")).await;
+        assert_eq!(on(&set.library(|_| true).await), Some("4"), "it passes that one");
+        // Its own order may be another than that of the list.
+        set.the_box.plays(IMPLAYER, "US: One", "");
+        let there = set.library(|l| on(l) == Some("1")).await;
+        assert_eq!((there.focus, there.notice.as_str()), (0, ""));
+        assert!(set.the_box.tuned().is_empty(), "no number is typed");
+    }
+
+    #[tokio::test]
+    async fn quick_presses_are_one_number_and_the_next_one_waits_for_its_end() {
+        const TIVIMATE: &str = "ar.tvplayer.tv";
+        let mut set = set().await;
+        set.tell(UiIntent::Browse(true));
+        set.tell(UiIntent::Shown(true));
+        set.the_box.plays(TIVIMATE, "Rain Man", "US: Two");
+        set.library(|l| on(l) == Some("2")).await;
+        set.key(RemoteKey::ChannelUp);
+        set.key(RemoteKey::ChannelUp);
+        assert_eq!(set.tuned().await, [(4, Some(2))]);
+        // The app still takes digits for that one.
+        let typed = Instant::now();
+        set.tell(UiIntent::Focus(4));
+        set.tell(UiIntent::Select);
+        assert_eq!(on(&set.library(|l| on(l) == Some("5")).await), Some("5"), "it is shown at once");
+        assert_eq!(set.tuned().await, [(5, Some(3))]);
+        assert!(typed.elapsed() >= NUMBER_ENDS - Duration::from_millis(50), "after {:?}", typed.elapsed());
+        // Once the TV is there, it takes the next one.
+        tokio::time::sleep(NUMBER_TAKES).await;
+        set.the_box.plays(TIVIMATE, "Some film", "US: Five");
+        until(&mut set.stage, |s| s.media.as_ref().is_some_and(|m| m.title == "US: Five")).await;
+        let there = Instant::now();
+        set.tell(UiIntent::Focus(0));
+        set.tell(UiIntent::Select);
+        assert_eq!(set.tuned().await, [(1, Some(-4))]);
+        assert!(there.elapsed() < NUMBER_ENDS / 2);
+        tokio::time::sleep(NUMBER_TAKES + Duration::from_millis(50)).await;
+        set.the_box.plays(TIVIMATE, "Another", "US: Three");
+        assert_eq!(set.library(|l| !l.notice.is_empty()).await.notice, ELSEWHERE);
+        assert!(set.the_box.tuned().is_empty() && set.the_box.pressed.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_box_without_digits_is_led_on_from_where_it_was_led_to() {
+        let mut set = set().await;
+        set.the_box.digits.store(false, std::sync::atomic::Ordering::Relaxed);
+        set.tell(UiIntent::Shown(true));
+        set.the_box.plays("", "US: One", "");
+        until(&mut set.stage, |s| s.media.is_some()).await;
+        set.key(RemoteKey::ChannelUp);
+        assert_eq!(set.tuned().await, [(2, Some(1))]);
+        set.key(RemoteKey::ChannelUp);
+        set.key(RemoteKey::ChannelUp);
+        tokio::time::sleep(GATHER + NUMBER_ENDS).await;
+        assert!(set.the_box.tuned().is_empty(), "it is not there yet: nobody knows from where to count");
+        set.the_box.plays("", "US: Two", "");
+        assert_eq!(set.tuned().await, [(4, Some(2))]);
+        assert!(set.the_box.pressed.lock().unwrap().is_empty(), "its list stays open for that");
+    }
+
+    #[tokio::test]
+    async fn an_app_that_comes_out_one_off_is_led_on_once() {
+        let mut set = set().await;
+        set.the_box.digits.store(false, std::sync::atomic::Ordering::Relaxed);
+        set.tell(UiIntent::Browse(true));
+        set.tell(UiIntent::Shown(true));
+        set.the_box.plays("", "US: Two", "");
+        set.library(|l| on(l) == Some("2")).await;
         set.tell(UiIntent::Focus(4));
         set.tell(UiIntent::Select);
         assert_eq!(set.tuned().await, [(5, Some(3))]);
-        set.the_box.plays(IMPLAYER, "US: Four", "");
+        set.the_box.plays("", "US: Four", "");
         assert_eq!(set.tuned().await, [(5, Some(1))], "the rest of the way");
-        set.the_box.plays(IMPLAYER, "US: One", "");
-        assert_eq!(set.library(|l| !l.notice.is_empty()).await.notice, "The TV went to another channel");
+        set.the_box.plays("", "US: One", "");
+        assert_eq!(set.library(|l| !l.notice.is_empty()).await.notice, ELSEWHERE);
         assert!(set.the_box.tuned().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_change_stays_with_the_tv_and_the_app_it_was_for() {
+        for leaves in ["another TV", "another app"] {
+            let mut set = set().await;
+            set.tell(UiIntent::Browse(true));
+            set.tell(UiIntent::Shown(true));
+            set.the_box.plays("ar.tvplayer.tv", "Rain Man", "US: Two");
+            set.library(|l| on(l) == Some("2")).await;
+            set.tell(UiIntent::Focus(3));
+            set.tell(UiIntent::Select);
+            assert_eq!(set.tuned().await, [(4, Some(2))]);
+            set.tell(UiIntent::Focus(4));
+            set.tell(UiIntent::Select);
+            set.library(|l| on(l) == Some("5")).await;
+            if leaves == "another TV" {
+                *set.the_box.id.lock().unwrap() = "other".into();
+                set.tv.links(set.the_box.clone());
+                assert_eq!(on(&set.library(|l| on(l) != Some("5")).await), Some("2"), "what is on there");
+            } else {
+                set.the_box.plays("com.netflix.ninja", "A film", "");
+                assert_eq!(on(&set.library(|l| on(l) != Some("5")).await), None);
+            }
+            tokio::time::sleep(NUMBER_ENDS + GATHER).await;
+            assert!(set.the_box.tuned().is_empty(), "nothing is typed into {leaves}");
+        }
+    }
+
+    #[tokio::test]
+    async fn of_two_channels_with_one_name_it_is_the_one_that_was_picked() {
+        let list: String = ["One", "Two", "One", "Three"].iter().map(|n| format!("#EXTINF:-1,US: {n}\nhttp://x/{n}\n")).collect();
+        let (address, _) = server(vec![("/list", format!("#EXTM3U\n{list}").into_bytes())]).await;
+        let (tv, the_box) = (LiveTv::start(&entry(&SPEC, &[(field::ADDRESS, &format!("{address}/list"))])), FakeBox::new());
+        tv.links(the_box.clone());
+        let stage = tv.ui().unwrap().view;
+        let mut set = Set { tv, the_box, stage };
+        set.tell(UiIntent::Browse(true));
+        set.tell(UiIntent::Shown(true));
+        set.the_box.plays(IMPLAYER, "US: Two", "");
+        set.library(|l| on(l) == Some("2")).await;
+        set.tell(UiIntent::Focus(2));
+        set.tell(UiIntent::Select);
+        assert_eq!(set.tuned().await, [(3, Some(1))]);
+        tokio::time::sleep(NUMBER_TAKES).await;
+        set.the_box.plays(IMPLAYER, "US: One", "");
+        until(&mut set.stage, |s| s.media.as_ref().is_some_and(|m| m.subtitle == "Channel 3")).await;
+        set.key(RemoteKey::ChannelUp);
+        assert_eq!(on(&set.library(|l| on(l) != Some("3")).await), Some("4"), "and it goes on from there");
+    }
+
+    #[tokio::test]
+    async fn the_highlight_stays_where_the_user_goes_on_to() {
+        let mut set = set().await;
+        set.the_box.digits.store(false, std::sync::atomic::Ordering::Relaxed);
+        set.tell(UiIntent::Browse(true));
+        set.tell(UiIntent::Shown(true));
+        set.the_box.plays("", "US: One", "");
+        set.library(|l| on(l) == Some("1")).await;
+        set.key(RemoteKey::Down);
+        set.key(RemoteKey::Select);
+        assert_eq!(set.tuned().await, [(2, Some(1))]);
+        set.key(RemoteKey::Down);
+        set.key(RemoteKey::Select);
+        // The next one waits for the TV, and the user reads on.
+        set.key(RemoteKey::Down);
+        set.key(RemoteKey::Down);
+        set.library(|l| l.focus == 4).await;
+        set.the_box.plays("", "US: Two", "");
+        assert_eq!(set.tuned().await, [(3, Some(1))]);
+        assert_eq!(set.library(|l| on(l) == Some("3")).await.focus, 4);
     }
 
     #[tokio::test]
@@ -754,6 +923,56 @@ mod tests {
             tokio::time::sleep(SETTLES + Duration::from_millis(250)).await;
             assert_eq!(*set.the_box.pressed.lock().unwrap(), pressed);
         }
+    }
+
+    /// The collection of logos, for every test here. It has none that the others would find.
+    async fn logos() -> String {
+        let (at, _) = server(vec![
+            ("/united-states/", b"[harbour]:harbour-us.png\n[quartz]:quartz-us.png\n[local]:local-us.png\n".to_vec()),
+            ("/international/", Vec::new()),
+        ])
+        .await;
+        lookup::channels::testing::COLLECTION.set(at.clone()).unwrap();
+        at
+    }
+
+    #[tokio::test]
+    async fn channels_have_the_logos_of_the_collection() {
+        let at = logos().await;
+        let list = "#EXTM3U\n#EXTINF:-1,US: HARBOUR (EAST)\nhttp://x/1\n#EXTINF:-1 tvg-logo=\"http://x/quartz.png\",US: QUARTZ\nhttp://x/2\n#EXTINF:-1 tvg-logo=\"http://x/5.png\",US: LOCAL 5\nhttp://x/3\n#EXTINF:-1,US: Nobody knows\nhttp://x/4\n";
+        let (address, _) = server(vec![("/list", list.into())]).await;
+        for own_first in ["false", "true"] {
+            let tv = LiveTv::start(&entry(&SPEC, &[(field::ADDRESS, &format!("{address}/list")), (field::OWN_LOGOS, own_first)]));
+            let the_box = FakeBox::new();
+            tv.links(the_box.clone());
+            the_box.plays(IMPLAYER, "US: QUARTZ", "");
+            let ui = tv.ui().unwrap();
+            ui.send(UiIntent::Browse(true));
+            ui.send(UiIntent::Shown(true));
+            let there = |s: &Stage| s.library.as_ref().is_some_and(|l| !l.list.items[0].poster.is_empty()) && s.media.is_some();
+            let stage = until(&mut ui.view.clone(), there).await;
+            let logos: Vec<_> = stage.library.unwrap().list.items.iter().map(|i| (i.poster.clone(), i.poster_else.clone())).collect();
+            let (found, own) = (format!("{at}/united-states/quartz-us.png"), "http://x/quartz.png".to_string());
+            let quartz = if own_first == "true" { (own, found) } else { (found, own) };
+            assert_eq!(logos[1], quartz);
+            assert_eq!(logos[0], (format!("{at}/united-states/harbour-us.png"), String::new()));
+            assert_eq!(logos[2], ("http://x/5.png".into(), format!("{at}/united-states/local-us.png")), "it is only called after that one");
+            assert_eq!(logos[3], (String::new(), String::new()));
+            let media = stage.media.unwrap();
+            assert_eq!((media.poster, media.poster_else, media.poster_is_logo), (quartz.0, quartz.1, true));
+        }
+        // One that does not say its country is taken to be of the one the remote is in, once that is known.
+        let (address, _) = server(vec![("/list", b"#EXTM3U\n#EXTINF:-1,QUARTZ\nhttp://x/1\n".to_vec())]).await;
+        let tv = LiveTv::start(&entry(&SPEC, &[(field::ADDRESS, &format!("{address}/list"))]));
+        let ui = tv.ui().unwrap();
+        ui.send(UiIntent::Browse(true));
+        ui.send(UiIntent::Shown(true));
+        let poster = |s: &Stage| s.library.as_ref().map(|l| l.list.items[0].poster.clone());
+        assert_eq!(poster(&until(&mut ui.view.clone(), |s| poster(s).is_some()).await).unwrap(), "");
+        lookup::channels::at_home_in("America/New_York");
+        until(&mut ui.view.clone(), |s| poster(s) == Some(format!("{at}/united-states/quartz-us.png"))).await;
+        let tv = LiveTv::start(&DriverEntry::new(SPEC.id));
+        assert!(tv.targets(TargetKind::Country).await.contains(&Target { id: "Philippines".into(), name: "Philippines".into() }));
     }
 
     #[tokio::test]

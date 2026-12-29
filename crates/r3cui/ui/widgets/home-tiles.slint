@@ -121,6 +121,9 @@ export component HomeTiles inherits Rectangle {
     in property <string> title;
     in property <string> sub;
     in property <image> picture;
+    // The picture is a logo: whole, and what is around it has the colour of its ground.
+    in property <bool> is-logo;
+    in property <color> ground;
     in property <float> progress;
     in property <string> left;
     in property <bool> has-length;
@@ -189,11 +192,14 @@ export component HomeTiles inherits Rectangle {
         y: 0;
         height: 470px;
         clip: true;
+        background: root.has-picture && root.is-logo ? root.ground : #00000000;
         if root.has-picture: Image {
+            // A logo is clear of the lines under it.
+            y: root.is-logo ? 64px : 0px;
             width: parent.width;
-            height: parent.height;
+            height: root.is-logo ? parent.width * root.picture.height / root.picture.width : parent.height;
             source: root.picture;
-            image-fit: root.picture.width > root.picture.height * 2.2 ? contain : cover;
+            image-fit: root.is-logo || root.picture.width > root.picture.height * 2.2 ? contain : cover;
             vertical-alignment: root.picture.height > root.picture.width ? top : center;
         }
         Rectangle { y: 0; height: 130px; background: @linear-gradient(180deg, #000000B0 0%, #00000000 100%); }

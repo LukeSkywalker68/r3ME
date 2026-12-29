@@ -1056,6 +1056,14 @@ msgid "Send from"
 msgstr "Lähetä laitteesta"
 
 #: src/app/integrations.rs
+msgid "Logos from"
+msgstr ""
+
+#: src/app/integrations.rs
+msgid "The list's own logos first"
+msgstr ""
+
+#: src/app/integrations.rs
 msgid "Global Caché address"
 msgstr "Global Cachén osoite"
 

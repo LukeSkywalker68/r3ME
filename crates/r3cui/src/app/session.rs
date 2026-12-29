@@ -17,7 +17,7 @@ use crate::app::software::{self, Software};
 use crate::app::voice::{self as voice_key, VoiceKey};
 use crate::app::webconfig;
 use crate::app::{Later, Settings, UiAction, settings};
-use crate::art::{backdrop_pixels, cover, fetch_image, poster_pixels, vibrant};
+use crate::art::{backdrop_pixels, cover, fetch_image_or, poster_pixels, vibrant};
 use crate::hardware::feedback;
 use buttons::{Route, VolumeKey};
 use crate::input::slider;
@@ -684,14 +684,16 @@ impl Session<'_> {
             return;
         }
         let (song, in_doubt) = (media.and_then(song_of), media.is_some_and(|m| m.poster_in_doubt));
-        let (url, own, fanart) = (now.url.clone(), now.tint, media.map(|m| m.backdrop.clone()).unwrap_or_default());
+        let (url, or, is_logo) = (now.url.clone(), now.or.clone(), now.is_logo);
+        let (own, fanart) = (now.tint, media.map(|m| m.backdrop.clone()).unwrap_or_default());
         self.front.artwork = now;
         // One asked for before may take longer, and is not to end up over this one.
         let is_newest = self.front.poster_run.begin();
         let weak = weak.clone();
         tokio::task::spawn_blocking(move || {
-            let fetch = |u: &str| (!u.is_empty()).then(|| fetch_image(u).map_err(|e| tracing::warn!("artwork {}: {e:#}", crate::art::shown(u))).ok()).flatten();
-            let given = fetch(&url);
+            let fetch_or = |u: &str, or: &str| (!u.is_empty()).then(|| fetch_image_or(u, or).map_err(|e| tracing::warn!("artwork {}: {e:#}", crate::art::shown(u))).ok()).flatten();
+            let fetch = |u: &str| fetch_or(u, "");
+            let given = fetch_or(&url, &or).map(|p| if is_logo { crate::art::logo_on_screen(&p) } else { p });
             // One whose address leads nowhere has none, and what is wide is a still of the song's video.
             let is_cover = given.as_ref().is_some_and(|p| !in_doubt && !(song.is_some() && crate::art::is_still(p)));
             let is_nobodys = song.as_ref().is_some_and(|(_, song, _)| song.artist.is_empty());
@@ -701,6 +703,7 @@ impl Session<'_> {
             let (poster, fanart) = (found.or(given), fetch(&fanart));
             let backdrop = fanart.as_ref().or(poster.as_ref()).map(backdrop_pixels);
             let tint = poster.as_ref().and_then(vibrant::accent).or(own);
+            let ground = poster.as_ref().filter(|_| is_logo).map(crate::art::ground);
             let poster = poster.as_ref().map(poster_pixels);
             ui(&weak, move |app| {
                 if !is_newest() {
@@ -709,6 +712,8 @@ impl Session<'_> {
                 set_poster_accent(&app, tint);
                 app.global::<Playback>().set_found_artist(artist.into());
                 app.global::<Playback>().set_poster(poster.map(slint::Image::from_rgba8).unwrap_or_default());
+                app.global::<Playback>().set_poster_is_logo(ground.is_some());
+                app.global::<Playback>().set_poster_ground(ground.unwrap_or_default());
                 app.global::<Playback>().set_backdrop(backdrop.map(slint::Image::from_rgba8).unwrap_or_default());
             });
         });
@@ -718,8 +723,10 @@ impl Session<'_> {
 /// What the picture of what plays is made from: with another of these it is another picture.
 #[derive(Debug, Clone, Default, PartialEq)]
 struct Artwork {
-    /// Where its poster is.
+    /// Where its poster is, and where else, and whether that is a logo.
     url: String,
+    or: String,
+    is_logo: bool,
     /// While that is nowhere, or may not be its own: the song to find a cover for.
     song: Option<(String, Song, Duration)>,
     /// And the colour that goes without any, of the app that plays it.
@@ -731,9 +738,9 @@ impl Artwork {
         let Some(m) = media else { return Self::default() };
         // Where nobody says whose the song is, the picture is not taken on trust either.
         if !m.poster.is_empty() && !m.poster_in_doubt && m.song.as_ref().is_none_or(|s| !s.artist.is_empty()) {
-            return Self { url: m.poster.clone(), ..Self::default() };
+            return Self { url: m.poster.clone(), or: m.poster_else.clone(), is_logo: m.poster_is_logo, ..Self::default() };
         }
-        Self { url: m.poster.clone(), song: song_of(m), tint: app.map(|a| a.rgb) }
+        Self { url: m.poster.clone(), or: m.poster_else.clone(), is_logo: m.poster_is_logo, song: song_of(m), tint: app.map(|a| a.rgb) }
     }
 }
 
@@ -910,6 +917,7 @@ pub(crate) async fn serve(
                             None => tracing::info!("the remote speaks {}, which r3cui does not", cfg.language_code),
                         }
                         clock::change(|c| c.localized(&cfg.time_zone, cfg.time_format_24h));
+                        lookup::channels::at_home_in(&cfg.time_zone);
                     }
                     Later::TimeZones(names) => clock::change(|c| c.zones_named(names)),
                     Later::TimeSynced { server, answer } => clock::change(|c| c.synced(&server, answer, Instant::now())),
@@ -1190,7 +1198,10 @@ pub(crate) async fn serve(
                         tokio::spawn(async move {
                             let told = match tell {
                                 clock::Tell::Nothing => Ok(()),
-                                clock::Tell::Zone(name) => link.set_time_zone(name).await,
+                                clock::Tell::Zone(name) => {
+                                    lookup::channels::at_home_in(&name);
+                                    link.set_time_zone(name).await
+                                }
                                 clock::Tell::H24(h24) => link.set_time_format(h24).await,
                             };
                             if let Err(e) = told {

@@ -33,6 +33,8 @@ pub(crate) async fn server(answers: Vec<(&'static str, Vec<u8>)>) -> (String, Ar
 
 /// A box the user watches, with what it shows and what it was told.
 pub(crate) struct FakeBox {
+    /// Which box it is: with another, another one is watched.
+    pub(crate) id: Mutex<String>,
     pub(crate) stage: watch::Sender<Stage>,
     pub(crate) tuned: Mutex<Vec<Tune>>,
     pub(crate) pressed: Mutex<Vec<RemoteKey>>,
@@ -41,7 +43,7 @@ pub(crate) struct FakeBox {
 
 impl FakeBox {
     pub(crate) fn new() -> Arc<Self> {
-        Arc::new(Self { stage: watch::channel(Stage::default()).0, tuned: Mutex::default(), pressed: Mutex::default(), digits: AtomicBool::new(true) })
+        Arc::new(Self { id: Mutex::new("tv".into()), stage: watch::channel(Stage::default()).0, tuned: Mutex::default(), pressed: Mutex::default(), digits: AtomicBool::new(true) })
     }
 
     /// The app `app` plays what it calls `title`, and says `subtitle` with it.
@@ -57,7 +59,7 @@ impl FakeBox {
 
 impl Links for FakeBox {
     fn boxes(&self) -> Vec<LinkBox> {
-        vec![LinkBox { id: "tv".into(), name: "Shield".into(), address: "192.0.2.7".into(), watched: true, digits: self.digits.load(Ordering::Relaxed), ..LinkBox::default() }]
+        vec![LinkBox { id: self.id.lock().unwrap().clone(), name: "Shield".into(), address: "192.0.2.7".into(), watched: true, digits: self.digits.load(Ordering::Relaxed), ..LinkBox::default() }]
     }
 
     fn open(&self, _: &str, _: &str) -> Option<Answer<()>> {

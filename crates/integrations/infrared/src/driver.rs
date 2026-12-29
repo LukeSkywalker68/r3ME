@@ -332,7 +332,8 @@ fn forward<I: Send + 'static>(mut intents: mpsc::UnboundedReceiver<I>, presses: 
 /// Sends the keys pressed, one after the other.
 async fn press(inner: Arc<Inner>, mut queued: mpsc::UnboundedReceiver<Press>) {
     while let Some(Press { key, at }) = queued.recv().await {
-        if at.elapsed() > STALE {
+        // A number without one of its digits is another one.
+        if at.elapsed() > STALE && !key.starts_with("digit_") {
             tracing::info!("infrared {key}: dropped, the ones before it took too long");
             continue;
         }

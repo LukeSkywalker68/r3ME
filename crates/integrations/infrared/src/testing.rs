@@ -148,6 +148,8 @@ struct Own {
     sent: watch::Sender<Vec<(String, Option<String>, String)>>,
     heard: broadcast::Sender<Code>,
     learners: watch::Sender<usize>,
+    /// What sending a code takes.
+    takes: Mutex<Duration>,
 }
 
 /// One learning at a dock, over when it is dropped.
@@ -166,13 +168,18 @@ impl Default for FakeInfrared {
             Emitter { id: "internal".into(), name: "Remote 3".into(), own: true, up: true, learns: false, ports: Vec::new() },
             Emitter { id: "dock-1".into(), name: "Living room dock".into(), own: false, up: true, learns: true, ports: vec![port("1"), port("2")] },
         ];
-        Self(Arc::new(Own { emitters: Mutex::new(emitters), sent: watch::channel(Vec::new()).0, heard: broadcast::channel(8).0, learners: watch::channel(0).0 }))
+        Self(Arc::new(Own { emitters: Mutex::new(emitters), sent: watch::channel(Vec::new()).0, heard: broadcast::channel(8).0, learners: watch::channel(0).0, takes: Mutex::default() }))
     }
 }
 
 impl FakeInfrared {
     pub fn set_up(&self, id: &str, up: bool) {
         self.0.emitters.lock().unwrap().iter_mut().filter(|e| e.id == id).for_each(|e| e.up = up);
+    }
+
+    /// From now on each code takes this long to send.
+    pub fn slow(&self, takes: Duration) {
+        *self.0.takes.lock().unwrap() = takes;
     }
 
     /// Waits until `n` codes were sent, and returns them as emitter, output and code.
@@ -200,10 +207,16 @@ impl Infrared for FakeInfrared {
 
     fn send(&self, emitter: &str, port: Option<&str>, code: &Code) -> Answer<()> {
         let up = self.0.emitters.lock().unwrap().iter().any(|e| e.id == emitter && e.up);
+        let takes = *self.0.takes.lock().unwrap();
         if up {
             self.0.sent.send_modify(|s| s.push((emitter.into(), port.map(str::to_string), code.to_string())));
         }
-        Box::pin(async move { up.then_some(()).ok_or_else(|| "The dock is not there".to_string()) })
+        Box::pin(async move {
+            if !takes.is_zero() {
+                tokio::time::sleep(takes).await;
+            }
+            up.then_some(()).ok_or_else(|| "The dock is not there".to_string())
+        })
     }
 
     fn learn(&self, _emitter: &str) -> Answer<Code> {

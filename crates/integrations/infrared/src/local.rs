@@ -3,6 +3,7 @@
 //! shown is the one last sent from here.
 
 use crate::driver::{field, key, Infrared, Press};
+use lookup::channels::{countries, search, Logo, Search};
 use r3cui_sdk::api::*;
 use r3cui_sdk::DriverEntry;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -12,6 +13,8 @@ use tokio::sync::{mpsc, watch};
 
 /// The channels, as the user writes them down: `TV5 5.01, RPTV 5.02`.
 pub const CHANNELS: &str = "channels";
+/// Where their logos are from.
+pub const COUNTRY: &str = "country";
 
 const KEYS: &[TaughtKey] = &[
     TaughtKey { id: key::POWER, label: "Power", section: "Power" },
@@ -50,6 +53,7 @@ pub static SPEC: Spec = Spec {
     fields: &[
         Field { key: NAME, label: "Name", kind: FieldKind::Text, required: true, default: Some("Local TV") },
         Field { key: CHANNELS, label: "Channels", kind: FieldKind::Text, required: false, default: None },
+        Field { key: COUNTRY, label: "Logos from", kind: FieldKind::Target(TargetKind::Country), required: false, default: None },
         Field { key: field::EMITTER, label: "Send from", kind: FieldKind::Target(TargetKind::Emitter), required: false, default: None },
         Field { key: field::BLASTER, label: "Global Caché address", kind: FieldKind::Text, required: false, default: None },
     ],
@@ -66,6 +70,10 @@ pub const INTEGRATION: r3cui_sdk::Integration = r3cui_sdk::Integration { spec: &
 
 /// Between two digits: such a box is slow to hear, and takes a number that stops for longer than a second or two as whole.
 const BETWEEN_DIGITS: Duration = Duration::from_millis(350);
+/// So long after the last digit it has surely taken them as one number, and the next one can begin.
+const NUMBER_ENDS: Duration = Duration::from_secs(3);
+/// Presses of the channel keys that follow each other are one way to go: so long another one is waited for.
+const GATHER: Duration = Duration::from_millis(450);
 /// While the box has its own menu up, the arrows are for that. One that nobody goes on with is taken to be gone.
 const MENU_LASTS: Duration = Duration::from_secs(20);
 const LEAP: usize = 6;
@@ -98,7 +106,12 @@ impl LocalTv {
         let infrared = Infrared::start(entry);
         let (stage, intents, ui) = port(Stage::default());
         let (remote, keys) = mpsc::unbounded_channel();
-        let brain = Brain { name: entry.text(NAME).unwrap_or_else(|| SPEC.name.into()), channels: channels(&entry.text(CHANNELS).unwrap_or_default()), presses: infrared.presses.clone(), stage, list: LISTS.fetch_add(1, Ordering::Relaxed) << 32, revision: 0, focus: 0, on: None, before: None, listed: true, menu: None, typing: None };
+        let channels = channels(&entry.text(CHANNELS).unwrap_or_default());
+        let (found, logos) = watch::channel(Vec::new());
+        let names = channels.iter().map(|c| c.name.clone()).collect::<Vec<_>>();
+        let country = entry.text(COUNTRY).filter(|c| !c.is_empty());
+        let search = (!names.is_empty()).then(|| search(names, country, move |logos| drop(found.send_replace(logos))));
+        let brain = Brain { name: entry.text(NAME).unwrap_or_else(|| SPEC.name.into()), channels, logos, _search: search, presses: infrared.presses.clone(), stage, list: LISTS.fetch_add(1, Ordering::Relaxed) << 32, revision: 0, focus: 0, on: None, typed: None, before: None, wanted: None, free_at: tokio::time::Instant::now(), listed: true, menu: None };
         tokio::spawn(brain.run(keys, intents));
         Self { infrared, remote, ui }
     }
@@ -107,27 +120,50 @@ impl LocalTv {
 struct Brain {
     name: String,
     channels: Vec<Channel>,
+    /// For each channel, the one found for it; none until they are looked up.
+    logos: watch::Receiver<Vec<Option<Logo>>>,
+    /// Looks as long as this is here.
+    _search: Option<Search>,
     presses: mpsc::UnboundedSender<Press>,
     stage: watch::Sender<Stage>,
     list: u64,
     revision: u64,
     focus: usize,
-    /// The channel last sent, and the one before it.
+    /// The channel that is on, or about to be.
     on: Option<usize>,
+    /// The one last sent, and the one before that.
+    typed: Option<usize>,
     before: Option<usize>,
+    /// A channel still to be sent, and from when on.
+    wanted: Option<(usize, tokio::time::Instant)>,
+    /// Until then the box takes digits for the number before.
+    free_at: tokio::time::Instant,
     /// The list is up, rather than what is on.
     listed: bool,
     menu: Option<Instant>,
-    typing: Option<tokio::task::AbortHandle>,
 }
 
 impl Brain {
     async fn run(mut self, mut keys: mpsc::UnboundedReceiver<RemoteKey>, mut intents: mpsc::UnboundedReceiver<UiIntent>) {
         loop {
             self.show();
+            let due = self.wanted.map(|(_, after)| after.max(self.free_at));
+            let due = async {
+                match due {
+                    Some(at) => tokio::time::sleep_until(at).await,
+                    None => std::future::pending().await,
+                }
+            };
+            let logos = async {
+                if self.logos.changed().await.is_err() {
+                    std::future::pending::<()>().await;
+                }
+            };
             tokio::select! {
                 key = keys.recv() => match key { Some(key) => self.key(key), None => return },
                 intent = intents.recv() => match intent { Some(intent) => self.intent(intent), None => return },
+                () = logos => {}
+                () = due => self.type_number(),
             }
         }
     }
@@ -136,18 +172,23 @@ impl Brain {
         let _ = self.presses.send(Press { key: id.into(), at: Instant::now() });
     }
 
-    fn go(&mut self, to: usize) {
-        let Some(channel) = self.channels.get(to) else { return };
-        let digits: Vec<String> = channel.number.chars().filter(char::is_ascii_digit).map(|d| format!("digit_{d}")).collect();
-        if self.on != Some(to) {
-            (self.before, self.on) = (self.on, Some(to));
+    /// It is shown at once, and sent when nobody presses on, and the box is through with the number before.
+    fn go(&mut self, to: usize, wait: Duration) {
+        if to < self.channels.len() {
+            (self.on, self.focus, self.menu) = (Some(to), to, None);
+            self.wanted = Some((to, tokio::time::Instant::now() + wait));
         }
-        (self.focus, self.menu) = (to, None);
-        if let Some(typing) = self.typing.take() {
-            typing.abort();
+    }
+
+    fn type_number(&mut self) {
+        let Some((to, channel)) = self.wanted.take().and_then(|(to, _)| Some((to, self.channels.get(to)?))) else { return };
+        let digits: Vec<String> = channel.number.chars().filter(char::is_ascii_digit).map(|d| format!("digit_{d}")).collect();
+        self.free_at = tokio::time::Instant::now() + BETWEEN_DIGITS * digits.len().saturating_sub(1) as u32 + NUMBER_ENDS;
+        if self.typed != Some(to) {
+            (self.before, self.typed) = (self.typed, Some(to));
         }
         let presses = self.presses.clone();
-        let task = tokio::spawn(async move {
+        tokio::spawn(async move {
             for (n, key) in digits.into_iter().enumerate() {
                 if n > 0 {
                     tokio::time::sleep(BETWEEN_DIGITS).await;
@@ -155,13 +196,18 @@ impl Brain {
                 let _ = presses.send(Press { key, at: Instant::now() });
             }
         });
-        self.typing = Some(task.abort_handle());
     }
 
     fn key(&mut self, key: RemoteKey) {
         self.menu.take_if(|until| *until <= Instant::now());
         let last = self.channels.len().saturating_sub(1);
-        if self.menu.is_some() || self.channels.is_empty() || !self.listed && !matches!(key, RemoteKey::ChannelUp | RemoteKey::ChannelDown) {
+        let is_for_the_box = self.menu.is_some() || self.channels.is_empty() || !self.listed && !matches!(key, RemoteKey::ChannelUp | RemoteKey::ChannelDown);
+        // What the box is told now would come before the digits that still wait, which would end up in its menu.
+        if (is_for_the_box || key == RemoteKey::Menu) && self.wanted.take().is_some() {
+            self.on = self.typed;
+            self.listed |= self.on.is_none();
+        }
+        if is_for_the_box {
             let ends = matches!(key, RemoteKey::Back | RemoteKey::Home);
             self.menu = if ends { None } else { self.menu.map(|_| Instant::now() + MENU_LASTS) };
             return self.send(crate::driver::id_of(key));
@@ -171,15 +217,19 @@ impl Brain {
             RemoteKey::Down => self.focus = (self.focus + 1).min(last),
             RemoteKey::Left => self.focus = self.focus.saturating_sub(LEAP),
             RemoteKey::Right => self.focus = (self.focus + LEAP).min(last),
-            RemoteKey::Select => self.go(self.focus),
+            RemoteKey::Select => self.go(self.focus, Duration::ZERO),
             // In the user's own order, which the box does not know.
-            RemoteKey::ChannelUp => self.go(self.on.map_or(self.focus, |on| if on == last { 0 } else { on + 1 })),
-            RemoteKey::ChannelDown => self.go(self.on.map_or(self.focus, |on| on.checked_sub(1).unwrap_or(last))),
-            RemoteKey::Previous => {
-                if let Some(before) = self.before {
-                    self.go(before);
+            RemoteKey::ChannelUp => self.go(self.on.map_or(self.focus, |on| if on == last { 0 } else { on + 1 }), GATHER),
+            RemoteKey::ChannelDown => self.go(self.on.map_or(self.focus, |on| on.checked_sub(1).unwrap_or(last)), GATHER),
+            RemoteKey::Previous => match self.typed.filter(|_| self.wanted.is_some() && self.on != self.typed) {
+                // The box is still there.
+                Some(there) => (self.wanted, self.on, self.focus) = (None, Some(there), there),
+                None => {
+                    if let Some(before) = self.before {
+                        self.go(before, GATHER);
+                    }
                 }
-            }
+            },
             RemoteKey::Menu => {
                 self.menu = Some(Instant::now() + MENU_LASTS);
                 self.send(key::MENU);
@@ -191,17 +241,21 @@ impl Brain {
     fn intent(&mut self, intent: UiIntent) {
         match intent {
             UiIntent::Focus(at) => self.focus = at.min(self.channels.len().saturating_sub(1)),
-            UiIntent::Select => self.go(self.focus),
+            UiIntent::Select => self.go(self.focus, Duration::ZERO),
             UiIntent::NowPlaying => self.listed = self.on.is_none(),
             UiIntent::Back => self.listed = true,
             _ => {}
         }
     }
 
+    fn logo(&self, i: usize) -> String {
+        self.logos.borrow().get(i).cloned().flatten().map(|l| l.address).unwrap_or_default()
+    }
+
     fn show(&mut self) {
         let was = self.stage.borrow().clone();
         let library = (self.listed && !self.channels.is_empty()).then(|| {
-            let items: Vec<LibraryItem> = self.channels.iter().enumerate().map(|(i, c)| LibraryItem { title: c.name.clone(), rating: c.number.clone(), on: self.on == Some(i), ..Default::default() }).collect();
+            let items: Vec<LibraryItem> = self.channels.iter().enumerate().map(|(i, c)| LibraryItem { title: c.name.clone(), rating: c.number.clone(), poster: self.logo(i), on: self.on == Some(i), ..Default::default() }).collect();
             let known = was.library.as_ref().map(|l| l.list.clone()).filter(|l| l.items == items);
             let list = known.unwrap_or_else(|| {
                 self.revision += 1;
@@ -209,7 +263,7 @@ impl Brain {
             });
             Library { list, focus: self.focus, notice: String::new(), back: false }
         });
-        let media = self.on.and_then(|on| self.channels.get(on)).map(|c| Media { subtitle: format!("{} · {}", c.number, self.name), measured_at: was.media.as_ref().map_or_else(Instant::now, |m| m.measured_at), ..Media::titled(&c.name) });
+        let media = self.on.and_then(|on| Some((self.logo(on), self.channels.get(on)?))).map(|(poster, c)| Media { subtitle: format!("{} · {}", c.number, self.name), poster_is_logo: !poster.is_empty(), poster, measured_at: was.media.as_ref().map_or_else(Instant::now, |m| m.measured_at), ..Media::titled(&c.name) });
         let next = Stage { media, library, ..Stage::default() };
         if next != was {
             self.stage.send_replace(next);
@@ -259,6 +313,9 @@ impl Driver for LocalTv {
     }
 
     fn targets(&self, kind: TargetKind) -> Targets<'_> {
+        if kind == TargetKind::Country {
+            return Box::pin(async { countries().map(|name| Target { id: name.into(), name: name.into() }).collect() });
+        }
         self.infrared.targets(kind)
     }
 }
@@ -285,7 +342,8 @@ mod tests {
         let (presses, pressed) = mpsc::unbounded_channel();
         let (stage, intents, ui) = port(Stage::default());
         let (remote, keys) = mpsc::unbounded_channel();
-        let brain = Brain { name: "Aerial TV".into(), channels: channels(list), presses, stage, list: 0, revision: 0, focus: 0, on: None, before: None, listed: true, menu: None, typing: None };
+        let logos = watch::channel(vec![Some(Logo { address: "http://x/first.png".into(), is_own: true })]).1;
+        let brain = Brain { name: "Aerial TV".into(), channels: channels(list), logos, _search: None, presses, stage, list: 0, revision: 0, focus: 0, on: None, typed: None, before: None, wanted: None, free_at: tokio::time::Instant::now(), listed: true, menu: None };
         tokio::spawn(brain.run(keys, intents));
         (remote, ui, pressed)
     }
@@ -304,6 +362,7 @@ mod tests {
         let mut stage = ui.view.clone();
         let library = until(&mut stage, |s| s.library.is_some()).await.library.unwrap();
         assert_eq!((library.list.heading.as_str(), library.list.look, library.list.items[1].rating.as_str()), ("AERIAL TV", Look::Channels, "7.01"));
+        assert_eq!((library.list.items[0].poster.as_str(), library.list.items[1].poster.as_str()), ("http://x/first.png", ""));
         remote.send(RemoteKey::Down).unwrap();
         remote.send(RemoteKey::Select).unwrap();
         assert_eq!(next(&mut pressed, 3).await, ["digit_7", "digit_0", "digit_1"]);
@@ -313,6 +372,8 @@ mod tests {
         assert_eq!(next(&mut pressed, 3).await, ["digit_7", "digit_0", "digit_2"]);
         remote.send(RemoteKey::ChannelUp).unwrap();
         assert_eq!(next(&mut pressed, 3).await[0], "digit_5", "round to the first");
+        let first = until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.title == "TV5")).await.media.unwrap();
+        assert_eq!((first.poster.as_str(), first.poster_is_logo), ("http://x/first.png", true));
         remote.send(RemoteKey::Previous).unwrap();
         assert_eq!(next(&mut pressed, 3).await, ["digit_7", "digit_0", "digit_2"], "the one before");
         ui.send(UiIntent::NowPlaying);
@@ -320,6 +381,49 @@ mod tests {
         assert_eq!((on.title.as_str(), on.subtitle.as_str()), ("GTV", "7.02 · Aerial TV"));
         ui.send(UiIntent::Back);
         until(&mut stage, |s| s.library.is_some()).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_digits_of_two_numbers_do_not_run_together() {
+        let (remote, ui, mut pressed) = set("TV5 5.01, GMA 7.01, GTV 7.02, A2Z 20.21");
+        let mut stage = ui.view.clone();
+        remote.send(RemoteKey::Select).unwrap();
+        assert_eq!(next(&mut pressed, 3).await, ["digit_5", "digit_0", "digit_1"]);
+        let sent = tokio::time::Instant::now();
+        for _ in 0..2 {
+            remote.send(RemoteKey::ChannelUp).unwrap();
+        }
+        until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.title == "GTV")).await;
+        assert!(sent.elapsed() < BETWEEN_DIGITS, "it is shown at once");
+        assert_eq!(next(&mut pressed, 1).await, ["digit_7"]);
+        assert!(sent.elapsed() >= NUMBER_ENDS, "the box is through with the one before: {:?}", sent.elapsed());
+        assert_eq!(next(&mut pressed, 2).await, ["digit_0", "digit_2"], "two presses are one way to go");
+        remote.send(RemoteKey::Previous).unwrap();
+        assert_eq!(next(&mut pressed, 3).await, ["digit_5", "digit_0", "digit_1"], "the last one sent before, not the one passed");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn what_overtakes_a_waiting_channel_puts_it_off() {
+        // To the channel before, to the box's menu from the list, and to the box from what plays.
+        for (listed, key, sent) in [(true, RemoteKey::Previous, None), (true, RemoteKey::Menu, Some("menu")), (false, RemoteKey::Menu, Some("menu")), (false, RemoteKey::Select, Some("select"))] {
+            let (remote, ui, mut pressed) = set("TV5 5.01, RPTV 5.02, GMA 7.01");
+            let mut stage = ui.view.clone();
+            remote.send(RemoteKey::Select).unwrap();
+            next(&mut pressed, 3).await;
+            tokio::time::sleep(NUMBER_ENDS).await;
+            remote.send(RemoteKey::ChannelUp).unwrap();
+            assert_eq!(next(&mut pressed, 3).await, ["digit_5", "digit_0", "digit_2"]);
+            if !listed {
+                ui.send(UiIntent::NowPlaying);
+            }
+            remote.send(RemoteKey::ChannelUp).unwrap();
+            until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.title == "GMA")).await;
+            remote.send(key).unwrap();
+            until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.title == "RPTV")).await;
+            tokio::time::sleep(NUMBER_ENDS * 3).await;
+            let after: Vec<_> = std::iter::from_fn(|| pressed.try_recv().ok()).map(|p| p.key).collect();
+            assert_eq!(after, sent.into_iter().collect::<Vec<_>>(), "{key:?}: no digit comes after it");
+        }
     }
 
     #[tokio::test(start_paused = true)]

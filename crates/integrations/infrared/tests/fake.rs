@@ -1,6 +1,7 @@
 //! The driver against a blaster on this machine, and against the remote's own infrared made up.
 
 use infrared::driver::{field, key, Infrared, SPEC};
+use infrared::local::{self, LocalTv};
 use infrared::testing::{FakeBlaster, FakeInfrared};
 use r3cui_sdk::api::*;
 use r3cui_sdk::testing::{entry, until};
@@ -38,6 +39,30 @@ async fn learned_keys_go_out_by_the_dock_in_the_order_pressed() {
         d.remote().unwrap().send(k).unwrap();
     }
     assert_eq!(remote.sent(2).await, [by_dock(NEC), by_dock(PRONTO)], "a key that was not learned sends nothing");
+}
+
+#[tokio::test]
+async fn a_number_is_whole_however_much_is_sent_before_it() {
+    let mut e = entry(&local::SPEC, &[(local::CHANNELS, "TV5 5.01")]);
+    let codes = [("digit_5", "HEX:3;0x5;32;0"), ("digit_0", "HEX:3;0xA;32;0"), ("digit_1", "HEX:3;0x1;32;0"), (key::VOLUME_UP, NEC)];
+    codes.iter().for_each(|(id, code)| e.set_code(id, Some(code)));
+    let (tv, remote) = (LocalTv::start(&e), FakeInfrared::default());
+    remote.slow(Duration::from_millis(100));
+    tv.infrared(Some(Arc::new(remote.clone())));
+    until(&mut tv.status(), |s| s.health == Health::Up).await;
+    // Volume is held: that is more than it can send, and what is late of it is left out.
+    let volume = tv.volume("").unwrap();
+    for _ in 0..30 {
+        volume.send(VolumeIntent::Up);
+    }
+    tv.remote().unwrap().send(RemoteKey::Select).unwrap();
+    let is_digit = |(_, _, code): &(String, Option<String>, String)| codes[..3].iter().any(|(_, digit)| code == digit);
+    let mut sent = remote.sent(4).await;
+    while sent.iter().filter(|s| is_digit(s)).count() < 3 {
+        sent = remote.sent(sent.len() + 1).await;
+    }
+    assert_eq!(sent.iter().filter(|s| is_digit(s)).map(|(_, _, code)| code.as_str()).collect::<Vec<_>>(), [codes[0].1, codes[1].1, codes[2].1]);
+    assert!(sent.len() < 33, "{}", sent.len());
 }
 
 #[tokio::test]

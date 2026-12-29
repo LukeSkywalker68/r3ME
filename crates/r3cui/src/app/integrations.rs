@@ -358,7 +358,7 @@ fn automatic() -> &'static str {
 /// What a field left empty does: a driver finds its own profile and player, and goes without anything else.
 fn unset(kind: FieldKind) -> &'static str {
     match kind {
-        FieldKind::Target(TargetKind::Profile | TargetKind::Viewer | TargetKind::Server | TargetKind::MediaPlayer | TargetKind::Emitter | TargetKind::Group) => automatic(),
+        FieldKind::Target(TargetKind::Profile | TargetKind::Viewer | TargetKind::Server | TargetKind::MediaPlayer | TargetKind::Emitter | TargetKind::Group | TargetKind::Country) => automatic(),
         _ => i18n::tr("None"),
     }
 }
@@ -392,6 +392,8 @@ fn field_label(f: &Field) -> &'static str {
         "Now Playing shows" => i18n::tr("Now Playing shows"),
         "Name" => i18n::tr("Name"),
         "Send from" => i18n::tr("Send from"),
+        "Logos from" => i18n::tr("Logos from"),
+        "The list's own logos first" => i18n::tr("The list's own logos first"),
         "Global Caché address" => i18n::tr("Global Caché address"),
         "Developer access (ADB)" => i18n::tr("Developer access (ADB)"),
         other => other,
