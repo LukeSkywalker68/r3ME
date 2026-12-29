@@ -1,0 +1,42 @@
+name: Release notes
+
+# The page of each release says what CHANGELOG.md says of it. After a change there, the pages that differ are put right.
+on:
+  push:
+    branches: [main]
+    paths: [CHANGELOG.md, packaging/notes.sh, .github/workflows/release-notes.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-notes
+  cancel-in-progress: false
+
+jobs:
+  pages:
+    name: Release pages
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # With the tags, for what came before each release.
+          fetch-depth: 0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --limit 200 --exclude-drafts --json tagName --jq '.[].tagName' > tags
+          while read -r tag; do
+            if ! packaging/notes.sh "${tag#v}" "$GITHUB_REPOSITORY" > notes.md; then
+              echo "::notice::$tag keeps its page as it is"
+              continue
+            fi
+            if [ "$(gh release view "$tag" --json body --jq .body | tr -d '\r')" = "$(cat notes.md)" ]; then
+              echo "$tag: right already"
+              continue
+            fi
+            gh release edit "$tag" --notes-file notes.md
+          done < tags

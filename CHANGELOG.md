@@ -3,30 +3,69 @@
 R3ME, the Remote 3 Media Edition, began on 27 December 2026 as a fork of [r3cui](https://github.com/jackhric/r3cui) by jackhric, from its version 0.7.0. This is what changed since then.
 What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
+## 0.16.1 (30 December 2026)
+
+Channels have their logos, and the channel keys go where you want, however quickly you press them.
+
+### New
+
+- **Live TV and Local TV:** Channels have their logos from the free collection [tv-logos](https://github.com/tv-logo/tv-logos), by their names. The country is the one a name begins with, as in "US: HBO", or else that of the remote's time zone; under Logos from you can pick another.
+- **Live TV:** Your list's own logos stand in where the collection has none. If you want, they go first.
+
+### Changed
+
+- **Live TV:** In iMPlayer on a Shield or Android TV the channel keys change the channel at once.
+- **Home screen:** The logo of a channel is whole, and no longer cut off at its sides. On Now Playing it stands in the middle of the picture.
+
+### Fixed
+
+- **Live TV:** However quickly you press the channel keys, the TV goes to the channel you stop at. Before, a Shield took the numbers of the channels in between for one long number, and an Apple TV could go too far.
+- **Live TV:** When you go to another TV or another app while a channel is changing, nothing more is typed there.
+- **Live TV:** On an Apple TV the app's list of channels goes away also after you press OK twice.
+- **Local TV:** The digits of a channel no longer run into those of the channel before.
+- **Library:** In a long library the pictures are there again when you go back up. Before, the first ones stayed away once some 240 others had been shown.
+- **Web page:** Where a setting works by itself while it is empty, the web page says Automatic, as the remote does, also for the Group of Live TV.
+
 ## 0.16.0 (30 December 2026)
 
-### Added
+The remote has a home screen, your TV channels with what is on, a list for a box with an aerial, and a page for the air conditioner.
+
+In this version quick presses of the channel keys can lead to a wrong channel. Version 0.16.1 puts that right.
+
+### New
 
 - **Home screen:** Holding Home opens a tile for each input or activity, with what plays and its picture over them, or the time. Menu, Home screen changes to the large cards of before.
+- **Home screen:** A tap on what plays leads back to Now Playing, and where its length is known there is a pause button.
 - **Live TV:** Your channels, with their numbers, logos and what is on, a swipe from Now Playing while iMPlayer, TiviMate or IPTVX is open. They come from a Dispatcharr, a playlist (M3U) or a server with a login (Xtream).
-- **Live TV:** Now Playing shows what is on, how far it is, and the number and name of the channel.
+- **Live TV:** Now Playing shows what is on, how far it is, and the number and name of the channel. A Shield or Android TV needs Developer access for that.
 - **Live TV:** OK, a tap or the channel keys go to a channel: on a Shield or Android TV by its number, on an Apple TV through the app's own list.
+- **Live TV:** Under Group you pick which part of your list it shows: the group you keep open in the app, as the numbers count within that.
 - **Aircon:** An air conditioner in Home Assistant has a tile on the home screen with its temperature, and a page for that, how it runs, the fan and the swing.
 - **Local TV:** A box that only knows infrared has a list of its channels. Its digits are learned from its old remote.
+- **Local TV:** You write its channels down yourself, each with its name and number, on the remote or, more easily, in the browser.
+- **Guide:** The guide has parts on the home screen, Live TV, Local TV and aircon, real screens of a Remote 3, and a table of what R3ME adds to r3cui.
 
 ## 0.15.1 (29 December 2026)
+
+On an Apple TV, Spotify's songs have their own cover and artist, and only the library of the app that is open shows.
+
+### Changed
+
+- **Library:** When nobody has used Emby or Jellyfin on an Apple TV for five minutes, its library can go from the remote. It is back once you use the app again.
 
 ### Fixed
 
 - **Covers:** Songs and music videos in Spotify on an Apple TV have their own cover, with the artist under the title. The remote now reads which song it is and asks Spotify for exactly that one, as it does on a Shield.
 - **Covers:** For TIDAL on an Apple TV, a song is found by its title and exact length, also where many songs share a title, and the artist shows under the title once it is known.
-- **Covers:** A cover found for a song is that of its own album rather than of a collection.
+- **Covers:** The cover found for a song on an Apple TV is that of its own album rather than of a collection.
 - **Library:** An Apple TV no longer shows the library of an app that is not open, such as Emby's. Emby and Jellyfin list a TV long after their app was left there, so now it counts when that was last used.
 - **Library:** Infuse, VidHub and other apps that sign in to your Emby or Jellyfin server are no longer taken for its own app.
 - **Library:** On the home screen of an Apple TV no library is shown, until an app with one is used again.
 - **Library:** After ten minutes without a connection, as when the remote slept, it no longer takes the app opened last to be still open.
 
 ## 0.15.0 (29 December 2026)
+
+With Developer access, a Shield or Android TV shows the time left and the picture an app gives, and Spotify's videos have the right cover.
 
 ### New
 
@@ -35,7 +74,7 @@ What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
 ### Changed
 
-- **Developer access:** For this the remote puts a small helper on the box, which only reads what plays. The guide says what it does and how to remove it.
+- **Developer access:** For this the remote puts a small helper on the box, which only reads what plays and needs Android 10 or later. The guide says what it does and how to remove it.
 
 ### Fixed
 
@@ -45,13 +84,18 @@ What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
 ## 0.14.1 (28 December 2026)
 
+Spotify's music videos on a Shield have a cover, found by the title of their song.
+
 ### Fixed
 
 - **Covers:** Spotify's music videos on a Shield have a cover now. Spotify does not say there whose the song is, so it is found by its title.
-- **Covers:** On an Apple TV, a song in Spotify or TIDAL no longer keeps the picture of the song before it, or a still of its video.
+- **Covers:** On an Apple TV, a song in TIDAL no longer keeps the picture of the song before it, or a still of its video, once its cover is found.
 - **Covers:** Where several well-known songs share a title and nothing tells which it is, the app's logo stays rather than a wrong cover.
+- **Now Playing:** A music video in Spotify on a Shield no longer has its title a second time where the artist goes.
 
 ## 0.14.0 (28 December 2026)
+
+Pictures of your own can stand behind the remote's pages, and most apps of your TV go by their real names.
 
 ### New
 
@@ -59,7 +103,7 @@ What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 - **Backgrounds:** Upload it with your phone or a computer: cut it to the screen, see how the pages will look, and pick the pages it is for.
 - **Backgrounds:** Under Backgrounds in the menu, pick another picture for a page, or one for all pages, on the remote itself.
 - **Backgrounds:** A picture is made as dark as its page needs to be read, and you can make each one brighter or darker.
-- **App names:** With Developer access, apps on a Shield or Android TV go by the name the TV itself gives them, and several hundred well-known ones are known without it.
+- **App names:** With Developer access, apps on a Shield or Android TV go by the name the TV itself gives them, from Android 11 on. Without it the remote knows several hundred by itself, and asks Google Play for the others you pin.
 
 ### Changed
 
@@ -73,20 +117,23 @@ What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 - **Keys:** OK that is held in the menus presses once, and no longer goes on in what opens, such as on Restart behind the power button.
 - **App names:** The NBA app is called NBA, not "Nba2011". Names guessed before, on pinned apps and held keys, are put right by themselves.
 - **Pinned apps:** Emby's icon no longer has "ANDROID TV" written across it, and Nuvio has its icon also when it did not come from Google Play.
-- **Covers:** For a music video, as in Spotify on the Shield, the remote now looks for the cover of its song.
+- **Covers:** For a music video that names its artist, the remote now looks for the cover of its song.
 
 ## 0.13.0 (28 December 2026)
+
+The library of the app open on your TV and the apps you pinned are a swipe away, and Now Playing has three looks to choose from.
 
 ### New
 
 - **Library page:** Swipe left on the input or activity of a Shield, Android TV or Apple TV for the library of the app that is open there.
-- **Library page:** The library page is that of Silo, Plex, Jellyfin, Emby, Stremio or Nuvio, and changes by itself with the app on the TV.
-- **Library page:** What you pick on the library page starts on that TV and on no other, even if Play on names another one.
+- **Library page:** The library page is that of Silo, Plex, Jellyfin, Emby, Stremio or Nuvio, and on a Shield or Android TV it changes by itself with the app that is open.
+- **Library page:** What you pick on the library page starts on that TV, even if Play on names another one.
 - **Library page:** On the library page the keys move through the library; on the other pages they still go to the TV.
 - **Library page:** Back leads to the first page again, from the library once you are at its beginning.
 - **Library page:** Dots at the foot of the screen show which page you are on.
 - **Library page:** What plays on the TV stands at the foot of the library page, with a pause button; a tap on it leads back.
 - **Library page:** Until a library has come, its page shows the app's logo, and says why if the library cannot be reached.
+- **Library page:** An Apple TV does not say which app is open, so there the remote goes by what plays, by the apps it opened itself, and by what your Silo, Plex, Jellyfin and Emby servers say.
 - **Pinned apps:** Swipe on to the last page for the apps you pinned, with their icons; a tap opens one on the TV.
 - **Pinned apps:** Opening a pinned app wakes a sleeping TV first, and leads on to the app's library if the remote has one.
 - **Pinned apps:** Tap Add to pin an app; hold a pinned one to move it up or down or to take it off.
@@ -94,10 +141,11 @@ What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 - **Pinned apps:** You can also add, sort and take off pinned apps in the browser, or on the remote under Manage integrations.
 - **Pinned apps:** For an Apple TV, the apps to pick from are the ones it really has.
 - **Pinned apps:** Tap another app before the first has opened, and only the last one opens.
+- **Pinned apps:** On a Shield or Android TV, the apps to pick from are the usual ones until you turn on Developer access; then they are the ones it really has.
 - **Now Playing:** Now Playing has three looks to choose from: Edge to edge, Whole picture and Only the picture.
 - **Now Playing:** Hold the picture, or open Now Playing in the menu, to pick a look; each preview shows what plays at that moment.
 - **Now Playing:** In Only the picture, a touch brings the buttons, with Library where there is one, and they go after some seconds.
-- **Now Playing:** On the Now Playing screen of a TV box, a tap on the picture opens the library of the app that is open.
+- **Now Playing:** On the Now Playing screen of a TV box, a tap on the picture opens the library of the app that is open, except in Only the picture.
 - **Now Playing:** Whole picture leaves the picture uncovered, with all the buttons in one row under it.
 - **Covers:** Songs without a cover, as from Spotify or TIDAL on the Shield and some on the Eversolo or Denon, get one from Deezer.
 - **Apple TV:** A held key can now open an app on the Apple TV, as it already could on the Shield.
@@ -139,8 +187,11 @@ What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 - **Updates:** The look for a new version no longer stays at Checking after the connection was lost.
 - **Settings:** A list to pick from no longer fills with another device's entries, when those come late or were asked for in the browser.
 - **Inputs:** In the list of inputs, Emby's logo has its own green, where it was white.
+- **Jellyfin, Emby:** A title now also starts on a TV that your server knows by quite another name, as behind a reverse proxy, when the remote opens the app there.
 
 ## 0.12.0 (28 December 2026)
+
+Holding Home shows your inputs or activities as large cards, each with its logo, its name and whether it is on.
 
 ### New
 
@@ -155,6 +206,8 @@ What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
 ## 0.11.0 (28 December 2026)
 
+The remote tells your playback from that of others on your server, says who is watching, and lets you pick whose library it has.
+
 ### New
 
 - **Now Playing:** When somebody else watches on the TV of your input, their name stands over the picture, such as "Kids is watching".
@@ -164,6 +217,7 @@ What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 - **Jellyfin, Emby:** Under Profile an administrator of a Jellyfin or Emby server can give the remote the library of any other user.
 - **Starting titles:** When a title does not start because the remote cannot tell who is on the TV, it says so and names the setting for it.
 - **Guide:** The README explains what is shown when several people use one server.
+- **Plex, Jellyfin, Emby:** Where the server cannot tell your TVs from others, as behind a reverse proxy, the remote goes by the title the TV itself names; a Shield needs Developer access for that.
 
 ### Changed
 
@@ -171,19 +225,21 @@ What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
 ### Fixed
 
-- **Now Playing:** Now Playing no longer shows what others on your server play elsewhere: only what is on your input's TV, or what you play yourself.
+- **Now Playing:** Now Playing no longer shows what others on your server play in other houses, nor, on the input of a TV, what they play on another TV.
 - **Now Playing:** A picture that loads slowly no longer ends up over that of the title after it, as could happen with an Apple TV.
 - **Starting titles:** A title you pick no longer starts on a TV that may be somebody else's, such as one of the same name in another house.
 - **Play on:** Play on no longer lists other people's devices in other houses.
 
 ## 0.10.0 (28 December 2026)
 
+Plex, Jellyfin, Emby, Stremio and Nuvio join Silo on the remote, and Now Playing shows what the device of your input plays.
+
 ### New
 
 - **Now Playing:** An input or activity named after a device shows what that device plays: "Watch Shield" the Shield, "Music on Eversolo" the track with its cover.
-- **Now Playing:** The input of a Shield or Apple TV shows the poster and time left of what Silo, Plex, Jellyfin, Emby, Stremio or Nuvio plays there.
-- **Now Playing:** Netflix, YouTube and other apps show their logo or name and how far you are, even when they do not tell the title.
-- **Now Playing:** The input of a TV box lets you skip and change audio tracks and subtitles in Silo, Plex, Jellyfin and Emby, as the app allows.
+- **Now Playing:** The input of a Shield or Apple TV shows the poster and time left of what Silo, Plex, Jellyfin, Stremio or Nuvio plays there, and on a Shield Emby too; Stremio and Nuvio need Developer access on a Shield.
+- **Now Playing:** Netflix, YouTube and other apps show their logo or name and how far you are, even when they do not tell the title; on a Shield or Android TV that takes Developer access.
+- **Now Playing:** The input of a TV box lets you skip and change audio tracks and subtitles in Silo, Plex, Jellyfin and, on a Shield or Android TV, Emby, as the app allows.
 - **Now Playing:** Without a picture, the screen and the lit keys take the colour of the app that plays.
 - **Now Playing:** Where no length is known, the screen says beside the time that it is paused.
 - **Plex:** Your Plex library is on the remote, and a tap plays a title on the TV, even with Plex still closed there.
@@ -221,6 +277,8 @@ What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
 ## 0.9.0 (28 December 2026)
 
+Silo's libraries are cards under a big picture, inputs can have your own logos, and an unused remote stays dark to save its battery.
+
 ### New
 
 - **Silo:** Above the cards, a big picture goes through up to five titles of the highlighted one: a library's newest, what you started, or your watchlist.
@@ -234,6 +292,7 @@ What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 - **Logos:** A plus among an input's icons on the remote leads to where you upload a logo.
 - **Logos:** Deleting a logo gives the inputs that wear it their automatic icon back.
 - **Guide:** The guide has a chapter on your own logos, with pictures.
+- **Guide:** The guide warns that an activity set to keep the remote from sleeping empties the battery within hours.
 
 ### Changed
 
@@ -250,6 +309,8 @@ What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
 ## 0.8.2 (28 December 2026)
 
+The update check and the installers no longer fail on GitHub's hourly limit, and a failed check says why.
+
 ### New
 
 - **Updates:** When a check comes to nothing, the System page says why, such as no connection or too many requests.
@@ -261,6 +322,8 @@ What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 - **Installer:** The installers for Mac, Linux and Windows no longer fail on GitHub's hourly limit when they look for the newest version.
 
 ## 0.8.1 (28 December 2026)
+
+Silo titles start on a TV at home also with an older app or another profile, and picking Silo's input opens Silo there.
 
 ### New
 
@@ -274,10 +337,11 @@ What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
 ### Changed
 
-- **Silo:** With Play on left empty, a title goes only to the TV of the input you are on; before, to the one used last.
+- **Silo:** With Play on left empty, a title goes only to the TV of the input you are on. If neither the input's Remote nor its name tells which TV that is, it goes to the one used last, as before.
 - **Silo:** With several boxes, Silo opens on the one set under Play on, else the input's own, else the one where it was last open.
 - **Now Playing:** What a TV at home starts or stops shows on the remote at once; before, only once the server had heard of it.
 - **Now Playing:** Something outside your library, such as a live channel, shows under its own name on Now Playing; before, it only said Playing.
+- **Now Playing:** With Play on left empty and several TVs playing, the TV of the input you are on is shown, if that input's Remote or name tells which it is; before, the one used last.
 - **Guide:** The guide says how to have the remote open Silo on the TV, and what a TV on another network or a Roku needs.
 
 ### Fixed
@@ -291,13 +355,15 @@ What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
 ## 0.8.0 (27 December 2026)
 
+Activities from the original UI work as inputs, one tap plays a Silo title, and the remote can open Silo on the TV for that.
+
 ### New
 
 - **Activities:** The activities you made for the original UI work as inputs, without setting them up again: hold Home and pick one.
 - **Activities:** While an activity starts or turns off, the screen shows the step and the device it is at; any key puts that away.
 - **Activities:** When an activity stops early, the screen says at which step and why, such as a device not answering; pick it again to retry.
 - **Activities:** Holding Power turns off every activity that is on; held again, it starts the one you used last.
-- **Activities:** The keys do what they do in the activity, and you can send them to another device instead.
+- **Activities:** The keys do what they do in the activity, and you can send them to another device instead; a long press set up there, and the activity's own pages, are left out.
 - **Activities:** An activity can have a screen of its own, such as Silo, for its library and what plays.
 - **Activities:** The volume can stay with your receiver, which shows how loud it is, or use the activity's own volume keys.
 - **Activities:** Picking an activity that is already on goes back to it without running its steps again.
@@ -325,12 +391,14 @@ What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
 ## 0.7.0 (27 December 2026)
 
+The first release puts your Silo library on the remote in place of Kodi, and controls Denon, Eversolo, Nvidia Shield and infrared devices.
+
 ### New
 
 - **Silo:** You can browse your Silo library on the remote itself: films and series as a wall of posters, with seasons and episodes.
-- **Silo:** Press OK on a title and it plays on your TV, from where you left off.
+- **Silo:** Press OK on a title and it plays in Silo's app on your TV, from where you left off; the app has to be open there.
 - **Silo:** While a Silo title plays, the remote shows its poster, the time left and when it ends, with buttons to pause and skip.
-- **Silo:** You can switch a Silo title's audio track and subtitles from the remote; on the same network as the TV it plays on meanwhile.
+- **Silo:** You can switch a title's audio track and subtitles from the remote. On the same network as the TV the title usually goes on without a break; otherwise it starts again at the same spot.
 - **Silo:** The Next key skips an intro or the credits when the TV offers it, and otherwise goes to the next episode.
 - **Silo:** The library opens on Continue Watching, your libraries and your watchlist.
 - **Silo:** Under the posters you read the highlighted title's year, length, rating, age rating, genres, story and how far you are.
@@ -350,6 +418,8 @@ What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 - **Silo:** When the TV cannot play one version of a film, the remote tries another version by itself.
 - **Silo:** A line on the screen says that a title is starting, or why it did not start.
 - **Silo:** In Silo's lists of devices and sessions you find the remote as "r3ME remote".
+- **Silo:** The playing screen also shows the sound format, such as Dolby TrueHD Atmos 7.1.
+- **Silo:** Without Redis on your Silo Server you have the library, but the remote cannot start titles or see what plays, and says so.
 - **Denon AVR:** You can add a Denon or Marantz receiver directly, without Home Assistant, for its volume, inputs and power.
 - **Denon AVR:** The input list carries the names you gave on the receiver, without the inputs you removed there.
 - **Denon AVR:** The remote's keys work the receiver's own menus: Menu opens and closes its menu, and Home opens its option menu.
@@ -369,7 +439,7 @@ What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 - **Shield:** With the optional developer access, a held key can open any app that is installed on the box, not only the well-known ones.
 - **Shield:** With developer access the screen also shows what plays in apps that otherwise say nothing.
 - **Shield:** The settings say what developer access still waits for, such as your permission on the TV.
-- **Infrared:** You can add any device with an infrared remote: its keys are learned from that old remote.
+- **Infrared:** You can add any device with an infrared remote: its keys are learned from that old remote, held close to a dock or a Global Caché blaster.
 - **Infrared:** A learned key can be tried at once, learned again or forgotten, and Next key goes on with the one after it.
 - **Infrared:** The remote can also learn inputs such as "HDMI 1", and keys of your own that a held key then sends.
 - **Infrared:** You can choose what sends the infrared: a dock, one of its outputs, the remote itself or a Global Caché blaster.
@@ -377,6 +447,7 @@ What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 - **Infrared:** Infrared can be added several times, each device under its own name.
 - **Infrared:** An infrared device does not tell its volume, so the screen shows a plus or minus instead of a number.
 - **Infrared:** Sliding along the touch strip turns an infrared device up or down, one press at a time.
+- **Infrared:** With a dock or the remote itself, infrared needs firmware 2.10.2 or newer; on older firmware the remote says so.
 - **Key actions:** Hold a key to open an app, switch an output or send a command, not only to run something in Home Assistant.
 - **Installer:** The installer for Mac and Linux offers to save a backup of the remote's settings first.
 - **Installer:** Without a whole backup the installer says why, and goes on only when you type yes.
@@ -384,7 +455,7 @@ What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 - **Guides:** The README also says how to save a backup by hand, and how to put the remote's old settings back from it.
 - **Inputs:** An input named Silo gets Silo's own logo, and you can pick that logo for any other input.
 - **Web page:** The remote's web page can add the new devices too, and sign in to Silo; keys are learned on the remote itself.
-- **Languages:** The new settings are translated into all 13 other languages; headings in Silo's library and messages from the devices stay in English.
+- **Languages:** The new settings are translated into all 13 other languages; most names of infrared keys, the commands for a held key, headings in Silo's library and messages from the devices stay in English.
 
 ### Changed
 
@@ -392,6 +463,7 @@ What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 - **Global control:** Volume and inputs no longer need Home Assistant: a receiver, a streamer or an infrared device can take them, and power too.
 - **Updates:** Updates in the System menu now come from r3ME instead of the original project.
 - **Installer:** The install scripts for Mac, Linux and Windows now fetch r3ME instead of the original.
+- **Installer:** You install r3ME with the script or by hand; the web installer on the original's site still installs the original, without Silo.
 - **Android TV:** More apps on Android TV go by their proper name, such as Apple TV, Max and Emby.
 - **Now Playing:** When the length of what plays is not known, the screen shows the time gone, and no empty bar or skip buttons.
 - **Inputs:** The screen and keys turn orange for an input your receiver calls Silo, and green for one it calls Shield.

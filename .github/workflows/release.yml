@@ -109,9 +109,15 @@ jobs:
             echo "::error::gh release view $tag failed: $out"
             exit 1
           else
-            args=(--verify-tag --title "$title" --generate-notes --prerelease="$prerelease" --latest="$latest")
-            prev=$(git tag --list "v*" --sort=-v:refname | grep -vxF "$tag" | head -1 || true)
-            if [ -n "$prev" ]; then args+=(--notes-start-tag "$prev"); fi
+            args=(--verify-tag --title "$title" --prerelease="$prerelease" --latest="$latest")
+            # What CHANGELOG.md says of this version, or else the pull requests since the one before.
+            if packaging/notes.sh "$VERSION" "$GITHUB_REPOSITORY" > notes.md; then
+              args+=(--notes-file notes.md)
+            else
+              args+=(--generate-notes)
+              prev=$(git tag --list "v*" --sort=-v:refname | grep -vxF "$tag" | head -1 || true)
+              if [ -n "$prev" ]; then args+=(--notes-start-tag "$prev"); fi
+            fi
             gh release create "$tag" release/* "${args[@]}"
           fi
 
