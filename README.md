@@ -30,28 +30,79 @@
   <sub>Real screens of a Remote 3, in a drawing of it. Posters and covers belong to their owners.</sub>
 </p>
 
-This is a modified version of [r3cui](https://github.com/jackhric/r3cui) by Jack Hric, changed from December 2026 on:
-Silo takes the place of Kodi, and Plex, Jellyfin, Emby, Stremio, Nuvio, the activities of the original UI, Denon receivers,
-Eversolo streamers, the Nvidia Shield and infrared were added. On the remote it still calls itself r3cui.
+This is a modified version of [r3cui](https://github.com/jackhric/r3cui) by Jack Hric, changed from December 2026 on. On the remote
+it still calls itself r3cui.
 
-## Features
+## What R3ME adds to r3cui
 
-- Browse your Silo, Plex, Jellyfin or Emby library on the remote: Continue Watching and your libraries, each with its picture,
-  down to seasons and episodes. Or the lists of your Stremio and Nuvio add-ons. A big picture goes through what is new in them
-- Tap a title, or press OK on it, and it plays on your TV, even with the app still closed there
-- [Now playing](#now-playing), whatever the TV has on: the poster or the album's cover, the time left, pause, skip, audio tracks
-  and subtitles. Netflix, YouTube and others show their logo and how far you are
-- On a Shield or an Apple TV, swipe on to [the library of the app that is open there](#the-library-and-your-apps-a-swipe-away),
-  and to the apps you pinned
-- Runs the activities you made for the original UI, with their buttons, and shows how far each one is
-- Takes [your own logos](#your-own-logos) for inputs and activities, and [your own pictures](#your-own-backgrounds) as
-  backgrounds
-- Learns the keys of any infrared remote, and learns them again when one does not take
-- Hold a key to open an app, switch an output or send a command
-- Easy input switching for receivers and TVs: hold Home and pick one
-- Global volume, power and voice controls from any screen
-- Reactive and dynamic button backlighting depending on input, currently playing media, etc.
-- Can update on the remote itself from the System menu
+r3cui is the base, and Jack Hric's work: the look, the keys that light up in the colour of what is on, switching inputs with one key,
+voice, and updating on the remote itself. R3ME makes a media remote of it, for whatever your TV and your music player have on.
+
+<table>
+  <tr>
+    <td width="25%" valign="top">
+      <img alt="A library as cards with their pictures, under a big picture of what is new" src="docs/images/showcase/libraries.jpg" width="100%"><br>
+      <b><a href="#silo">Your libraries</a></b><br>
+      <sub>Silo, Plex, Jellyfin and Emby, and the lists of Stremio and Nuvio. A tap plays a title on the TV, even with the app still closed there</sub>
+    </td>
+    <td width="25%" valign="top">
+      <img alt="A film with its poster, the time left and the controls" src="docs/images/showcase/now-playing.jpg" width="100%"><br>
+      <b><a href="#now-playing">Now playing</a></b><br>
+      <sub>What the TV has on: poster, time left, skipping, audio and subtitles. Netflix, YouTube and others too</sub>
+    </td>
+    <td width="25%" valign="top">
+      <img alt="A song with its cover, its artist and its quality" src="docs/images/showcase/music.jpg" width="100%"><br>
+      <b><a href="#eversolo">Music with its cover</a></b><br>
+      <sub>From an Eversolo, and from Spotify or TIDAL on the TV, music videos included</sub>
+    </td>
+    <td width="25%" valign="top">
+      <img alt="The apps pinned for a Shield, with their icons" src="docs/images/showcase/apps.jpg" width="100%"><br>
+      <b><a href="#the-library-and-your-apps-a-swipe-away">Your apps, a swipe away</a></b><br>
+      <sub>Pin the ones you use. A tap wakes the TV, opens the app and leads on to its library</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="25%" valign="top">
+      <img alt="Activities as large cards, one of them on" src="docs/images/showcase/activities.jpg" width="100%"><br>
+      <b><a href="#activities">Your activities</a></b><br>
+      <sub>The ones you made for the original UI, with their buttons, and how far each has got</sub>
+    </td>
+    <td width="25%" valign="top">
+      <img alt="Teaching a key: press it on the other remote" src="docs/images/showcase/infrared.jpg" width="100%"><br>
+      <b><a href="#infrared">Any infrared remote</a></b><br>
+      <sub>Learns its keys one by one, and learns one again when it did not take</sub>
+    </td>
+    <td width="25%" valign="top">
+      <img alt="Picking a background for each page" src="docs/images/showcase/backgrounds.jpg" width="100%"><br>
+      <b><a href="#your-own-backgrounds">Your own pictures</a></b><br>
+      <sub>Behind every page, and as logos of inputs and activities. Sent from your phone or computer</sub>
+    </td>
+    <td width="25%" valign="top">
+      <img alt="A film, and over it who is watching" src="docs/images/showcase/who.jpg" width="100%"><br>
+      <b><a href="#several-people-on-one-server">Your playback</a></b><br>
+      <sub>With many people on one server it shows what your TV plays, and whose it is</sub>
+    </td>
+  </tr>
+</table>
+
+### Side by side
+
+| | r3cui 0.7.0, where R3ME began | R3ME |
+|---|---|---|
+| **Libraries on the remote** | Kodi | Silo, Plex, Jellyfin, Emby, Stremio, Nuvio |
+| **Now playing** | Kodi, an Apple TV, and what is cast to an Android TV | Those libraries, the apps on a Shield, Android TV or Apple TV, and music on a Denon or Eversolo |
+| **Apps on the TV** | No | Pinned, and opened with a tap or a held key |
+| **Activities of the original UI** | No | Yes, with their buttons |
+| **Infrared** | No | Yes, learned on the remote |
+| **Receivers and streamers** | Through Home Assistant | Denon, Marantz and Eversolo directly, others through Home Assistant |
+| **A held key** | Runs a script, scene or button of Home Assistant | That, or opens an app, switches an output, sends a command |
+| **Looks of Now Playing** | One | [Three](#three-looks-to-choose-from) |
+| **Backgrounds and logos** | The ones it comes with | Your own as well |
+| **Inputs, volume, power, voice, lit keys, updates on the remote** | Yes | Yes |
+| **Kodi** | Yes | No, Silo took its place |
+
+If Kodi is what you use, [r3cui](https://github.com/jackhric/r3cui) is the one for you. It may have gained more since version 0.7.0.
+What changed here, version by version, is in the [changelog](CHANGELOG.md).
 
 ## What it works with
 
