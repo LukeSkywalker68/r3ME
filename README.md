@@ -1,8 +1,8 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/logo.svg">
-    <img alt="r3cui" src="docs/images/logo.svg" width="320">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/r3me-logo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/r3me-logo.svg">
+    <img alt="R3ME" src="docs/images/r3me-logo.svg" width="340">
   </picture>
 </p>
 
