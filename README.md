@@ -26,10 +26,8 @@
 </p>
 
 <p align="center">
-  <img alt="Your libraries as cards with their pictures, under a big picture of what is new in the highlighted one" src="docs/images/silo/library.png" width="23%">
-  <img alt="A film library: a wall of posters, with what the highlighted film is about" src="docs/images/silo/movies.png" width="23%">
-  <img alt="Now playing: the poster as wide as the screen, with the time left and the controls" src="docs/images/silo/now-playing.png" width="23%">
-  <img alt="The library while something plays: what it is stands at the foot, with a pause button" src="docs/images/silo/while-playing.png" width="23%">
+  <img alt="Four remotes: a series on a Shield with its poster, a song from Spotify on an Apple TV and one on an Eversolo with their covers, and an activity that is starting" src="docs/images/remote.jpg" width="100%"><br>
+  <sub>Real screens of a Remote 3, in a drawing of it. Posters and covers belong to their owners.</sub>
 </p>
 
 This is a modified version of [r3cui](https://github.com/jackhric/r3cui) by Jack Hric, changed from December 2026 on:
