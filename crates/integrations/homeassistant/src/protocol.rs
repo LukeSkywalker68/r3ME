@@ -252,6 +252,15 @@ pub mod state {
     pub const UNKNOWN: &str = "unknown";
 }
 
+/// What a light can do, in `supported_color_modes`. Any other it is dimmed in at least.
+pub mod color_mode {
+    pub const ONOFF: &str = "onoff";
+    pub const UNKNOWN: &str = "unknown";
+    pub const COLOR_TEMP: &str = "color_temp";
+    /// Those that take a colour.
+    pub const COLOURS: [&str; 5] = ["hs", "xy", "rgb", "rgbw", "rgbww"];
+}
+
 /// Attributes of entities, and the service-data keys that set the same things.
 pub mod attribute {
     pub const FRIENDLY_NAME: &str = "friendly_name";
@@ -262,6 +271,19 @@ pub mod attribute {
     pub const SUPPORTED_FEATURES: &str = "supported_features";
     pub const BRIGHTNESS: &str = "brightness";
     pub const HS_COLOR: &str = "hs_color";
+    /// A light is told how bright to be in percent, and says it of 255 (`BRIGHTNESS`).
+    pub const BRIGHTNESS_PCT: &str = "brightness_pct";
+    pub const RGB_COLOR: &str = "rgb_color";
+    /// What it can do, and what it does: `color_mode`'s names.
+    pub const SUPPORTED_COLOR_MODES: &str = "supported_color_modes";
+    pub const COLOR_MODE: &str = "color_mode";
+    pub const COLOR_TEMP_KELVIN: &str = "color_temp_kelvin";
+    pub const MIN_COLOR_TEMP_KELVIN: &str = "min_color_temp_kelvin";
+    pub const MAX_COLOR_TEMP_KELVIN: &str = "max_color_temp_kelvin";
+    pub const EFFECT: &str = "effect";
+    pub const EFFECT_LIST: &str = "effect_list";
+    /// The lamps of a group.
+    pub const ENTITY_ID: &str = "entity_id";
     /// How it runs is an entity's state, and this what it is set with.
     pub const HVAC_MODE: &str = "hvac_mode";
     pub const HVAC_MODES: &str = "hvac_modes";

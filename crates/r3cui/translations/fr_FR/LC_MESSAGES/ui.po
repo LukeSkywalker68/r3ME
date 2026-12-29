@@ -7,11 +7,11 @@ msgstr ""
 "Language: fr_FR\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
-#: ui/globals/backgrounds.slint ui/globals/menu.slint ui/overlays/hold.slint
+#: ui/globals/backgrounds.slint ui/globals/menu.slint ui/globals/prefs.slint ui/overlays/hold.slint
 msgid "Home screen"
 msgstr "Écran d’accueil"
 
-#: ui/globals/backgrounds.slint ui/globals/menu.slint ui/pages/look.slint
+#: ui/globals/backgrounds.slint ui/globals/menu.slint ui/globals/prefs.slint ui/pages/look.slint
 msgid "Now Playing"
 msgstr "En cours de lecture"
 
@@ -58,6 +58,10 @@ msgstr "Wi-Fi"
 #: ui/globals/menu.slint ui/pages/hardware.slint
 msgid "Hardware"
 msgstr "Matériel"
+
+#: ui/globals/menu.slint
+msgid "Opens on"
+msgstr ""
 
 #: ui/globals/menu.slint ui/pages/backgrounds.slint
 msgid "Backgrounds"
@@ -175,11 +179,11 @@ msgstr "Annuler"
 msgid "{}% Charged"
 msgstr "Chargé à {}%"
 
-#: ui/overlays/hold.slint ui/pages/aircon.slint ui/pages/inputs.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint ui/stage/off.slint src/app/integrations.rs src/app/session.rs src/app/teaching.rs src/remote/power_saving.rs src/view/clock.rs src/view/mod.rs
+#: ui/overlays/hold.slint ui/pages/aircon.slint ui/pages/inputs.slint ui/pages/lights.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint ui/stage/off.slint src/app/integrations.rs src/app/session.rs src/app/teaching.rs src/remote/power_saving.rs src/view/clock.rs src/view/lamps.rs src/view/mod.rs
 msgid "Off"
 msgstr "Désactivée"
 
-#: ui/overlays/hold.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint src/app/integrations.rs src/app/software.rs src/app/teaching.rs src/view/clock.rs src/view/mod.rs
+#: ui/overlays/hold.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint ui/widgets/home-tiles.slint src/app/integrations.rs src/app/software.rs src/app/teaching.rs src/view/clock.rs src/view/lamps.rs src/view/mod.rs
 msgid "On"
 msgstr "Activée"
 
@@ -270,6 +274,50 @@ msgstr "Mot de passe incorrect"
 #: ui/pages/keyboard.slint src/app/integrations.rs
 msgid "Password"
 msgstr "Mot de passe"
+
+#: ui/pages/lamp.slint src/app/integrations.rs
+msgid "Colour"
+msgstr "Couleur"
+
+#: ui/pages/lamp.slint src/app/swatch.rs
+msgid "White"
+msgstr "Blanc"
+
+#: ui/pages/lamp.slint
+msgid "Effects"
+msgstr ""
+
+#: ui/pages/lamp.slint
+msgid "Candle"
+msgstr ""
+
+#: ui/pages/lamp.slint
+msgid "Evening"
+msgstr ""
+
+#: ui/pages/lamp.slint
+msgid "Day"
+msgstr ""
+
+#: ui/pages/lamp.slint
+msgid "Cold"
+msgstr ""
+
+#: ui/pages/lights.slint ui/widgets/home-tiles.slint src/app/integrations.rs
+msgid "Lights"
+msgstr ""
+
+#: ui/pages/lights.slint
+msgid "Film"
+msgstr ""
+
+#: ui/pages/lights.slint
+msgid "Dinner"
+msgstr ""
+
+#: ui/pages/lights.slint
+msgid "Bright"
+msgstr ""
 
 #: ui/pages/onboarding/global-control.slint src/app/integrations.rs src/view/mod.rs
 msgid "Global control"
@@ -984,10 +1032,6 @@ msgid "Icon"
 msgstr "Icône"
 
 #: src/app/integrations.rs
-msgid "Colour"
-msgstr "Couleur"
-
-#: src/app/integrations.rs
 msgid "Set up from a computer"
 msgstr "Configurer depuis un ordinateur"
 
@@ -1121,6 +1165,14 @@ msgstr "Où la touche vocale envoie la voix"
 
 #: src/app/integrations.rs
 msgid "Custom"
+msgstr ""
+
+#: src/app/integrations.rs
+msgid "All"
+msgstr ""
+
+#: src/app/integrations.rs
+msgid "All but {}"
 msgstr ""
 
 #: src/app/integrations.rs
@@ -1503,10 +1555,6 @@ msgstr "Violet"
 msgid "Pink"
 msgstr "Rose"
 
-#: src/app/swatch.rs
-msgid "White"
-msgstr "Blanc"
-
 #: src/app/teaching.rs
 msgid "More keys"
 msgstr "Autres touches"
@@ -1847,6 +1895,14 @@ msgstr "Terminé"
 msgid "Save"
 msgstr "Enregistrer"
 
+#: src/view/lamps.rs src/view/mod.rs
+msgid "Unreachable"
+msgstr "Injoignable"
+
+#: src/view/lamps.rs
+msgid "{} on"
+msgstr ""
+
 #: src/view/language.rs
 msgid "Draft translation"
 msgstr "Traduction provisoire"
@@ -1906,10 +1962,6 @@ msgstr "Connexion en cours"
 #: src/view/mod.rs
 msgid "Connected"
 msgstr "Connecté"
-
-#: src/view/mod.rs
-msgid "Unreachable"
-msgstr "Injoignable"
 
 #: src/view/mod.rs
 msgid "Not set up"

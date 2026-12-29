@@ -16,7 +16,7 @@ pub mod testing;
 pub use config::{Background, Binding, Modules, Role, Slot, Store};
 pub use beside::Page;
 pub use config::{HoldAction, Pin};
-pub use host::{Host, KeyHold};
+pub use host::{Elsewhere, Host, KeyHold};
 pub use inputs::Input;
 pub use known::KnownTargets;
 pub use registry::Registry;

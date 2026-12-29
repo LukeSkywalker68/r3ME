@@ -3,6 +3,23 @@
 R3ME, the Remote 3 Media Edition, began on 27 December 2026 as a fork of [r3cui](https://github.com/jackhric/r3cui) by jackhric, from its version 0.7.0. This is what changed since then.
 What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
+## 0.17.0 (30 December 2026)
+
+The remote opens on its home screen, which has your apps, the lights and what plays in the next room.
+
+### New
+
+- **Home screen:** The remote opens on it, as it starts and when it was dark. The arrows, OK, Back and Home stay with the TV there, and a finger picks the tiles; holding Home puts a ring on them for the arrows. Menu, Opens on changes back to Now Playing.
+- **Home screen:** The apps you pinned for your Shield, Android TV or Apple TV have a tile each. If their TV box is not on, its activity starts first.
+- **Home screen:** What plays on another device has a line of its own, with its picture. You can pause it there, or go to it.
+- **Home screen:** A button turns off what is on. You hold it, like the power key.
+- **Lights:** The lights in Home Assistant, such as Govee, have a tile and a page: on and off, how bright, colours, whites and the lamp's own effects, and Film, Dinner, Bright and Off for all of them. Which are listed is up to you, under Home Assistant, Lights.
+
+### Changed
+
+- **Home screen:** What is on says so under its name, in place of the green dot.
+- **Menu:** What you open from the home screen leads back to it.
+
 ## 0.16.2 (30 December 2026)
 
 Live TV connects to more servers, and says what is wrong when it does not.

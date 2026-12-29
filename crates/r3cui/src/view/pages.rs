@@ -15,7 +15,7 @@ thread_local! {
     static ICONS: RefCell<HashMap<String, slint::Image>> = RefCell::default();
 }
 
-fn colour((r, g, b): (u8, u8, u8)) -> slint::Color {
+pub(super) fn colour((r, g, b): (u8, u8, u8)) -> slint::Color {
     slint::Color::from_rgb_u8(r, g, b)
 }
 
@@ -56,12 +56,18 @@ pub(crate) fn turn(app: &AppWindow, to: Page) {
 }
 
 fn pinned(a: &model::PinnedApp) -> PinnedApp {
-    let mark = marks::app(&a.name);
+    app_tile(&a.target, &a.name, "")
+}
+
+/// An app as its tile shows it. `place` is the box it opens on, where that needs to be said.
+pub(super) fn app_tile(target: &str, name: &str, place: &str) -> PinnedApp {
+    let mark = marks::app(name);
     PinnedApp {
-        name: (&a.name).into(),
-        picture: ICONS.with_borrow(|all| all.get(&a.target).cloned()).unwrap_or_default(),
+        name: name.into(),
+        picture: ICONS.with_borrow(|all| all.get(target).cloned()).unwrap_or_default(),
         mark: mark.map_or("", |m| m.path).into(),
         tint: mark.map(|m| colour(m.rgb)).unwrap_or_default(),
+        place: place.into(),
     }
 }
 

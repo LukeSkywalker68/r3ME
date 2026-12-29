@@ -274,7 +274,7 @@ mod tests {
 
         fn show_when(&mut self, awake: bool) -> Option<(String, bool)> {
             self.host.follow_library(self.watch.as_ref(), awake);
-            self.host.show(self.watch.as_ref(), awake);
+            self.host.show(self.watch.as_ref(), awake, false);
             self.host.library(self.watch.as_ref()).map(|(id, library)| (id.to_string(), library.is_some()))
         }
 
@@ -325,7 +325,7 @@ mod tests {
         let (tv, telly) = (fakes.get(FAKE_TV.id), fakes.get(FAKE_BOX.id));
         let key = |host: &mut Host, key: RemoteKey| {
             host.follow_library(input.as_ref(), true);
-            host.show(input.as_ref(), true);
+            host.show(input.as_ref(), true, false);
             host.key(input.as_ref(), key);
             (tv.keys(), telly.keys())
         };
@@ -755,7 +755,7 @@ mod tests {
         let (films, series, tv) = (fakes.get(FAKE_APP.id), fakes.get(FAKE_APP_TOO.id), fakes.get(FAKE_BOX.id));
         let mut show = |input: &Option<Input>, awake: bool| {
             host.follow_library(input.as_ref(), awake);
-            host.show(input.as_ref(), awake);
+            host.show(input.as_ref(), awake, false);
             host.library(input.as_ref()).map(|(id, _)| id.to_string())
         };
         assert_eq!(show(&watch, true), None);

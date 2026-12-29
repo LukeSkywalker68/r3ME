@@ -1,5 +1,4 @@
 import { Capture, Dest, Haptic, InputKind, JoinState, KbPurpose, MenuItem, NavKey, PageId, PowerSetting, ShareState, UpdateState } from "../types.slint";
-import { Air } from "air.slint";
 import { Backgrounds } from "backgrounds.slint";
 import { Cfg } from "cfg.slint";
 import { Clock } from "clock.slint";
@@ -8,12 +7,15 @@ import { Fx } from "fx.slint";
 import { Hardware } from "hardware.slint";
 import { Kb } from "kb.slint";
 import { Lab } from "lab.slint";
+import { Lamps } from "lamps.slint";
 import { Menu } from "menu.slint";
+import { Pages } from "pages.slint";
 import { Power } from "power.slint";
 import { Prefs } from "prefs.slint";
 import { Configurator } from "configurator.slint";
 import { Software } from "software.slint";
 import { Statistics } from "statistics.slint";
+import { Tiles } from "tiles.slint";
 import { Tracks } from "tracks.slint";
 import { Wifi } from "wifi.slint";
 import { Lang } from "lang.slint";
@@ -22,6 +24,13 @@ import { PowerSaving } from "power-saving.slint";
 export global Nav {
     in-out property <PageId> page: PageId.home;
     in-out property <int> focus;
+    // The home screen as the remote opens on it. No tile has the ring, and the keys are the TV's, as they are on Now Playing;
+    // a finger picks the tiles. Holding Home puts the ring on one, and then the keys move that.
+    out property <bool> at-rest: Nav.page == PageId.inputs && Nav.focus < 0;
+    // Where the menu and its like lead back to: Now Playing, or the home screen at rest.
+    property <PageId> under: PageId.home;
+    // The cards are only a list to pick from: nothing on them leads to Now Playing.
+    property <bool> from-home: Nav.under == PageId.inputs && Prefs.tiled;
 
     // Lists one step from the stage share a depth, so opening one from the stage is the layer
     // transition alone, without a sideways slide.
@@ -30,6 +39,7 @@ export global Nav {
             : p == PageId.wifi-details || p == PageId.wifi-connect || p == PageId.display || p == PageId.sound || p == PageId.time ? 3
             : p == PageId.wifi-network || p == PageId.keyboard || p == PageId.r3-installing || p == PageId.fw-installing || p == PageId.power-choice || p == PageId.time-region || p == PageId.set-time ? 4
             : p == PageId.join-failed || p == PageId.wifi-forget || p == PageId.time-zone ? 5
+            : p == PageId.lamp ? 3
             : p == PageId.r3-update || p == PageId.fw-update || p == PageId.web-config || p == PageId.uninstall || p == PageId.reset || p == PageId.reset-global || p == PageId.configurator || p == PageId.share-logs || p == PageId.background ? 3
             : 2
     }
@@ -37,7 +47,7 @@ export global Nav {
     out property <bool> holds-in-settings: false;
     // The stage's pages are not Settings; the menu and everything under it are.
     pure function in-settings() -> bool {
-        Nav.page != PageId.home && Nav.page != PageId.inputs && Nav.page != PageId.aircon && Nav.page != PageId.tracks
+        Nav.page != PageId.home && Nav.page != PageId.inputs && Nav.page != PageId.aircon && Nav.page != PageId.lights && Nav.page != PageId.lamp && Nav.page != PageId.tracks
     }
     pure public function holds-run() -> bool {
         Nav.holds-in-settings || !Nav.in-settings()
@@ -90,17 +100,55 @@ export global Nav {
         if (p != Nav.page) {
             Fx.haptic(Haptic.page);
         }
-        if (Nav.page == PageId.home && p != PageId.home) {
+        // The home screen may have come up in the dark, where no picture could be taken.
+        if (p != PageId.home && (Nav.page == PageId.home || (Nav.at-rest && p != PageId.inputs))) {
             Fx.capture(Capture.stage);
+        }
+        if (p == PageId.home || (p == PageId.inputs && f < 0)) {
+            Nav.under = p;
         }
         Power.close();
         Nav.focus = f;
         Nav.page = p;
     }
 
+    // Back to what was there before the menu, a list or a page: Now Playing, or the home screen.
+    public function leave() {
+        Nav.go(Nav.from-home ? PageId.inputs : PageId.home, Nav.from-home ? -1 : 0);
+    }
+    // To the home screen by a touch. The cards are a list, which starts at the input that is on.
+    public function open-home() {
+        if (Prefs.tiled) {
+            // The keys are for the input's own screen from there, and not for a page beside it that is not to be seen.
+            Pages.at-once = true;
+            Pages.page = 0;
+        }
+        Nav.go(PageId.inputs, Prefs.tiled ? -1 : max(0, Control.input-index));
+    }
+    // The screen lights up, or has gone dark: from Now Playing the home screen takes its place, if that is what the remote is
+    // to open on and it is there: the cards are no such thing. From a library, the apps or a page of the home screen only after a longer time, and never from the settings,
+    // where the user may be in the middle of something.
+    public function lights-up(long: bool) {
+        let settled = !Nav.held && !Software.blocking && !Power.shown && Wifi.join-state != JoinState.joining;
+        let here = (Nav.page == PageId.home && Pages.page == 0) || Nav.page == PageId.inputs;
+        if (Prefs.opens-at-home && settled && Control.inputs.length > 0 && (here || (long && !Nav.in-settings()))) {
+            Pages.at-once = true;
+            Pages.page = 0;
+            Nav.under = PageId.inputs;
+            Nav.focus = -1;
+            Nav.page = PageId.inputs;
+        }
+    }
+
     pure function back-to(p: PageId) -> Dest {
-        if (p == PageId.aircon) {
-            return { page: PageId.inputs, focus: Control.inputs.length };
+        if (p == PageId.aircon || p == PageId.lights) {
+            return { page: PageId.inputs, focus: Nav.from-home ? -1 : p == PageId.lights ? Tiles.of-lights : Tiles.of-air };
+        }
+        if (p == PageId.lamp) {
+            return { page: PageId.lights, focus: Lamps.scenes + Lamps.at };
+        }
+        if ((p == PageId.menu || p == PageId.inputs) && Nav.from-home) {
+            return { page: PageId.inputs, focus: -1 };
         }
         if (p == PageId.hardware) {
             return { page: PageId.menu, focus: Menu.row(MenuItem.hardware) };
@@ -227,12 +275,9 @@ export global Nav {
         }
     }
 
-    // The tiles on the home screen after the inputs: the air conditioner.
-    pure function home-more() -> int {
-        Prefs.tiled && Air.has ? 1 : 0
-    }
     pure function rows() -> int {
-        Nav.page == PageId.inputs ? max(Control.inputs.length + Nav.home-more(), 1)
+        Nav.page == PageId.inputs ? max(Tiles.count, 1)
+            : Nav.page == PageId.lights ? Lamps.scenes + Lamps.all.length
             : Nav.page == PageId.integrations ? (Nav.in-grid() ? Cfg.tiles.length : Cfg.rows.length)
             : Nav.page == PageId.menu ? Menu.rows.length
             : Nav.page == PageId.hardware ? Hardware.rows.length
@@ -266,10 +311,12 @@ export global Nav {
     pure function tiles() -> int {
         Nav.page == PageId.system ? Software.system-tiles : Nav.page == PageId.look ? Prefs.looks.length
             : Nav.page == PageId.backgrounds ? Backgrounds.for-all : Nav.page == PageId.background ? Backgrounds.tiles
-            : Nav.page == PageId.inputs && Prefs.tiled ? Control.inputs.length + Nav.home-more() : 0
+            : Nav.page == PageId.lights ? Lamps.scenes
+            : Nav.page == PageId.inputs && Prefs.tiled ? Tiles.count : 0
     }
     pure function columns() -> int {
         Nav.page == PageId.system ? Software.system-columns : Nav.page == PageId.look ? Prefs.looks.length
+            : Nav.page == PageId.lights ? Lamps.scenes
             : Nav.page == PageId.backgrounds || Nav.page == PageId.background || (Nav.page == PageId.inputs && Prefs.tiled) ? 3 : 1
     }
 
@@ -342,6 +389,9 @@ export global Nav {
         } else if (i == Menu.row(MenuItem.home-screen)) {
             Fx.haptic(Haptic.select);
             Prefs.next-home();
+        } else if (i == Menu.row(MenuItem.opens-on)) {
+            Fx.haptic(Haptic.select);
+            Prefs.next-opens();
         } else if (i == Menu.row(MenuItem.backgrounds)) {
             Nav.go(PageId.backgrounds, 0);
         } else if (i == Menu.row(MenuItem.language)) {
@@ -492,12 +542,34 @@ export global Nav {
         }
     }
 
+    // A lamp whose page is opened by a touch.
+    public function open-lamp(i: int) {
+        Lamps.open(i);
+        Nav.go(PageId.lamp, 0);
+    }
+
+    // A tile of the home screen after the inputs' own.
+    function activate-tile(i: int) {
+        if (i < Tiles.of-lights) {
+            Tiles.open-app(i - Tiles.of-apps);
+            Nav.go(PageId.home, 0);
+        } else if (i < Tiles.of-air) {
+            Nav.go(PageId.lights, Lamps.scenes);
+        } else {
+            Nav.go(PageId.aircon, 0);
+        }
+    }
+
     public function activate(i: int) {
+        // Of a home screen at rest the tile is only touched, and does not take the ring.
+        let picks = Nav.page == PageId.inputs && Wifi.join-state != JoinState.joining && Control.inputs.length > 0;
+        if (picks && i >= Control.inputs.length) {
+            Nav.activate-tile(i);
+            return;
+        }
         Nav.focus = i;
         if (Wifi.join-state == JoinState.joining) {
             Nav.cancel-join();
-        } else if (Nav.page == PageId.inputs && Control.inputs.length > 0 && i >= Control.inputs.length) {
-            Nav.go(PageId.aircon, 0);
         } else if (Nav.page == PageId.inputs && Control.inputs.length == 0) {
             Cfg.open-for-inputs();
         } else if (Nav.page == PageId.inputs) {
@@ -513,6 +585,13 @@ export global Nav {
                 Nav.go(PageId.share-logs, 0);
             } else if (!Wifi.scanning) {
                 Wifi.scan();
+            }
+        } else if (Nav.page == PageId.lights) {
+            Fx.haptic(Haptic.select);
+            if (i < Lamps.scenes) {
+                Lamps.set-scene(i);
+            } else {
+                Lamps.switch(i - Lamps.scenes);
             }
         } else if (Nav.page == PageId.menu) {
             Nav.activate-menu(i);

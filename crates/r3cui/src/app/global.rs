@@ -1,7 +1,7 @@
 //! Global control as the screen shows it: the volume and input the host reports, with what was asked here shown
 //! until the device confirms it (it can take seconds, and a minute to come on), and the volume scale.
 
-use crate::app::model::{InputEntry, NoInputs, Owner, Pages, PinnedApp, Reach, Source};
+use crate::app::model::{HomeApp, InputEntry, NoInputs, Owner, Pages, PinnedApp, Reach, Source};
 use crate::app::swatch;
 use crate::app::optimistic::Optimistic;
 use r3cui_sdk::api::{Health, PowerIntent, SourceIntent, Sources, Status, Volume, VolumeIntent};
@@ -113,6 +113,11 @@ impl Global {
         self.picked = Some((id.to_string(), Instant::now()));
     }
 
+    /// The input picked last is still on its way.
+    pub(crate) fn awaits(&self) -> bool {
+        self.picked.is_some()
+    }
+
     /// Whether the user has got to the input they picked, said once: the device has it, and all that was to come on for
     /// it is on.
     pub(crate) fn arrived(&mut self, host: &Host) -> bool {
@@ -177,6 +182,30 @@ pub(crate) fn pages(host: &Host, input: Option<&Input>) -> Pages {
         apps: host.has_apps(&on).then(|| host.modules().pins(&on).iter().map(pinned).collect()),
         on: host.name_of(&on),
     }
+}
+
+/// The apps pinned for the TV boxes that have an input, for the home screen. One that several boxes have is there once, and
+/// opens on the box that is on, or else on the first that has it.
+pub(crate) fn home_apps(host: &Host, current: Option<&Input>, is_on: bool) -> Vec<HomeApp> {
+    let here = host.seat_of(current).filter(|_| is_on);
+    let mut boxes: Vec<String> = Vec::new();
+    for input in host.inputs().iter().filter(|i| !i.hidden) {
+        boxes.extend(host.box_of(Some(input)).filter(|on| host.has_apps(on) && !boxes.contains(on)));
+    }
+    boxes.retain(|on| !host.modules().pins(on).is_empty());
+    let mut all: Vec<HomeApp> = Vec::new();
+    for on in &boxes {
+        let place = if boxes.len() > 1 { host.name_of(on) } else { String::new() };
+        for pin in host.modules().pins(on) {
+            let app = HomeApp { on: on.clone(), target: pin.target.clone(), name: pin.name.clone(), place: place.clone() };
+            match all.iter_mut().find(|a| a.on != *on && a.name.eq_ignore_ascii_case(&pin.name)) {
+                Some(same) if here.as_ref() == Some(on) => *same = app,
+                Some(_) => {}
+                None => all.push(app),
+            }
+        }
+    }
+    all
 }
 
 pub(crate) fn entry(host: &Host, input: Input, on: Option<&str>) -> InputEntry {
@@ -311,6 +340,31 @@ mod tests {
         fake.set_status(Status::new(Health::Down));
         assert!(matches!(reach_of(&host, false, Role::Volume), Reach::Source(s) if s.name == FAKE_GLOBAL.name && s.status.health == Health::Down));
         assert_eq!(reach_of(&host, false, Role::Voice), Reach::NotSetUp, "unbound stays not set up while the driver is down");
+    }
+
+    #[tokio::test]
+    async fn an_app_that_several_boxes_have_is_there_once_and_opens_on_the_one_that_is_on() {
+        use host::testing::{Fakes, FAKE_PAIRABLE, FAKE_WAKER};
+        use host::{Modules, Pin};
+        let fakes = Fakes::default();
+        let mut m = Modules::default();
+        let pin = |target: &str, name: &str| Pin { target: target.into(), name: name.into() };
+        for spec in [&FAKE_PAIRABLE, &FAKE_WAKER] {
+            m.add_driver(spec.id, Default::default());
+        }
+        let (waker, pairable) = (m.add_input("Waker", None, None).unwrap(), m.add_input("Pairable", None, None).unwrap());
+        m.set_pins(FAKE_WAKER.id, vec![pin("app.a", "Films"), pin("app.b", "Music")]);
+        let mut host = Host::new(fakes.registry_of(&[&FAKE_PAIRABLE, &FAKE_WAKER]), m.clone());
+        let told = |host: &Host, on: &str, is_on: bool| home_apps(host, host.current(on).as_ref(), is_on).into_iter().map(|a| format!("{} {} {}", a.name, a.target, a.place)).collect::<Vec<_>>();
+        assert_eq!(told(&host, &waker, true), ["Films app.a ", "Music app.b "], "with one box there is no need to say which");
+        m.set_pins(FAKE_PAIRABLE.id, vec![pin("app.y", "Series"), pin("app.x", "FILMS")]);
+        host.apply(m.clone());
+        assert_eq!(told(&host, &waker, true), ["Films app.a Waker", "Music app.b Waker", "Series app.y Pairable"]);
+        assert_eq!(told(&host, &pairable, true), ["FILMS app.x Pairable", "Music app.b Waker", "Series app.y Pairable"]);
+        assert_eq!(told(&host, &pairable, false)[0], "Films app.a Waker", "with nothing on it is the first");
+        m.set_hidden(&pairable, true);
+        host.apply(m);
+        assert_eq!(told(&host, &waker, true).len(), 2, "a box without an input has no apps there");
     }
 
     #[tokio::test]

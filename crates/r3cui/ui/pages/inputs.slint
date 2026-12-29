@@ -2,9 +2,11 @@ import { Air } from "../globals/air.slint";
 import { Backgrounds } from "../globals/backgrounds.slint";
 import { Clock } from "../globals/clock.slint";
 import { Control } from "../globals/control.slint";
+import { Lamps } from "../globals/lamps.slint";
 import { Nav } from "../globals/nav.slint";
 import { Playback } from "../globals/playback.slint";
 import { Prefs } from "../globals/prefs.slint";
+import { Tiles } from "../globals/tiles.slint";
 import { Theme } from "../theme.slint";
 import { Icons } from "../marks/icons.slint";
 import { BackgroundOf, PageId } from "../types.slint";
@@ -17,17 +19,28 @@ import { Row } from "../widgets/row.slint";
 
 export component InputsPage inherits Layer {
     page: PageId.inputs;
+    // A finger is on the power button, or is not any more.
+    callback power-down();
+    callback power-up();
     property <bool> empty: Control.inputs.length == 0;
 
     if !root.empty && Prefs.tiled: HomeTiles {
         rows: Control.input-choices;
+        apps: Tiles.apps;
+        has-lights: Lamps.all.length > 0;
+        lit: Lamps.lit;
+        lights: Lamps.summary;
         has-air: Air.has;
         air-on: Air.on;
         air: Air.on ? Air.target : Air.there ? @tr("Off") : "";
         focused-row: Nav.focus;
         time: Clock.time;
         date: Clock.date;
-        title: Playback.staged ? Playback.title : "";
+        on: Control.power-on && Control.input-index >= 0;
+        can-switch: Control.power-on && !Control.power-notice.shown;
+        on-name: Control.input;
+        on-app: Control.app;
+        title: Control.power-on && Playback.staged ? Playback.title : "";
         sub: Playback.under;
         picture: Playback.poster;
         is-logo: Playback.poster-is-logo;
@@ -37,10 +50,20 @@ export component InputsPage inherits Layer {
         has-length: Playback.has-length;
         paused: Playback.paused;
         accent: Playback.poster-tinted ? Playback.poster-accent : Theme.accent;
+        other: Tiles.other;
+        other-place: Tiles.other-place;
+        other-picture: Tiles.other-picture;
+        other-paused: Tiles.other-paused;
+        other-leads: Tiles.other-leads;
         behind: Backgrounds.of(BackgroundOf.inputs);
         pick(i) => { Nav.activate(i); }
-        open-playing => { Nav.back(); }
+        open-playing => { Nav.go(PageId.home, 0); }
         play-pause => { Control.play-pause(); }
+        power(yes) => {
+            if (yes) { root.power-down(); } else { root.power-up(); }
+        }
+        open-other => { Tiles.open-other(); }
+        play-pause-other => { Tiles.play-pause-other(); }
     }
 
     if !root.empty && !Prefs.tiled: InputCards {

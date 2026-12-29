@@ -77,6 +77,12 @@ pub static FAKE_BOX: Spec = Spec { id: "fake-box", name: "Telly", trademark: Tra
 /// The same, and it opens apps.
 pub static FAKE_WAKER: Spec = Spec { id: "fake-waker", name: "Waker", provides: Provides { remote: true, ui: true, links: true, actions: &[TargetKind::App], ..Provides::NOTHING }, ..FAKE_BOX };
 
+/// The channels of an aerial, whose TV says nothing back.
+pub static FAKE_AERIAL: Spec = Spec { id: "fake-aerial", name: "Aerial", provides: Provides { remote: true, ui: true, channels: true, ..Provides::NOTHING }, ..FAKE_BOX };
+
+/// It has lamps, some of which may be left out.
+pub static FAKE_LAMPS: Spec = Spec { id: "fake-lamps", name: "Lamps", fields: &[Field { key: "left_out", label: "Lights", kind: FieldKind::AllBut(TargetKind::Light), required: false, default: None }], provides: Provides::NOTHING, ..FAKE_BOX };
+
 #[derive(Clone)]
 pub struct FakeDriver(Arc<Inner>);
 
@@ -112,7 +118,10 @@ struct Inner {
     names: Mutex<Vec<[String; 3]>>,
     learned: watch::Sender<u64>,
     on: watch::Sender<Vec<String>>,
+    lights: Lamps,
 }
+
+type Lamps = (watch::Sender<Option<Vec<Light>>>, Mutex<mpsc::UnboundedReceiver<LightsIntent>>, LightsPort);
 
 fn drain<T>(rx: &Mutex<mpsc::UnboundedReceiver<T>>) -> Vec<T> {
     let mut rx = rx.lock().unwrap();
@@ -126,6 +135,7 @@ impl FakeDriver {
         let (pw, pwr, pwp) = port(None);
         let (u, ur, up) = port(Stage::default());
         let (ktx, krx) = mpsc::unbounded_channel();
+        let (l, lr, lp) = port(None);
         Self(Arc::new(Inner {
             spec,
             status: watch::channel(Status::new(Health::Connecting)).0,
@@ -153,6 +163,7 @@ impl FakeDriver {
             names: Mutex::default(),
             learned: watch::channel(0).0,
             on: watch::channel(Vec::new()).0,
+            lights: (l, Mutex::new(lr), lp),
         }))
     }
 
@@ -170,6 +181,14 @@ impl FakeDriver {
 
     pub fn set_power(&self, p: Power) {
         self.0.power.0.send_replace(Some(p));
+    }
+
+    pub fn set_lights(&self, all: Vec<Light>) {
+        self.0.lights.0.send_replace(Some(all));
+    }
+
+    pub fn lights_intents(&self) -> Vec<LightsIntent> {
+        drain(&self.0.lights.1)
     }
 
     pub fn set_stage(&self, s: Stage) {
@@ -317,6 +336,10 @@ impl Driver for FakeDriver {
     fn power(&self, target: &str) -> Option<PowerPort> {
         self.0.bound.lock().unwrap().push(target.to_string());
         Some(self.0.power.2.clone())
+    }
+
+    fn lights(&self) -> Option<LightsPort> {
+        Some(self.0.lights.2.clone())
     }
 
     fn activate(&self, target: &str) -> Option<ActivatePort> {

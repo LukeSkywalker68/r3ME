@@ -441,7 +441,7 @@ fn arrived(app: &AppWindow, spot: Spot, poster: Option<LibraryPicture>) {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -534,7 +534,7 @@ pub(super) mod tests {
         assert_eq!(did(), ["open"], "the words have moved up for it");
     }
 
-    pub(in crate::view) fn a_window() -> AppWindow {
+    pub(crate) fn a_window() -> AppWindow {
         i_slint_backend_testing::init_no_event_loop();
         let app = AppWindow::new().unwrap();
         app.window().set_size(slint::PhysicalSize::new(480, 800));

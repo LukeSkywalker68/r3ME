@@ -87,6 +87,7 @@ img.brand.own { object-fit: contain; }
 .logo .home { width: 300px; max-width: 62vw; height: 164px; } .logo .list { width: 76px; }
 .logo .opts { flex: 1; min-width: 210px; display: flex; flex-direction: column; gap: 14px; }
 .logo .opt { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.many summary { cursor: pointer; padding: 9px 0; } .many ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; } .many label { display: flex; align-items: center; gap: 10px; padding: 7px 0; cursor: pointer; }
 .apps ul { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 6px; } .apps ul:empty { margin: 0; }
 .apps li { display: flex; align-items: center; gap: 6px; } .apps li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .apps li .btn { padding: 6px 11px; } .apps select { width: 100%; }
@@ -388,6 +389,25 @@ function fieldRow(card, f) {
         sel.addEventListener("change", () => { sel.dataset.cur = sel.value; drafts.set(dk, sel.value === NONE ? null : sel.value.slice(2)); });
         return sel;
       }
+      /* all there are, but those whose tick is taken away */
+      case "all_but": {
+        const out = () => new Set((draftOr(dk, f.value) || "").split(",").filter(Boolean));
+        const said = () => out().size ? "All but " + out().size : "All";
+        const sum = h("summary", { id }, said()), ul = h("ul", {});
+        const one = (t) => {
+          const box = h("input", { type: "checkbox", onchange: () => { const all = out(); box.checked ? all.delete(t.id) : all.add(t.id); drafts.set(dk, [...all].join(",")); sum.textContent = said(); } });
+          box.checked = !out().has(t.id);
+          return h("li", {}, h("label", {}, box, h("span", {}, t.name || t.id)));
+        };
+        const box = h("details", { class: "many" }, sum, ul);
+        box.addEventListener("toggle", async () => {
+          if (!box.open || ul.childElementCount) return;
+          ul.replaceChildren(h("li", {}, "Loading…"));
+          try { const list = await ensureTargets(card.id, f.target_kind); ul.replaceChildren(...(list.length ? list.map(one) : [h("li", {}, "Nothing found")])); }
+          catch (e) { ul.replaceChildren(); box.open = false; if (e instanceof ApiError) setErr(card.id, e.message); }
+        });
+        return box;
+      }
       default: {
         const inp = h("input", { id, type: "text", class: f.kind === "port" ? "mono-in" : null, inputmode: f.kind === "port" ? "numeric" : f.kind === "url" ? "url" : f.kind === "email" ? "email" : null,
           autocomplete: "off", spellcheck: "false", value: draftOr(dk, f.value || ""), oninput: () => drafts.set(dk, inp.value) });
@@ -395,7 +415,7 @@ function fieldRow(card, f) {
       }
     }
   })();
-  const empty = f.kind === "secret" ? !f.set && !draftOr(dk, "") : f.kind === "toggle" || f.kind === "target" ? false : !draftOr(dk, f.value || "");
+  const empty = f.kind === "secret" ? !f.set && !draftOr(dk, "") : f.kind === "toggle" || f.kind === "target" || f.kind === "all_but" ? false : !draftOr(dk, f.value || "");
   const need = f.required && empty && f.kind !== "toggle" ? "Needed before it can connect" : null;
   if (f.kind === "toggle") return h("div", { class: "row" }, h("label", { for: id }, f.label), body);
   return h("div", { class: "row" }, label(need), body);

@@ -1,0 +1,377 @@
+//! What the remote opens on: the home screen takes the place of Now Playing while the screen is dark, so that it is there as
+//! it lights up.
+
+use crate::view::screen::Screen;
+use crate::{AppWindow, Control, Nav, PageId, Sys};
+use slint::{ComponentHandle, Model as _};
+use std::cell::Cell;
+use std::time::{Duration, Instant, SystemTime};
+
+/// The screen has faded by then, and nobody sees one page become another.
+const FADED: Duration = Duration::from_millis(700);
+/// In the dark for longer than this, the user has left what they were at: a library, a lamp.
+const LONG: Duration = Duration::from_secs(60);
+/// As it starts, the remote goes to its home screen once there is something on that, but not after so long: by then the user
+/// is used to what they see.
+const STARTS_WITHIN: Duration = Duration::from_secs(90);
+
+thread_local! {
+    /// When the screen went dark. The clock on the wall goes on while the remote sleeps.
+    static DARK: Cell<Option<SystemTime>> = const { Cell::new(None) };
+    /// Since when the first page is still to be opened.
+    static STARTING: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+pub(crate) fn listen(app: &AppWindow) {
+    STARTING.set(Some(Instant::now()));
+    let weak = app.as_weak();
+    app.on_lit_changed(move |lit| {
+        if let Some(app) = weak.upgrade() {
+            lights(&app, lit);
+        }
+    });
+}
+
+/// The screen goes dark, or lights up.
+fn lights(app: &AppWindow, lit: bool) {
+    if !lit {
+        DARK.set(Some(SystemTime::now()));
+        let weak = app.as_weak();
+        slint::Timer::single_shot(FADED, move || {
+            if let Some(app) = weak.upgrade().filter(|app| !app.global::<Sys>().get_lit()) {
+                app.global::<Nav>().invoke_lights_up(false);
+            }
+        });
+        return;
+    }
+    // One set back meanwhile tells nothing: then it was dark for as long as may be.
+    let dark = DARK.take().map(|since| since.elapsed().unwrap_or(LONG));
+    if let Some(dark) = dark.filter(|dark| *dark >= FADED) {
+        app.global::<Nav>().invoke_lights_up(dark >= LONG);
+    }
+}
+
+/// With what is shown for the first time after the start, the remote goes to its home screen, unless the user has gone
+/// somewhere by then. The first-run tour is waited for.
+pub(super) fn first(app: &AppWindow) {
+    let Some(since) = STARTING.get() else { return };
+    if app.global::<Nav>().get_held() {
+        return STARTING.set(Some(Instant::now()));
+    }
+    if !app.on_page(PageId::Home) || since.elapsed() > STARTS_WITHIN {
+        return STARTING.set(None);
+    }
+    if app.global::<Control>().get_inputs().row_count() > 0 {
+        STARTING.set(None);
+        app.global::<Nav>().invoke_lights_up(false);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::model::{HomeApp, HomeScreen, InputEntry, Model, Other};
+    use crate::view::apply;
+    use crate::view::library::tests::{a_window, finger};
+    use crate::{Air, HomeLook, KeyChars, Lamp, Lamps, OpensOn, Pages, Prefs, Tiles};
+    use slint::platform::{Key, WindowEvent};
+    use slint::{ModelRc, SharedString, VecModel};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    fn on(inputs: usize, apps: usize) -> Model {
+        let input = |i: usize| InputEntry { id: format!("in-{i}"), name: format!("Input {i}"), on: i == 1, ..Default::default() };
+        let app = |i: usize| HomeApp { target: format!("app.{i}"), name: format!("App {i}"), ..Default::default() };
+        let home = HomeScreen { apps: (0..apps).map(app).collect(), other: None };
+        Model { input: "in-1".into(), inputs: (0..inputs).map(input).collect(), home, power_on: true, awake: true, ..Model::default() }
+    }
+
+    fn wait(ms: u64) {
+        // Step by step: what is noticed on the way starts its own timers then.
+        for step in (0..ms).step_by(25) {
+            i_slint_backend_testing::mock_elapsed_time(Duration::from_millis((ms - step).min(25)));
+        }
+    }
+
+    fn press(app: &AppWindow, key: impl Into<SharedString>, ms: u64) {
+        let text = key.into();
+        app.window().dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        wait(ms);
+        app.window().dispatch_event(WindowEvent::KeyReleased { text });
+        wait(20);
+    }
+
+    /// Where the user is, and which row has the ring.
+    fn place(app: &AppWindow) -> (PageId, i32) {
+        (app.global::<Nav>().get_page(), app.global::<Nav>().get_focus())
+    }
+
+    const REST: (PageId, i32) = (PageId::Inputs, -1);
+    const PLAYING: (PageId, i32) = (PageId::Home, 0);
+
+    type Done = Rc<RefCell<Vec<String>>>;
+
+    fn noted(app: &AppWindow) -> Done {
+        let done = Done::default();
+        let note = |what: &'static str| {
+            let done = done.clone();
+            move |more: String| done.borrow_mut().push(format!("{what} {more}"))
+        };
+        let (key, input, open, power, scene, switch) = (note("key"), note("input"), note("app"), note("power"), note("scene"), note("switch"));
+        app.global::<Control>().on_key(move |text| key(format!("{:?}", text.as_str())));
+        app.global::<Control>().on_select_input(move |id| input(id.into()));
+        app.global::<Control>().on_power_held(move || power(String::new()));
+        app.global::<Tiles>().on_open_app(move |i| open(i.to_string()));
+        app.global::<Lamps>().on_set_scene(move |i| scene(i.to_string()));
+        app.global::<Lamps>().on_switch(move |i| switch(i.to_string()));
+        app.global::<KeyChars>().set_home("h".into());
+        app.global::<KeyChars>().set_menu("m".into());
+        app.global::<KeyChars>().set_power("p".into());
+        app.global::<KeyChars>().set_input("i".into());
+        done
+    }
+
+    fn did(done: &Done) -> Vec<String> {
+        std::mem::take(&mut *done.borrow_mut())
+    }
+
+    #[test]
+    fn it_lights_up_on_the_home_screen_and_leaves_the_keys_to_the_tv() {
+        let app = a_window();
+        apply(&app, &on(4, 0));
+        let (nav, done) = (app.global::<Nav>(), noted(&app));
+        assert_eq!(place(&app), PLAYING);
+        nav.invoke_lights_up(false);
+        assert_eq!(place(&app), REST);
+        let arrow = |key: Key| {
+            press(&app, key, 30);
+            (place(&app), did(&done).len())
+        };
+        assert_eq!([Key::DownArrow, Key::LeftArrow, Key::Return, Key::Escape].map(arrow), [(REST, 1); 4], "they are the TV's");
+        press(&app, "h", 60);
+        assert_eq!((place(&app), did(&done)), (REST, vec![r#"key "h""#.to_string()]), "so is Home, tapped");
+        // Held, it puts the ring on what is on.
+        press(&app, "h", 900);
+        assert_eq!((place(&app), did(&done).len()), ((PageId::Inputs, 1), 0));
+        assert_eq!([Key::RightArrow, Key::DownArrow].map(arrow), [((PageId::Inputs, 2), 0), ((PageId::Inputs, 3), 0)]);
+        assert_eq!(arrow(Key::Escape), (REST, 0), "back to rest");
+        press(&app, "h", 900);
+        press(&app, Key::Return, 30);
+        assert_eq!((place(&app), did(&done)), (PLAYING, vec!["input in-1".to_string()]));
+        // From Now Playing, it leads back there.
+        press(&app, "h", 900);
+        assert_eq!((place(&app).0, arrow(Key::Escape)), (PageId::Inputs, (PLAYING, 0)));
+    }
+
+    #[test]
+    fn with_nothing_on_the_arrows_pick_a_tile() {
+        let app = a_window();
+        apply(&app, &Model { power_on: false, ..on(4, 0) });
+        let done = noted(&app);
+        app.global::<Nav>().invoke_lights_up(false);
+        press(&app, Key::DownArrow, 30);
+        assert_eq!((place(&app), did(&done)), ((PageId::Inputs, 1), vec![]));
+    }
+
+    #[test]
+    fn what_was_opened_from_the_home_screen_leads_back_there() {
+        let app = a_window();
+        apply(&app, &on(2, 0));
+        app.global::<Lamps>().set_all(ModelRc::new(VecModel::from(vec![Lamp { there: true, colours: true, ..Default::default() }; 2])));
+        app.global::<Air>().set_has(true);
+        let (nav, tiles, done) = (app.global::<Nav>(), app.global::<Tiles>(), noted(&app));
+        assert_eq!([tiles.get_of_apps(), tiles.get_of_lights(), tiles.get_of_air(), tiles.get_count()], [2, 2, 3, 4]);
+        nav.invoke_lights_up(false);
+        press(&app, "m", 900);
+        assert_eq!(place(&app), (PageId::Menu, 0));
+        press(&app, Key::Escape, 30);
+        assert_eq!(place(&app), REST);
+        for (tile, page) in [(2, PageId::Lights), (3, PageId::Aircon)] {
+            nav.invoke_activate(tile);
+            assert_eq!(place(&app).0, page);
+            press(&app, Key::Escape, 30);
+            assert_eq!(place(&app), REST, "{page:?}");
+        }
+        nav.invoke_activate(2);
+        nav.invoke_open_lamp(1);
+        assert_eq!((place(&app).0, app.global::<Lamps>().get_at()), (PageId::Lamp, 1));
+        press(&app, Key::Escape, 30);
+        assert_eq!(place(&app), (PageId::Lights, 5), "the lamp in the list");
+        press(&app, Key::Return, 30);
+        press(&app, Key::UpArrow, 30);
+        press(&app, Key::UpArrow, 30);
+        press(&app, Key::RightArrow, 30);
+        press(&app, Key::Return, 30);
+        assert_eq!((place(&app), did(&done)), ((PageId::Lights, 1), vec!["switch 1".to_string(), "scene 1".into()]));
+        press(&app, "h", 60);
+        assert_eq!((place(&app), did(&done)), (REST, vec![]), "a tap on Home goes back");
+        // From the ring, it goes back to its tile.
+        nav.invoke_go(PageId::Home, 0);
+        press(&app, "h", 900);
+        nav.invoke_activate(2);
+        press(&app, Key::Escape, 30);
+        assert_eq!(place(&app), (PageId::Inputs, 2));
+        assert!(did(&done).is_empty());
+    }
+
+    #[test]
+    fn the_user_is_not_taken_from_what_they_are_at() {
+        let app = a_window();
+        apply(&app, &on(2, 0));
+        let nav = app.global::<Nav>();
+        // Settings stay, however long it was; a lamp and a library only for a while.
+        for (page, short, long) in [(PageId::Integrations, PageId::Integrations, PageId::Integrations), (PageId::Lights, PageId::Lights, PageId::Inputs), (PageId::Inputs, PageId::Inputs, PageId::Inputs)] {
+            nav.invoke_go(page, 0);
+            nav.invoke_lights_up(false);
+            assert_eq!(place(&app).0, short, "{page:?}");
+            nav.invoke_lights_up(true);
+            assert_eq!(place(&app).0, long, "{page:?}");
+        }
+        assert_eq!(place(&app), REST, "the ring goes");
+        nav.invoke_go(PageId::Home, 0);
+        let pages = app.global::<Pages>();
+        pages.set_has_apps(true);
+        pages.set_page(1);
+        nav.invoke_lights_up(false);
+        assert_eq!((place(&app), pages.get_page()), (PLAYING, 1), "the apps beside it");
+        nav.invoke_lights_up(true);
+        assert_eq!((place(&app), pages.get_page()), (REST, 0));
+        // Who wants Now Playing has it; and without an input there is no home screen.
+        nav.invoke_go(PageId::Home, 0);
+        app.global::<Prefs>().set_opens(OpensOn::NowPlaying);
+        nav.invoke_lights_up(true);
+        assert_eq!(place(&app), PLAYING);
+        app.global::<Prefs>().set_opens(OpensOn::HomeScreen);
+        apply(&app, &on(0, 0));
+        nav.invoke_lights_up(true);
+        assert_eq!(place(&app), PLAYING);
+    }
+
+    #[test]
+    fn the_home_screen_comes_up_in_the_dark() {
+        let app = a_window();
+        listen(&app);
+        STARTING.set(None);
+        apply(&app, &on(2, 0));
+        let lit = |yes: bool, ms: u64| {
+            apply(&app, &Model { awake: yes, ..on(2, 0) });
+            wait(ms);
+            place(&app)
+        };
+        let at_home = Rc::new(RefCell::new(Vec::new()));
+        app.global::<Tiles>().on_at_home({ let at_home = at_home.clone(); move |yes| at_home.borrow_mut().push(yes) });
+        lit(true, 50);
+        assert_eq!(lit(false, 300), PLAYING, "it is still fading");
+        assert_eq!(lit(true, 900), PLAYING, "only for a moment");
+        assert_eq!((lit(false, 900), at_home.take()), (REST, vec![true]), "nobody sees it change");
+        assert_eq!(lit(true, 50), REST);
+        // From a lamp only after a longer time, by the clock on the wall.
+        app.global::<Nav>().invoke_go(PageId::Lamp, 0);
+        lit(false, 900);
+        assert_eq!((lit(true, 50), at_home.take()), ((PageId::Lamp, 0), vec![false]));
+        lit(false, 900);
+        DARK.set(Some(SystemTime::now() - LONG));
+        assert_eq!(lit(true, 50), REST);
+    }
+
+    #[test]
+    fn as_it_starts_it_waits_for_something_to_show() {
+        let app = a_window();
+        STARTING.set(Some(Instant::now()));
+        apply(&app, &on(0, 0));
+        assert_eq!(place(&app), PLAYING);
+        app.global::<Nav>().set_held(true);
+        apply(&app, &on(3, 0));
+        assert_eq!(place(&app), PLAYING, "the tour has the screen");
+        app.global::<Nav>().set_held(false);
+        apply(&app, &on(3, 0));
+        assert_eq!(place(&app), REST);
+        app.global::<Nav>().invoke_go(PageId::Home, 0);
+        apply(&app, &on(3, 0));
+        assert_eq!(place(&app), PLAYING, "that was once");
+        // Whoever went somewhere is left there.
+        STARTING.set(Some(Instant::now()));
+        app.global::<Nav>().invoke_go(PageId::Menu, 0);
+        apply(&app, &on(3, 0));
+        app.global::<Nav>().invoke_go(PageId::Home, 0);
+        apply(&app, &on(3, 0));
+        assert_eq!(place(&app), PLAYING);
+    }
+
+    #[test]
+    fn a_finger_picks_the_tiles_and_the_buttons() {
+        let app = a_window();
+        apply(&app, &on(2, 2));
+        let (nav, done) = (app.global::<Nav>(), noted(&app));
+        nav.invoke_lights_up(false);
+        let tap = |x: f32, y: f32| {
+            finger(&app, (x, y), 60, (x, y));
+            (place(&app).0, did(&done))
+        };
+        // Three to a row, the first of them 490 down, and 148 from one row to the next.
+        assert_eq!(tap(88.0, 530.0), (PageId::Home, vec!["input in-0".to_string()]));
+        nav.invoke_lights_up(false);
+        assert_eq!(tap(392.0, 530.0), (PageId::Home, vec!["app 0".to_string()]));
+        nav.invoke_lights_up(false);
+        assert_eq!(tap(88.0, 680.0), (PageId::Home, vec!["app 1".to_string()]));
+        nav.invoke_lights_up(false);
+        assert_eq!(tap(240.0, 680.0), (PageId::Inputs, vec![]), "there is none");
+        // The power button has to be held, like the key; a tap says so.
+        assert_eq!(tap(426.0, 402.0), (PageId::Inputs, vec![]));
+        finger(&app, (426.0, 402.0), 1300, (426.0, 402.0));
+        assert_eq!((place(&app), did(&done)), (REST, vec!["power ".to_string()]));
+        assert_eq!(tap(200.0, 300.0), (PageId::Home, vec![]), "what is on");
+        // What plays elsewhere stands over the tiles.
+        let other = Some(Other { title: "A film".into(), place: "Bedroom".into(), paused: false, leads: true });
+        apply(&app, &Model { home: HomeScreen { other, ..on(2, 2).home }, ..on(2, 2) });
+        nav.invoke_lights_up(false);
+        let (went, paused) = (Rc::new(RefCell::new(0)), Rc::new(RefCell::new(0)));
+        app.global::<Tiles>().on_open_other({ let went = went.clone(); move || *went.borrow_mut() += 1 });
+        app.global::<Tiles>().on_play_pause_other({ let paused = paused.clone(); move || *paused.borrow_mut() += 1 });
+        tap(200.0, 438.0);
+        assert_eq!((went.replace(0), paused.replace(0)), (1, 0));
+        tap(428.0, 438.0);
+        assert_eq!((went.replace(0), paused.replace(0)), (0, 1));
+    }
+
+    #[test]
+    fn a_library_beside_the_screen_is_not_left_with_the_keys() {
+        let app = a_window();
+        apply(&app, &on(2, 0));
+        let (nav, pages) = (app.global::<Nav>(), app.global::<Pages>());
+        pages.set_has_library(true);
+        let came = Rc::new(RefCell::new(Vec::new()));
+        pages.on_came_to({ let came = came.clone(); move |side| came.borrow_mut().push(side) });
+        pages.set_page(1);
+        wait(100);
+        nav.invoke_open_home();
+        wait(100);
+        assert_eq!((place(&app), came.take()), (REST, vec![crate::Side::Library, crate::Side::Screen]));
+    }
+
+    #[test]
+    fn the_cards_are_a_list_still() {
+        let app = a_window();
+        apply(&app, &on(3, 2));
+        let (nav, prefs, menu) = (app.global::<Nav>(), app.global::<Prefs>(), app.global::<crate::Menu>());
+        let opens_on = || menu.get_rows().row_data(menu.invoke_row(crate::MenuItem::OpensOn) as usize).unwrap().value.to_string();
+        nav.invoke_lights_up(false);
+        assert_eq!((place(&app), opens_on()), (REST, "Home screen".into()));
+        prefs.set_home(HomeLook::Cards);
+        assert_eq!((app.global::<Tiles>().get_count(), opens_on()), (3, "Now Playing".into()), "the inputs alone");
+        // Nothing on them leads to Now Playing, so the remote opens on that, and all that was opened leads back there.
+        nav.invoke_leave();
+        assert_eq!(place(&app), PLAYING);
+        nav.invoke_lights_up(true);
+        assert_eq!(place(&app), PLAYING);
+        nav.invoke_open_home();
+        assert_eq!(place(&app), (PageId::Inputs, 1));
+        press(&app, Key::Escape, 30);
+        assert_eq!(place(&app), PLAYING);
+        // To open on the home screen is to have one.
+        prefs.invoke_next_opens();
+        assert_eq!((prefs.get_home(), opens_on()), (HomeLook::Tiles, "Home screen".into()));
+        prefs.invoke_next_opens();
+        assert_eq!((prefs.get_home(), opens_on()), (HomeLook::Tiles, "Now Playing".into()));
+    }
+}

@@ -12,7 +12,7 @@ use crate::app::global::{self, slide, Global};
 use crate::app::icons::Icons;
 use crate::app::integrations::{Effect, Integrations};
 use crate::app::{backgrounds, logos};
-use crate::app::model::{InputEntry, Model};
+use crate::app::model::{HomeApp, HomeScreen, InputEntry, Model, Other};
 use crate::app::software::{self, Software};
 use crate::app::voice::{self as voice_key, VoiceKey};
 use crate::app::webconfig;
@@ -34,7 +34,7 @@ use crate::view::software::show as show_software;
 use crate::view::{finish_join, flash_volume, render, set_poster_accent, set_status, show_settings, show_tracks, show_volume_going, ui};
 use coreapi::{CoreEvent, SystemCommand};
 use r3cui_sdk::api::{Health, Media, PairError, Pairer, Progress, Song, Stage, Status, UiIntent, VolumeIntent};
-use host::{Host, Input, KnownTargets, Modules, Role, Store};
+use host::{Elsewhere, Host, Input, KnownTargets, Modules, Role, Store};
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -70,8 +70,22 @@ pub(crate) struct Frontend {
     /// The user's own pictures behind the pages.
     backgrounds: Backgrounds,
     put_away: PutAway,
+    home: AtHome,
     /// r3cui's and the firmware's updates, and the web configurator.
     software: Software,
+}
+
+/// What there is to the home screen.
+#[derive(Default)]
+struct AtHome {
+    /// The user is there.
+    open: bool,
+    /// What plays on another device, as of when they last were; and what its picture on the screen was made from.
+    other: Option<Elsewhere>,
+    art: (String, String, bool),
+    run: Newest,
+    /// An app they touched, and the input that has to come on first.
+    wanted: Option<(String, HomeApp)>,
 }
 
 /// What the user has put away, by its run: that stays away. An app that did not open and an activity are counted apart, so
@@ -111,7 +125,7 @@ impl Frontend {
         // Now, and not once the core is there: they are what the screen looks like.
         let mut backgrounds = Backgrounds::default();
         backgrounds.show(&weak, data_dir(), &modules.backgrounds);
-        Self { host: Host::new(crate::app::registry::registry(), modules), store: Some(store), global: Global::default(), wall: Wall::new(weak), settings: Integrations::with_known(known), pairer: None, waiting: None, artwork: Artwork::default(), poster_run: Newest::default(), icons: Icons::default(), backgrounds, put_away: PutAway::default(), software: Software::new(crate::remote::selfupdate::current_version(), move || software::kept_pin(&data_dir())) }
+        Self { host: Host::new(crate::app::registry::registry(), modules), store: Some(store), global: Global::default(), wall: Wall::new(weak), settings: Integrations::with_known(known), pairer: None, waiting: None, artwork: Artwork::default(), poster_run: Newest::default(), icons: Icons::default(), backgrounds, put_away: PutAway::default(), home: AtHome::default(), software: Software::new(crate::remote::selfupdate::current_version(), move || software::kept_pin(&data_dir())) }
     }
 
     /// Back to a first run after the data folder was wiped: the drivers are stopped and set up again as a first launch
@@ -135,7 +149,7 @@ impl Frontend {
             text.and_then(|t| Modules::parse(&t)).unwrap_or_else(|e| panic!("{}: {e}", path.to_string_lossy()))
         });
         let modules = own.unwrap_or_else(crate::app::demo::integration::modules);
-        Self { host: Host::new(crate::app::registry::registry(), modules), store: None, global: Global::default(), wall: Wall::new(weak), settings: Integrations::default(), pairer: None, waiting: None, artwork: Artwork::default(), poster_run: Newest::default(), icons: Icons::default(), backgrounds: Backgrounds::default(), put_away: PutAway::default(), software: Software::new(crate::remote::selfupdate::current_version(), demo_pins()) }
+        Self { host: Host::new(crate::app::registry::registry(), modules), store: None, global: Global::default(), wall: Wall::new(weak), settings: Integrations::default(), pairer: None, waiting: None, artwork: Artwork::default(), poster_run: Newest::default(), icons: Icons::default(), backgrounds: Backgrounds::default(), put_away: PutAway::default(), home: AtHome::default(), software: Software::new(crate::remote::selfupdate::current_version(), demo_pins()) }
     }
 
     /// A browser's request to the web configurator.
@@ -253,16 +267,44 @@ impl Frontend {
         if modules != *self.host.modules() {
             self.apply(modules);
         }
+        self.home.wanted = None;
         self.global.picked(&id);
         if !own {
             self.global.select_input(&self.host, id);
         }
     }
 
-    /// Tells the screen of the input picked last once the user is there: what it is for can be opened then.
+    fn home_screen(&self, current: Option<&Input>) -> HomeScreen {
+        let is_on = current.is_some_and(|i| self.host.is_on(i).unwrap_or_else(|| self.global.view(&self.host).on));
+        let other = self.home.other.as_ref().map(|o| Other { title: o.media.title.clone(), place: self.host.name_of(&o.on), paused: o.media.paused, leads: o.input.is_some() });
+        HomeScreen { apps: global::home_apps(&self.host, current, is_on), other }
+    }
+
+    /// An app touched on the home screen: it opens on its box, once that has its input on.
+    fn open_home_app(&mut self, at: usize) {
+        let current = self.current();
+        let Some(app) = self.home_screen(current.as_ref()).apps.into_iter().nth(at) else { return };
+        let is_on = |i: &Input| self.host.is_on(i).unwrap_or_else(|| self.global.view(&self.host).on);
+        if self.host.seat_of(current.as_ref()).as_ref() == Some(&app.on) && current.as_ref().is_some_and(is_on) {
+            self.home.wanted = None;
+            self.host.open_app(&app.on, &app.target, &app.name);
+        } else if let Some(input) = self.host.input_with(&app.on) {
+            self.select(input.id.clone());
+            self.home.wanted = Some((input.id, app));
+        }
+    }
+
+    /// Tells the screen of the input picked last once the user is there: what it is for can be opened then. An app they
+    /// asked for on its box goes before that.
     fn arrive(&mut self) {
         if self.global.arrived(&self.host) {
-            self.host.send_ui(self.current().as_ref(), UiIntent::Picked);
+            let current = self.current();
+            match self.home.wanted.take().filter(|(input, _)| current.as_ref().is_some_and(|i| i.id == *input)) {
+                Some((_, app)) => drop(self.host.open_app(&app.on, &app.target, &app.name)),
+                None => drop(self.host.send_ui(current.as_ref(), UiIntent::Picked)),
+            }
+        } else if !self.global.awaits() {
+            self.home.wanted = None;
         }
     }
 
@@ -381,12 +423,19 @@ impl Session<'_> {
                 bridge.send(msg);
             }
         }
+        if self.system.awake && self.front.home.open {
+            self.front.home.other = self.front.host.elsewhere(current.as_ref());
+        }
         let m = self.model(current.as_ref(), &stage);
-        self.front.host.show(current.as_ref(), lit);
+        self.front.host.show(current.as_ref(), lit, self.system.awake && self.front.home.open);
         self.front.arrive();
         if let Some(on) = self.front.host.box_of(current.as_ref()).filter(|_| lit) {
             self.front.icons.want(weak, &self.front.host, &on);
         }
+        for app in m.home.apps.iter().filter(|_| self.system.awake && self.front.home.open) {
+            self.front.icons.want(weak, &self.front.host, &app.on);
+        }
+        self.sync_other(weak);
         self.sync_poster(weak, stage.media.as_ref(), m.app_mark);
         self.front.backgrounds.show(weak, data_dir(), &self.front.host.modules().backgrounds);
         show_settings(weak, self.front.settings.page(&self.front.host));
@@ -394,6 +443,7 @@ impl Session<'_> {
         crate::view::language::show(weak);
         crate::view::clock::show(weak);
         crate::view::air::show(weak, self.front.host.climate());
+        crate::view::lamps::show(weak, self.front.host.lights());
         crate::remote::power_saving::show(weak, self.system.power_saving);
         render(weak, &m);
         // After the rest, so that what plays is there as the wall goes, and one gives way to the other.
@@ -660,6 +710,7 @@ impl Session<'_> {
             has_subtitles: media.is_some_and(|m| !m.subtitles.is_empty()),
             seekable: media.is_none_or(|m| m.seekable),
             pages: global::pages(host, current),
+            home: self.front.home_screen(current),
             app: stage.app.as_ref().map(|a| a.name.clone()).unwrap_or_default(),
             app_mark: stage.app.as_ref().and_then(|a| marks::app(&a.name)),
             battery: self.system.battery,
@@ -667,6 +718,28 @@ impl Session<'_> {
             awake: self.system.awake,
             power_on: g.on,
         }
+    }
+
+    /// The picture of what plays on another device, in small.
+    fn sync_other(&mut self, weak: &slint::Weak<AppWindow>) {
+        let Some(media) = self.front.home.other.as_ref().map(|other| &other.media) else { return };
+        let now = (media.poster.clone(), media.poster_else.clone(), media.poster_is_logo);
+        if now == self.front.home.art {
+            return;
+        }
+        self.front.home.art = now.clone();
+        let is_newest = self.front.home.run.begin();
+        let weak = weak.clone();
+        tokio::task::spawn_blocking(move || {
+            let (url, or, is_logo) = now;
+            let picture = (!url.is_empty()).then(|| fetch_image_or(&url, &or)).and_then(|p| p.map_err(|e| tracing::info!("what plays elsewhere, {}: {e:#}", crate::art::shown(&url))).ok());
+            let picture = picture.map(|p| crate::art::beside_a_line(&p, is_logo));
+            ui(&weak, move |app| {
+                if is_newest() {
+                    app.global::<crate::Tiles>().set_other_picture(picture.map(slint::Image::from_rgba8).unwrap_or_default());
+                }
+            });
+        });
     }
 
     /// Fetch the artwork whenever what's playing changes: the poster, and behind it the item's backdrop (the poster
@@ -787,8 +860,10 @@ pub(crate) async fn run(weak: &slint::Weak<AppWindow>, actions: &mut mpsc::Unbou
     crate::remote::software::finish_pending_revoke(&core).await;
     // Presses made while offline would otherwise fire in a burst on reconnect. The page the user has turned to is none.
     while let Ok(action) = actions.try_recv() {
-        if let UiAction::AtPage(page) = action {
-            front.host.at(page);
+        match action {
+            UiAction::AtPage(page) => front.host.at(page),
+            UiAction::AtHome(yes) => front.home.open = yes,
+            _ => {}
         }
     }
     serve(weak, actions, front, Link::Core(core), events, system, wifi).await
@@ -1049,6 +1124,20 @@ pub(crate) async fn serve(
                         front.host.send_ui(front.current().as_ref(), UiIntent::Seek(by));
                     }
                     UiAction::Climate(intent) => front.host.send_climate(intent),
+                    UiAction::Lights(intent) => front.host.send_lights(intent),
+                    UiAction::AtHome(yes) => front.home.open = yes,
+                    UiAction::OpenHomeApp(at) => front.open_home_app(at),
+                    UiAction::GoElsewhere => {
+                        if let Some(input) = front.home.other.as_ref().and_then(|other| other.input.clone()) {
+                            front.select(input);
+                            ui(weak, |app| app.go_to(PageId::Home, 0));
+                        }
+                    }
+                    UiAction::PlayPauseElsewhere => {
+                        if let Some(other) = &front.home.other {
+                            front.host.play_pause_on(&other.on);
+                        }
+                    }
                     UiAction::Library(intent) => {
                         front.host.send_ui(front.current().as_ref(), intent);
                     }
@@ -1078,6 +1167,10 @@ pub(crate) async fn serve(
                     UiAction::PowerHeld if !global::ready(&front.host, session.links_down, Role::Power) => {}
                     UiAction::PowerHeld => {
                         let on = front.global.view(&front.host).on;
+                        // An app may be waiting for just that to come on.
+                        if on {
+                            front.home.wanted = None;
+                        }
                         front.global.toggle_power(&front.host, on);
                     }
                     UiAction::Backlight(wanted) => {
@@ -1252,6 +1345,60 @@ mod tests {
         let nobodys = |title: &str| Media { song: Some(Song::default()), ..song(title, "a.jpg") };
         assert_ne!(of(&nobodys("Oye Como Va")), of(&nobodys("Samba Pa Ti")));
         assert_eq!((of(&Media::titled("A film")).tint, Artwork::of(None, spotify)), (spotify.map(|a| a.rgb), Artwork::default()));
+    }
+
+    #[tokio::test]
+    async fn an_app_on_the_home_screen_opens_once_its_box_is_on() {
+        use host::testing::{Fakes, FAKE_BOX, FAKE_OWN_KEYS, FAKE_WAKER};
+        use host::{Binding, Pin};
+        use r3cui_sdk::api::{Power, SourceIntent, Sources};
+        let fakes = Fakes::default();
+        let mut m = Modules::default();
+        for spec in [&FAKE_OWN_KEYS, &FAKE_WAKER, &FAKE_BOX] {
+            m.add_driver(spec.id, Default::default());
+        }
+        m.bind(Role::Source, Some(Binding { driver: FAKE_OWN_KEYS.id.into(), target: FAKE_OWN_KEYS.id.into() }));
+        m.set_pins(FAKE_WAKER.id, vec![Pin { target: "app.films".into(), name: "Films".into() }]);
+        let host = Host::new(fakes.registry_of(&[&FAKE_OWN_KEYS, &FAKE_WAKER, &FAKE_BOX]), m);
+        let app = crate::view::library::tests::a_window();
+        let mut front = Frontend { host, store: None, global: Global::default(), wall: Wall::new(app.as_weak()), settings: Integrations::default(), pairer: None, waiting: None, artwork: Artwork::default(), poster_run: Newest::default(), icons: Icons::default(), backgrounds: Backgrounds::default(), put_away: PutAway::default(), home: AtHome::default(), software: Software::new("0.0.0".parse().unwrap(), || "0000".to_string()) };
+        let (activities, waker, telly) = (fakes.get(FAKE_OWN_KEYS.id), fakes.get(FAKE_WAKER.id), fakes.get(FAKE_BOX.id));
+        let list = vec!["Watch Waker".to_string(), "Watch Telly".into()];
+        let is_on = |name: &str| {
+            activities.set_sources(Sources { current: name.into(), list: list.clone() });
+            activities.set_inputs_on(&[name]);
+            activities.set_power(Power { on: !name.is_empty() });
+        };
+        is_on("Watch Telly");
+        assert_eq!(front.home_screen(front.current().as_ref()).apps[0].name, "Films");
+        front.open_home_app(0);
+        front.arrive();
+        assert_eq!((activities.source_intents(), waker.apps_opened()), (vec![SourceIntent::Select("Watch Waker".into())], vec![]), "its activity comes first");
+        activities.set_under_way(true);
+        is_on("Watch Waker");
+        front.global.heard(&front.host);
+        front.arrive();
+        assert!(waker.apps_opened().is_empty(), "that is not done yet");
+        activities.set_under_way(false);
+        front.arrive();
+        front.arrive();
+        assert_eq!(waker.apps_opened(), ["app.films"], "once");
+        assert!(!waker.ui_intents().contains(&UiIntent::Picked), "and nothing else of the input's own");
+        // The box answers, or one more tap would only be impatience.
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        front.open_home_app(0);
+        assert_eq!((waker.apps_opened().len(), activities.source_intents()), (2, vec![]), "it is on: at once");
+
+        // Whoever goes elsewhere before it is on does not want it any more.
+        is_on("Watch Telly");
+        front.open_home_app(0);
+        front.select("Watch Telly".into());
+        front.arrive();
+        is_on("Watch Waker");
+        front.global.heard(&front.host);
+        front.arrive();
+        assert_eq!((waker.apps_opened().len(), telly.apps_opened().len()), (2, 0));
+        front.open_home_app(7);
     }
 
     #[test]

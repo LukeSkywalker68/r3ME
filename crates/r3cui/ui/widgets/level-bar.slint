@@ -1,0 +1,44 @@
+import { Theme } from "../theme.slint";
+
+// How bright a lamp is, as a bar in its colour that a finger sets: by a tap, or by going along it. A finger that goes up or
+// down on it is on its way through the list, and sets nothing.
+export component LevelBar inherits Rectangle {
+    // In percent.
+    in property <int> level;
+    in property <color> tint;
+    callback set(int);
+    // The finger goes along it.
+    out property <bool> slides;
+    pure function at(x: length) -> int { clamp(round(x / self.width * 100), 1, 100) }
+    clip: true;
+    background: Theme.raised-on;
+    property <float> shown: root.level;
+    animate shown { duration: root.slides ? 0ms : 180ms; easing: ease-out; }
+    Rectangle {
+        x: 0;
+        width: root.width * root.shown / 100;
+        // No thinner than round, unless there is none.
+        border-radius: min(root.border-radius, self.width / 2);
+        background: root.tint;
+    }
+    touch := TouchArea {
+        mouse-cursor: Theme.cursor;
+        property <int> last: -1;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) { root.slides = false; self.last = -1; }
+            if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) { root.slides = false; }
+        }
+        moved => {
+            if (!root.slides && abs(self.mouse-x - self.pressed-x) > 8px && abs(self.mouse-x - self.pressed-x) > abs(self.mouse-y - self.pressed-y)) {
+                root.slides = true;
+            }
+            if (root.slides && root.at(self.mouse-x) != self.last) {
+                self.last = root.at(self.mouse-x);
+                root.set(self.last);
+            }
+        }
+        clicked => {
+            if (self.last < 0) { root.set(root.at(self.mouse-x)); }
+        }
+    }
+}

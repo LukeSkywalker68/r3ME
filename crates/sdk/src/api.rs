@@ -153,6 +153,67 @@ pub enum ClimateIntent {
 }
 
 pub type ClimatePort = Port<Option<Climate>, ClimateIntent>;
+
+/// A lamp, or several that are switched as one.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Light {
+    pub id: String,
+    pub name: String,
+    /// It answers.
+    pub there: bool,
+    pub on: bool,
+    /// How bright it is, in percent; 0 while it is off.
+    pub level: u8,
+    /// It can be dimmed.
+    pub dims: bool,
+    /// The colour it shines in, as far as that is known.
+    pub colour: Option<Rgb>,
+    /// It takes any colour.
+    pub colours: bool,
+    /// The whites it has, from the warmest to the coldest, in kelvin.
+    pub whites: Option<(u16, u16)>,
+    /// The white it shines in now, unless that is a colour or an effect.
+    pub white: Option<u16>,
+    pub effect: String,
+    pub effects: Vec<String>,
+    /// Others that are listed too are switched by it.
+    pub group: bool,
+}
+
+pub type Rgb = (u8, u8, u8);
+
+impl Light {
+    /// How a white of so many kelvin looks beside others: candles are amber, and an overcast sky is blue.
+    pub fn white_of(kelvin: u16) -> Rgb {
+        let steps: [(f32, [f32; 3]); 3] = [(2700.0, [255.0, 196.0, 128.0]), (4800.0, [255.0, 243.0, 226.0]), (6500.0, [214.0, 230.0, 255.0])];
+        let k = f32::from(kelvin).clamp(steps[0].0, steps[2].0);
+        let (from, to) = if k < steps[1].0 { (steps[0], steps[1]) } else { (steps[1], steps[2]) };
+        let part = (k - from.0) / (to.0 - from.0);
+        let of = |i: usize| (from.1[i] + (to.1[i] - from.1[i]) * part).round() as u8;
+        (of(0), of(1), of(2))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum LightIntent {
+    On(bool),
+    /// In percent; 0 turns it off.
+    Level(u8),
+    Colour(Rgb),
+    /// In kelvin.
+    White(u16),
+    Effect(String),
+}
+
+/// What is asked of these lamps, by their ids.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LightsIntent {
+    pub of: Vec<String>,
+    pub what: LightIntent,
+}
+
+/// All the lamps it has; `None` until that is known.
+pub type LightsPort = Port<Option<Vec<Light>>, LightsIntent>;
 pub type VolumePort = Port<Option<Volume>, VolumeIntent>;
 pub type SourcePort = Port<Option<Sources>, SourceIntent>;
 pub type PowerPort = Port<Option<Power>, PowerIntent>;
@@ -547,6 +608,8 @@ pub enum FieldKind {
     /// Written by pairing and by nothing else: not listed, never typed.
     Credential,
     Target(TargetKind),
+    /// All there are of a kind, but for some: what is kept is the ids of those left out, with commas between them.
+    AllBut(TargetKind),
     /// On or off; off unless set. A default is written `"true"`.
     Toggle,
 }
@@ -855,6 +918,10 @@ pub trait Driver: Send + Sync {
     }
     /// The air conditioner its setup names.
     fn climate(&self) -> Option<ClimatePort> {
+        None
+    }
+    /// The lamps it switches.
+    fn lights(&self) -> Option<LightsPort> {
         None
     }
     /// `target` is a script, button or scene from `targets`.

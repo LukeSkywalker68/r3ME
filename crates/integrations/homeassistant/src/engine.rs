@@ -14,14 +14,18 @@ pub enum Event {
     Authenticated { version: Option<String> },
     Rejected { message: String },
     Disconnected { error: Error, retry_in: Duration },
-    /// A new subscription is starting, and its first event holds everything again.
+    /// A new subscription is starting, and its first event holds everything again. Until then what is known stands.
     Resubscribing,
+    /// Nothing is subscribed to any more.
+    Unsubscribed,
     Entities(Compressed),
 }
 
 #[derive(Debug, Default)]
 pub struct Engine {
     pub state: HaState,
+    /// The next event holds everything.
+    anew: bool,
 }
 
 impl Engine {
@@ -41,8 +45,14 @@ impl Engine {
                 // Stale values would pass for current ones.
                 self.state.entities.clear();
             }
-            Event::Resubscribing => self.state.entities.clear(),
-            Event::Entities(c) => self.entities(c),
+            Event::Resubscribing => self.anew = true,
+            Event::Unsubscribed => self.state.entities.clear(),
+            Event::Entities(c) => {
+                if std::mem::take(&mut self.anew) {
+                    self.state.entities.clear();
+                }
+                self.entities(c);
+            }
         }
     }
 
@@ -167,9 +177,15 @@ mod tests {
     }
 
     #[test]
-    fn resubscribing_starts_from_nothing() {
+    fn resubscribing_starts_from_nothing_once_it_is_answered() {
         let mut e = with_receiver();
         e.apply(Event::Resubscribing);
+        assert_eq!(e.state.entities.len(), 1, "it does not blink out meanwhile");
+        e.apply(entities(json!({"a": {"light.desk": {"s": "on"}}})));
+        assert_eq!(e.state.entities.keys().map(EntityId::as_str).collect::<Vec<_>>(), ["light.desk"]);
+        e.apply(entities(json!({"a": {"light.shelf": {"s": "on"}}})));
+        assert_eq!(e.state.entities.len(), 2);
+        e.apply(Event::Unsubscribed);
         assert!(e.state.entities.is_empty());
     }
 }

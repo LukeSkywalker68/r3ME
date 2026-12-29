@@ -99,8 +99,8 @@ impl Following {
                     if let Some(old) = sub.take() {
                         let _ = client.request(MessageType::UnsubscribeEvents, json!({ field::SUBSCRIPTION: old }));
                     }
-                    self.engine.apply(Event::Resubscribing);
                     sub = subscribe(&client, &self.watched.borrow_and_update().clone());
+                    self.engine.apply(if sub.is_some() { Event::Resubscribing } else { Event::Unsubscribed });
                     self.publish();
                 }
             }

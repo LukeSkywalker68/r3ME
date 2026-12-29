@@ -1,0 +1,55 @@
+import { Lamp } from "../types.slint";
+
+// The lights. Rust fills it, and hears what is touched.
+export global Lamps {
+    // By their names. While there are some, they have a tile on the home screen.
+    in property <[Lamp]> all;
+    // How many are on, in words, and whether any is.
+    in property <string> summary;
+    in property <bool> lit;
+    // The one whose page is open, by its place.
+    in-out property <int> at;
+    out property <Lamp> lamp: Lamps.all[Lamps.at];
+    // The colours on offer.
+    in property <[color]> colours;
+    // The four settings for all at once, and the one they have now, or -1.
+    out property <int> scenes: 4;
+    in property <int> scene: -1;
+    callback set-scene(int);
+    // Of the lamp at this place.
+    callback switch(int);
+    callback set-level(int, int);
+    callback set-colour(int, int);
+    callback set-white(int, int);
+    callback set-effect(int, int);
+
+    // What is open on a lamp's page: its colours, its whites or its effects.
+    in-out property <int> tab;
+    pure public function has-tab(i: int) -> bool {
+        i == 0 ? Lamps.lamp.colours : i == 1 ? Lamps.lamp.whites : i == 2 && Lamps.lamp.effects.length > 0
+    }
+    out property <int> tabs: (Lamps.has-tab(0) ? 1 : 0) + (Lamps.has-tab(1) ? 1 : 0) + (Lamps.has-tab(2) ? 1 : 0);
+    pure public function has-page(lamp: Lamp) -> bool {
+        lamp.there && (lamp.colours || lamp.whites || lamp.effects.length > 0)
+    }
+    public function open(i: int) {
+        Lamps.at = i;
+        let shows = Lamps.lamp.effect >= 0 ? 2 : Lamps.lamp.white > 0 ? 1 : 0;
+        Lamps.tab = Lamps.has-tab(shows) ? shows : Lamps.has-tab(0) ? 0 : Lamps.has-tab(1) ? 1 : 2;
+    }
+    // The next of them to that side.
+    public function next-tab(d: int) {
+        if (Lamps.has-tab(Lamps.tab + d)) {
+            Lamps.tab += d;
+        } else if (Lamps.has-tab(Lamps.tab + 2 * d)) {
+            Lamps.tab += 2 * d;
+        }
+    }
+    // Brighter or darker by a step. As dark as it gets is not off.
+    public function step(i: int, d: int) {
+        let lamp = Lamps.all[i];
+        if (lamp.there && lamp.dims) {
+            Lamps.set-level(i, clamp(lamp.level + d * 10, lamp.on || d > 0 ? 1 : 0, 100));
+        }
+    }
+}

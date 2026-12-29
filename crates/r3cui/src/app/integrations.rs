@@ -21,6 +21,8 @@ enum Screen {
     PickRole(Role),
     Driver(String),
     PickField { driver: String, key: &'static str },
+    /// Which of all it has there are to be (`FieldKind::AllBut`).
+    PickMany { driver: String, key: &'static str },
     Remove(String),
     Add,
     Inputs,
@@ -187,7 +189,7 @@ fn input_kind(kind: FieldKind) -> InputKind {
         FieldKind::Url => InputKind::Url,
         FieldKind::Email => InputKind::Email,
         FieldKind::Secret | FieldKind::Credential => InputKind::Password,
-        FieldKind::Text | FieldKind::Port | FieldKind::Target(_) | FieldKind::Toggle => InputKind::Text,
+        FieldKind::Text | FieldKind::Port | FieldKind::Target(_) | FieldKind::AllBut(_) | FieldKind::Toggle => InputKind::Text,
     }
 }
 
@@ -396,6 +398,7 @@ fn field_label(f: &Field) -> &'static str {
         "The list's own logos first" => i18n::tr("The list's own logos first"),
         "Global Caché address" => i18n::tr("Global Caché address"),
         "Developer access (ADB)" => i18n::tr("Developer access (ADB)"),
+        "Lights" => i18n::tr("Lights"),
         other => other,
     }
 }
@@ -737,6 +740,10 @@ impl Integrations {
                             return Row { value: if entry.flag(f.key) { i18n::tr("On") } else { i18n::tr("Off") }.into(), ..row(field_label(f)) };
                         }
                         let value = match (f.kind, entry.text(f.key)) {
+                            (FieldKind::AllBut(_), _) => match entry.ids(f.key).len() {
+                                0 => i18n::tr("All").to_string(),
+                                n => i18n::trf("All but {}", &[&n]),
+                            },
                             (FieldKind::Secret, Some(_)) => i18n::tr("Set").to_string(),
                             (FieldKind::Secret, None) | (_, None) if f.required => i18n::tr("Not set").to_string(),
                             (_, None) => unset(f.kind).to_string(),
@@ -804,6 +811,16 @@ impl Integrations {
                 if let (Some(first), Some(f)) = (rows.first_mut(), spec_of(host, driver).and_then(|s| s.field(key))) {
                     first.label = unset(f.kind).into();
                 }
+                (self.offline_title(host, label, Some(driver)), rows)
+            }
+            Screen::PickMany { driver, key } => {
+                let label = spec_of(host, driver).and_then(|s| s.field(key)).map_or(*key, field_label);
+                let left_out = m.drivers.get(driver).map(|d| d.ids(key)).unwrap_or_default();
+                let rows = match &self.targets {
+                    None => vec![row(i18n::tr("Loading…"))],
+                    Some(none) if none.is_empty() => vec![row(i18n::tr("Nothing found"))],
+                    Some(all) => all.iter().map(|t| Row { checked: !left_out.contains(&t.id), ..row(t.name.clone()) }).collect(),
+                };
                 (self.offline_title(host, label, Some(driver)), rows)
             }
             Screen::Remove(id) => (i18n::trf("Remove {}?", &[&name_of(host, id)]), vec![row(i18n::trf("Remove {}", &[&name_of(host, id)])), row(i18n::tr("Cancel"))]),
@@ -1232,6 +1249,10 @@ impl Integrations {
                             self.push(Screen::PickField { driver: id.clone(), key: f.key });
                             Effect::Load { driver: id, kind }
                         }
+                        FieldKind::AllBut(kind) => {
+                            self.push(Screen::PickMany { driver: id.clone(), key: f.key });
+                            Effect::Load { driver: id, kind }
+                        }
                         kind => {
                             let current = m.drivers.get(&id).and_then(|d| d.text(f.key)).filter(|_| kind != FieldKind::Secret).unwrap_or_default();
                             self.editing = Some(Editing::Field { driver: id.clone(), key: f.key });
@@ -1269,6 +1290,16 @@ impl Integrations {
                 let Some(target) = self.picked_target(at) else { return Effect::Stay };
                 set_field(&mut m, host, &driver, key, target.as_deref().unwrap_or(""));
                 self.pop();
+                Effect::Apply(m)
+            }
+            Screen::PickMany { driver, key } => {
+                let Some(target) = self.targets.as_ref().and_then(|t| t.get(at)) else { return Effect::Stay };
+                let mut left_out = m.drivers.get(&driver).map(|d| d.ids(key)).unwrap_or_default();
+                match left_out.iter().position(|id| *id == target.id) {
+                    Some(at) => drop(left_out.remove(at)),
+                    None => left_out.push(target.id.clone()),
+                }
+                set_field(&mut m, host, &driver, key, &left_out.join(","));
                 Effect::Apply(m)
             }
             Screen::Remove(id) => {
@@ -2146,6 +2177,33 @@ mod tests {
         assert_eq!(labels(&ui.page(&host)), ["Netflix", "Add apps"]);
         ui.back();
         assert_eq!(ui.page(&host).rows[3].value, "1");
+    }
+
+    #[tokio::test]
+    async fn which_lamps_there_are_is_picked_by_leaving_some_out() {
+        use host::testing::FAKE_LAMPS;
+        let fakes = Fakes::default();
+        let mut m = Modules::default();
+        m.add_driver(FAKE_LAMPS.id, Default::default());
+        let (mut host, mut ui) = (Host::new(fakes.registry_of(&[&FAKE_LAMPS]), m), Integrations::default());
+        ui.open();
+        tap(&mut ui, &mut host, manage_row());
+        tap(&mut ui, &mut host, "Lamps");
+        assert_eq!(ui.page(&host).rows[0].value, "All");
+        assert_eq!(tap(&mut ui, &mut host, "Lights"), Effect::Load { driver: FAKE_LAMPS.id.into(), kind: TargetKind::Light });
+        assert_eq!(labels(&ui.page(&host)), ["Loading…"]);
+        ui.loading(FAKE_LAMPS.id, TargetKind::Light);
+        let lamps = ["Desk", "Hall", "Shelf"].map(|name| Target { id: format!("light.{}", name.to_lowercase()), name: name.into() });
+        ui.targets_loaded(FAKE_LAMPS.id, TargetKind::Light, lamps.to_vec());
+        let checked = |ui: &Integrations, host: &Host| ui.page(host).rows.iter().map(|r| r.checked).collect::<Vec<_>>();
+        assert_eq!(checked(&ui, &host), [true; 3]);
+        for name in ["Hall", "Shelf", "Desk", "Hall"] {
+            tap(&mut ui, &mut host, name);
+        }
+        assert_eq!(checked(&ui, &host), [false, true, false]);
+        assert_eq!(host.modules().drivers[FAKE_LAMPS.id].ids("left_out"), ["light.shelf", "light.desk"]);
+        ui.back();
+        assert_eq!(ui.page(&host).rows[0].value, "All but 2");
     }
 
     #[tokio::test]

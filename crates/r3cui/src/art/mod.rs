@@ -176,6 +176,15 @@ pub(crate) fn logo_on_screen(img: &image::DynamicImage) -> image::DynamicImage {
     logo_on_tile(img, LOGO_SCREEN, LOGO_SCREEN_ROOM).into()
 }
 
+/// A picture in small, for a line of text beside it: a logo on a square of its own, or as it is.
+pub(crate) fn beside_a_line(img: &image::DynamicImage, is_logo: bool) -> Pixels {
+    const SIDE: u32 = 132;
+    if is_logo {
+        return pixels(image::DynamicImage::from(logo_on_tile(img, (SIDE, SIDE), (SIDE * 5 / 6, SIDE * 5 / 6))).to_rgba8());
+    }
+    pixels(img.resize(SIDE, SIDE, image::imageops::FilterType::Triangle).to_rgba8())
+}
+
 /// The colour such a picture has around its logo.
 pub(crate) fn ground(on_screen: &image::DynamicImage) -> slint::Color {
     use image::GenericImageView;

@@ -3,7 +3,7 @@
 
 use r3cui_sdk::activities::Activities;
 use r3cui_sdk::infrared::Infrared;
-use r3cui_sdk::api::{Activate, Climate, ClimateIntent, Driver, KeyLight, Library, LinkBox, Picture, Power, PowerIntent, PowerPort, Progress, RemoteKey, SourceIntent, SourcePort, Sources, Stage, Status, Target, TargetKind, Targets, UiIntent, UiPort, Voice, VoiceIntent, VoicePort, Volume, VolumeIntent, VolumePort, VIEWER};
+use r3cui_sdk::api::{Activate, Climate, ClimateIntent, Driver, KeyLight, Library, Light, LightsIntent, LinkBox, Media, Picture, Power, PowerIntent, PowerPort, Progress, RemoteKey, SourceIntent, SourcePort, Sources, Spec, Stage, Status, Target, TargetKind, Targets, UiIntent, UiPort, Voice, VoiceIntent, VoicePort, Volume, VolumeIntent, VolumePort, VIEWER};
 use r3cui_sdk::spot::{is_called_after, Spot};
 use crate::config::{Binding, DriverEntry, Modules, Role};
 use crate::inputs::{self, Input};
@@ -51,6 +51,16 @@ pub struct KeyHold {
     pub mark: &'static str,
 }
 
+/// What plays on another device than the one whose screen is on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Elsewhere {
+    /// The driver of that device.
+    pub on: String,
+    pub media: Media,
+    /// The input with its screen, by id, if there is one.
+    pub input: Option<String>,
+}
+
 pub struct Host {
     registry: Registry,
     modules: Modules,
@@ -86,6 +96,8 @@ pub struct Host {
     looks: BTreeMap<String, u64>,
     /// Where the user is led to, until it was asked for.
     leads: Option<Page>,
+    /// Where else something played last: it is still told of once that is paused.
+    elsewhere: Option<String>,
 }
 
 impl Host {
@@ -115,6 +127,7 @@ impl Host {
             fronts: Fronts::default(),
             looks: BTreeMap::new(),
             leads: None,
+            elsewhere: None,
         };
         host.apply(modules);
         host
@@ -269,6 +282,9 @@ impl Host {
             if let Some(climate) = r.driver.climate() {
                 watch_all.push(forward(climate.view, changed.clone()));
             }
+            if let Some(lights) = r.driver.lights() {
+                watch_all.push(forward(lights.view, changed.clone()));
+            }
             if let Some(learned) = r.driver.learned() {
                 watch_all.push(forward(learned, changed.clone()));
             }
@@ -384,6 +400,17 @@ impl Host {
 
     pub fn send_climate(&self, intent: ClimateIntent) {
         if let Some(port) = self.running.values().find_map(|r| r.driver.climate()) {
+            port.send(intent);
+        }
+    }
+
+    /// The lamps of the driver that has some; `None` while there are none to show.
+    pub fn lights(&self) -> Option<Vec<Light>> {
+        self.running.values().find_map(|r| r.driver.lights()?.get().filter(|all| !all.is_empty()))
+    }
+
+    pub fn send_lights(&self, intent: LightsIntent) {
+        if let Some(port) = self.running.values().filter_map(|r| r.driver.lights()).find(|port| port.view.borrow().as_ref().is_some_and(|all| !all.is_empty())) {
             port.send(intent);
         }
     }
@@ -516,11 +543,62 @@ impl Host {
     /// For the screen of a box: what plays in the app in front, as the driver that knows its titles has it. Where that
     /// plays is its to say: many people may use a media server.
     fn guest_stage(&self, input: Option<&Input>) -> Option<(UiPort, Stage)> {
-        let id = input?.ui.as_deref()?;
+        self.guest_on(input?.ui.as_deref()?)
+    }
+
+    /// The same for the box `id`.
+    fn guest_on(&self, id: &str) -> Option<(UiPort, Stage)> {
         let port = self.running.get(self.guest_of(id)?)?.driver.ui()?;
         let media = port.view.borrow().media.clone()?;
         let here = media.on.as_ref().is_some_and(|on| self.spot(id).is(on));
-        here.then(|| (port, Stage { media: Some(media), ..self.ui_of(input).map(|p| p.get()).unwrap_or_default() }))
+        here.then(|| (port, Stage { media: Some(media), ..self.stage_of(id).unwrap_or_default() }))
+    }
+
+    /// The devices that play something themselves: the boxes, and players of music. A list of channels only knows which one was
+    /// picked here last.
+    fn players(&self) -> impl Iterator<Item = &String> {
+        let plays = |s: &Spec| s.provides.ui && !s.provides.library && !s.provides.channels && s.apps.is_empty();
+        self.running.iter().filter(move |(_, r)| plays(r.driver.spec())).map(|(id, _)| id)
+    }
+
+    /// The box the user is in front of with `input`, the one on now: that with its screen; or, where the screen is a media
+    /// server's, the one its titles play on.
+    pub fn seat_of(&self, input: Option<&Input>) -> Option<String> {
+        self.box_of(input).or_else(|| {
+            let is_server = !self.running.get(input?.ui.as_deref()?)?.driver.spec().apps.is_empty();
+            self.boxes.watching(input);
+            is_server.then(|| self.boxes.watched()).flatten()
+        })
+    }
+
+    /// The input with the screen of the driver `id`: the one that is on, if several have it.
+    pub fn input_with(&self, id: &str) -> Option<Input> {
+        let all: Vec<Input> = self.inputs().into_iter().filter(|i| !i.hidden && i.ui.as_deref() == Some(id)).collect();
+        all.iter().find(|i| self.is_on(i) == Some(true)).or(all.first()).cloned()
+    }
+
+    /// What plays on another device than the one with the screen of `input`, as far as they are followed (`show`). One that
+    /// is paused is told of only while it was the last to play.
+    pub fn elsewhere(&mut self, input: Option<&Input>) -> Option<Elsewhere> {
+        let (own, seat) = (input.and_then(|i| i.ui.as_deref()), self.seat_of(input));
+        let plays = |id: &String| {
+            let media = self.guest_on(id).map(|(_, stage)| stage).or_else(|| self.stage_of(id))?.media?;
+            (!media.title.is_empty()).then(|| (id.clone(), media))
+        };
+        let all: Vec<(String, Media)> = self.players().filter(|id| Some(id.as_str()) != own && Some(*id) != seat.as_ref()).filter_map(plays).collect();
+        let last = |id: &String| self.elsewhere.as_ref() == Some(id);
+        let now = all.iter().find(|(id, m)| !m.paused && last(id)).or_else(|| all.iter().find(|(_, m)| !m.paused)).or_else(|| all.iter().find(|(id, _)| last(id)));
+        let now = now.map(|(id, media)| Elsewhere { on: id.clone(), media: media.clone(), input: self.input_with(id).map(|i| i.id) });
+        self.elsewhere = now.as_ref().map(|e| e.on.clone());
+        now
+    }
+
+    /// Plays or pauses that.
+    pub fn play_pause_on(&self, id: &str) {
+        let port = self.guest_on(id).map(|(port, _)| port).or_else(|| self.running.get(id)?.driver.ui());
+        if let Some(port) = port {
+            port.send(UiIntent::PlayPause);
+        }
     }
 
     pub fn stage(&self, input: Option<&Input>) -> Stage {
@@ -757,14 +835,19 @@ impl Host {
     }
 
     /// Tells UI drivers whether they are on screen, as that changes: the input's own, the one that knows the app in front
-    /// on it, the one whose library is beside it, and the boxes a driver looks at.
-    pub fn show(&mut self, input: Option<&Input>, awake: bool) {
+    /// on it, the one whose library is beside it, and the boxes a driver looks at. With `all`, whatever plays anywhere is
+    /// looked at, also while nothing is on.
+    pub fn show(&mut self, input: Option<&Input>, awake: bool, all: bool) {
         self.boxes.watching(input);
         let mut now: BTreeMap<String, bool> = self.boxes.looked_at().borrow().keys().map(|id| (id.clone(), true)).collect();
         if let Some(own) = input.and_then(|i| i.ui.as_deref()) {
             for id in [Some(own), self.guest_of(own), self.beside.as_ref().map(|b| b.driver.as_str())].into_iter().flatten() {
                 *now.entry(id.to_string()).or_default() |= awake;
             }
+        }
+        if all {
+            let guests = self.players().filter_map(|id| self.guest_of(id));
+            now.extend(self.players().map(String::as_str).chain(guests).map(|id| (id.to_string(), true)));
         }
         now.retain(|id, _| self.running.contains_key(id));
         let tell = |id: &String, shown: bool| {
@@ -982,9 +1065,9 @@ mod tests {
         let kodi = host.current("KODI");
         assert_eq!(host.stage(kodi.as_ref()).media.unwrap().title, "2001");
         assert_eq!(host.stage(host.current("TV").as_ref()), Stage::default(), "an empty slot is a blank stage");
-        host.show(kodi.as_ref(), true);
-        host.show(kodi.as_ref(), true);
-        host.show(host.current("TV").as_ref(), true);
+        host.show(kodi.as_ref(), true, false);
+        host.show(kodi.as_ref(), true, false);
+        host.show(host.current("TV").as_ref(), true, false);
         tokio::task::yield_now().await;
         assert_eq!(player.ui_intents(), [UiIntent::Shown(true), UiIntent::Shown(false)]);
     }
@@ -1045,11 +1128,11 @@ mod tests {
 
         tv.set_stage(Stage { media: Some(raw.clone()), app: app("com.example.other"), ..Stage::default() });
         films.set_stage(Stage { media: Some(film(Spot::new("192.0.2.20", "Living room"))), ..Stage::default() });
-        host.show(input.as_ref(), true);
+        host.show(input.as_ref(), true, false);
         assert_eq!((title(&host).as_str(), films.ui_intents()), ("as the box has it", vec![]), "another app is in front");
 
         tv.set_stage(Stage { media: Some(raw), app: app("org.example.films.nvidia"), ..Stage::default() });
-        host.show(input.as_ref(), true);
+        host.show(input.as_ref(), true, false);
         assert_eq!(title(&host), "as the app has it");
         assert_eq!(host.stage(input.as_ref()).app.unwrap().name, "an app", "the rest is the box's");
         assert_eq!((films.ui_intents(), tv.ui_intents()), (vec![UiIntent::Shown(true)], vec![UiIntent::Shown(true)]));
@@ -1062,9 +1145,103 @@ mod tests {
             films.set_stage(Stage { media: Some(film(on.clone())), ..Stage::default() });
             assert_eq!(title(&host) == "as the app has it", here, "{on:?}");
         }
-        host.show(input.as_ref(), false);
-        host.show(None, true);
+        host.show(input.as_ref(), false, false);
+        host.show(None, true, false);
         assert_eq!((films.ui_intents(), tv.ui_intents()), (vec![UiIntent::Shown(false); 2], vec![UiIntent::Shown(false); 2]));
+    }
+
+    #[tokio::test]
+    async fn what_plays_on_another_device_is_told_and_can_be_paused_there() {
+        use crate::testing::{FAKE_APP, FAKE_PAIRABLE};
+        use r3cui_sdk::api::App;
+        let fakes = Fakes::default();
+        let mut m = Modules::default();
+        for spec in [&FAKE_PLAYER, &FAKE_PAIRABLE, &FAKE_APP, &FAKE_GLOBAL] {
+            m.add_driver(spec.id, Default::default());
+        }
+        let ids = ["Watch Fake", "Pairable", "Radio"].map(|name| m.add_input(name, None, None).unwrap());
+        let mut host = Host::new(fakes.registry(), m);
+        let (player, tv, films) = (fakes.get(FAKE_PLAYER.id), fakes.get(FAKE_PAIRABLE.id), fakes.get(FAKE_APP.id));
+        let [watch, pairable, radio] = ids.clone().map(|id| host.current(&id));
+        let plays = |title: &str, paused: bool| Stage { media: Some(Media { paused, ..Media::titled(title) }), ..Stage::default() };
+        let told = |host: &mut Host, input: &Option<Input>| host.elsewhere(input.as_ref()).map(|e| (e.on, e.media.title, e.input));
+        assert_eq!(told(&mut host, &watch), None);
+
+        // Only while it is asked for are the others followed.
+        host.show(watch.as_ref(), true, false);
+        assert_eq!((player.ui_intents(), tv.ui_intents()), (vec![UiIntent::Shown(true)], vec![]));
+        host.show(watch.as_ref(), true, true);
+        assert_eq!((player.ui_intents(), tv.ui_intents(), films.ui_intents()), (vec![], vec![UiIntent::Shown(true)], vec![]));
+
+        tv.set_stage(plays("a film", true));
+        assert_eq!(told(&mut host, &watch), None, "it was paused all along");
+        tv.set_stage(plays("a film", false));
+        let film = |title: &str| Some((FAKE_PAIRABLE.id.to_string(), title.to_string(), Some(ids[1].clone())));
+        assert_eq!(told(&mut host, &watch), film("a film"));
+        assert_eq!(told(&mut host, &pairable), None, "that is on its own screen");
+        assert_eq!(told(&mut host, &radio), film("a film"));
+        tv.set_stage(plays("a film", true));
+        assert_eq!(told(&mut host, &radio), film("a film"), "paused, it can be played on");
+        player.set_stage(plays("a song", false));
+        assert_eq!(told(&mut host, &radio).map(|e| e.1).as_deref(), Some("a song"), "what plays goes before what does not");
+        tv.set_stage(plays("a film", false));
+        assert_eq!(told(&mut host, &radio).map(|e| e.1).as_deref(), Some("a song"), "and stays while it does");
+        player.set_stage(plays("a song", true));
+
+        // The app's own driver knows more of it, and is the one to pause it.
+        let on = Some(Spot::new("", "Pairable"));
+        tv.set_stage(Stage { app: Some(App { id: "org.example.films".into(), name: "Films".into() }), ..plays("as the box has it", false) });
+        films.set_stage(Stage { media: Some(Media { on, ..Media::titled("as the app has it") }), ..Stage::default() });
+        host.show(watch.as_ref(), true, true);
+        assert_eq!((told(&mut host, &watch), films.ui_intents()), (film("as the app has it"), vec![UiIntent::Shown(true)]));
+        host.play_pause_on(FAKE_PAIRABLE.id);
+        host.play_pause_on(FAKE_PLAYER.id);
+        host.play_pause_on("gone");
+        assert_eq!((films.ui_intents(), tv.ui_intents(), player.ui_intents()), (vec![UiIntent::PlayPause], vec![], vec![UiIntent::PlayPause]));
+        // Whose screen is a media server's has the box that plays its titles in front of them.
+        let mut m = host.modules().clone();
+        let cinema = m.add_input("Pairable cinema", None, Some(FAKE_APP.id.into())).unwrap();
+        host.apply(m);
+        let cinema = host.current(&cinema);
+        assert_eq!((host.box_of(cinema.as_ref()), host.seat_of(cinema.as_ref()).as_deref()), (None, Some(FAKE_PAIRABLE.id)));
+        assert_eq!((told(&mut host, &cinema), host.seat_of(radio.as_ref())), (None, None), "that is no other device");
+        tv.ui_intents();
+        films.ui_intents();
+        player.ui_intents();
+        host.show(watch.as_ref(), false, false);
+        assert_eq!((tv.ui_intents(), films.ui_intents(), player.ui_intents()), (vec![UiIntent::Shown(false)], vec![UiIntent::Shown(false)], vec![UiIntent::Shown(false)]), "in the dark none is");
+    }
+
+    #[tokio::test]
+    async fn a_channel_that_was_picked_once_is_not_what_plays_elsewhere() {
+        use crate::testing::FAKE_AERIAL;
+        let fakes = Fakes::default();
+        let mut m = Modules::default();
+        m.add_driver(FAKE_AERIAL.id, Default::default());
+        let mut host = Host::new(fakes.registry_of(&[&FAKE_AERIAL]), m);
+        fakes.get(FAKE_AERIAL.id).set_stage(Stage { media: Some(Media::titled("Channel 7")), ..Stage::default() });
+        assert_eq!(host.elsewhere(None), None);
+        host.show(None, true, true);
+        assert_eq!(fakes.get(FAKE_AERIAL.id).ui_intents(), []);
+    }
+
+    #[tokio::test]
+    async fn lamps_come_from_the_driver_that_has_some() {
+        let fakes = Fakes::default();
+        let mut m = Modules::default();
+        for spec in [&FAKE_PLAYER, &FAKE_GLOBAL] {
+            m.add_driver(spec.id, Default::default());
+        }
+        let host = Host::new(fakes.registry(), m);
+        let (none, home) = (fakes.get(FAKE_GLOBAL.id), fakes.get(FAKE_PLAYER.id));
+        assert_eq!(host.lights(), None);
+        none.set_lights(vec![]);
+        let lamp = Light { id: "light.a".into(), ..Light::default() };
+        home.set_lights(vec![lamp.clone()]);
+        assert_eq!(host.lights(), Some(vec![lamp]));
+        let off = LightsIntent { of: vec!["light.a".into()], what: r3cui_sdk::api::LightIntent::On(false) };
+        host.send_lights(off.clone());
+        assert_eq!((none.lights_intents(), home.lights_intents()), (vec![], vec![off]));
     }
 
     #[tokio::test]
@@ -1123,19 +1300,19 @@ mod tests {
         let (mut host, fakes, ids) = with_screens(["Films", "a", "b", "c", "d"]);
         let (tv, links) = (fakes.get(FAKE_PAIRABLE.id), fakes.get(FAKE_APP.id).handed_links().unwrap());
         let input = host.current(&ids[0]);
-        host.show(input.as_ref(), true);
+        host.show(input.as_ref(), true, false);
         let mut changes = host.changes();
         changes.mark_unchanged();
         let (first, second) = (links.look(FAKE_PAIRABLE.id).unwrap(), links.look(FAKE_PAIRABLE.id).unwrap());
         tokio::time::timeout(Duration::from_secs(1), changes.changed()).await.expect("the frontend hears of it").unwrap();
-        host.show(input.as_ref(), true);
+        host.show(input.as_ref(), true, false);
         tv.set_stage(Stage { media: Some(Media::titled("2001")), ..Stage::default() });
         assert_eq!(first.stage.borrow().media.as_ref().unwrap().title, "2001");
         drop(first);
-        host.show(input.as_ref(), true);
+        host.show(input.as_ref(), true, false);
         assert_eq!(tv.ui_intents(), [UiIntent::Shown(true)], "somebody still looks");
         drop(second);
-        host.show(input.as_ref(), true);
+        host.show(input.as_ref(), true, false);
         assert_eq!(tv.ui_intents(), [UiIntent::Shown(false)]);
         assert!(links.press(FAKE_PAIRABLE.id, RemoteKey::PlayPause) && !links.press("gone", RemoteKey::PlayPause));
         assert!(links.look("gone").is_none());
@@ -1146,11 +1323,11 @@ mod tests {
     async fn a_driver_set_up_anew_is_told_again_that_it_is_on_screen() {
         let (mut host, fakes) = setup();
         report_sources(&fakes.get(FAKE_GLOBAL.id), "KODI");
-        host.show(host.current("KODI").as_ref(), true);
+        host.show(host.current("KODI").as_ref(), true, false);
         let mut m = host.modules().clone();
         m.set_field(FAKE_PLAYER.id, FAKE_PLAYER.field(FAKE_HOST).unwrap(), "elsewhere");
         host.apply(m);
-        host.show(host.current("KODI").as_ref(), true);
+        host.show(host.current("KODI").as_ref(), true, false);
         assert_eq!(fakes.get(FAKE_PLAYER.id).ui_intents(), [UiIntent::Shown(true)]);
     }
 

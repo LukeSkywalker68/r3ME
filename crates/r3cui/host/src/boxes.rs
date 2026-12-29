@@ -89,6 +89,11 @@ impl Boxes {
         }
     }
 
+    /// The box the user sits in front of, as of the last input.
+    pub(crate) fn watched(&self) -> Option<String> {
+        self.boxes().into_iter().find(|b| b.watched).map(|b| b.id)
+    }
+
     pub(crate) fn have_library(&self, yes: bool) {
         self.found.lock().unwrap().has_library = yes;
     }
@@ -174,7 +179,7 @@ mod tests {
         host.apply(m);
         let on = |host: &mut Host, input: &str| {
             let input = host.current(input);
-            host.show(input.as_ref(), true);
+            host.show(input.as_ref(), true, false);
             links.boxes().into_iter().filter(|b| b.watched).map(|b| b.name).collect::<Vec<_>>()
         };
         assert!(on(&mut host, &other).is_empty(), "which of the two is not known yet");

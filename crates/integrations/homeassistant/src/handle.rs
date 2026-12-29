@@ -53,7 +53,8 @@ impl HaHandle {
         client.call(kind, fields, timeout).await
     }
 
-    pub async fn call_service(&self, domain: &str, service: &str, entity: &EntityId, data: Value) -> Result<()> {
+    /// `entity` is an entity's id, or several of them.
+    pub async fn call_service(&self, domain: &str, service: &str, entity: &(impl serde::Serialize + ?Sized), data: Value) -> Result<()> {
         let data = if data.is_null() { json!({}) } else { data };
         let fields = json!({ field::DOMAIN: domain, field::SERVICE: service, field::SERVICE_DATA: data, field::TARGET: { field::ENTITY_ID: entity } });
         self.call(MessageType::CallService, fields, CALL).await?;

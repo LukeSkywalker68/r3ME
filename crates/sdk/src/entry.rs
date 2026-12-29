@@ -56,6 +56,11 @@ impl DriverEntry {
         }
     }
 
+    /// The ids kept in a field of several (`FieldKind::AllBut`).
+    pub fn ids(&self, key: &str) -> Vec<String> {
+        self.text(key).unwrap_or_default().split(',').map(str::trim).filter(|id| !id.is_empty()).map(String::from).collect()
+    }
+
     /// The code kept for the key `id` of a driver that is taught its keys.
     pub fn code(&self, id: &str) -> Option<&str> {
         self.fields.get(CODES)?.get(id)?.as_str()

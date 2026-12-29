@@ -14,6 +14,7 @@ pub mod driver;
 pub mod assist;
 mod client;
 mod climate;
+mod lights;
 pub mod config;
 pub mod engine;
 pub mod error;

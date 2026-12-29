@@ -363,6 +363,7 @@ fn kind_name(kind: FieldKind) -> &'static str {
         FieldKind::Secret => "secret",
         FieldKind::Credential => "credential",
         FieldKind::Target(_) => "target",
+        FieldKind::AllBut(_) => "all_but",
         FieldKind::Toggle => "toggle",
     }
 }
@@ -399,6 +400,10 @@ pub(crate) fn config(host: &Host, known: &KnownTargets, version: &str) -> Config
                     match f.kind {
                         FieldKind::Secret => view.set = Some(entry.text(f.key).is_some()),
                         FieldKind::Toggle => view.value = Some(Value::Bool(entry.flag(f.key))),
+                        FieldKind::AllBut(kind) => {
+                            view.target_kind = Some(kind);
+                            view.value = Some(Value::String(entry.ids(f.key).join(",")));
+                        }
                         FieldKind::Target(kind) => {
                             let value = entry.text(f.key);
                             view.target_kind = Some(kind);

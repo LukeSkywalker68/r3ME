@@ -145,6 +145,32 @@ impl FakeHa {
     }
 }
 
+/// A light that is turned on, with what it is told, or off.
+fn lit(e: &mut Entity, on: bool, data: &Value) {
+    let told = |what: &str| data.get(what).cloned();
+    let mut set = |what: &str, value: Value| drop(e.attributes.insert(what.into(), value));
+    e.state = if on { state::ON } else { state::OFF }.into();
+    if !on {
+        [attribute::BRIGHTNESS, attribute::RGB_COLOR, attribute::COLOR_TEMP_KELVIN, attribute::EFFECT].into_iter().for_each(|gone| set(gone, Value::Null));
+        return;
+    }
+    if let Some(level) = told(attribute::BRIGHTNESS_PCT).and_then(|l| l.as_f64()) {
+        set(attribute::BRIGHTNESS, json!((level * 2.55).round()));
+    }
+    if let Some(colour) = told(attribute::RGB_COLOR) {
+        [(attribute::RGB_COLOR, colour), (attribute::COLOR_MODE, json!("rgb")), (attribute::COLOR_TEMP_KELVIN, Value::Null), (attribute::EFFECT, Value::Null)].into_iter().for_each(|(k, v)| set(k, v));
+    }
+    if let Some(kelvin) = told(attribute::COLOR_TEMP_KELVIN) {
+        [(attribute::COLOR_TEMP_KELVIN, kelvin), (attribute::COLOR_MODE, json!("color_temp")), (attribute::EFFECT, Value::Null)].into_iter().for_each(|(k, v)| set(k, v));
+    }
+    if let Some(effect) = told(attribute::EFFECT) {
+        set(attribute::EFFECT, effect);
+    }
+    if e.attributes.get(attribute::BRIGHTNESS).is_none_or(Value::is_null) {
+        e.attributes.insert(attribute::BRIGHTNESS.into(), json!(255));
+    }
+}
+
 impl Shared {
     fn update(&self, id: &str, create: bool, change: impl FnOnce(&mut Entity), to: &Broadcaster<Push>) {
         let mut entities = self.entities.lock().unwrap();
@@ -172,14 +198,18 @@ impl Shared {
                 }
             }, to);
         }
-        if name != domain::MEDIA_PLAYER {
-            return;
-        }
         let ids: Vec<String> = match target.get(field::ENTITY_ID) {
             Some(Value::String(id)) => vec![id.clone()],
             Some(Value::Array(ids)) => ids.iter().filter_map(|i| i.as_str().map(str::to_owned)).collect(),
             _ => vec![],
         };
+        if name == domain::LIGHT {
+            ids.iter().for_each(|id| self.update(id, false, |e| lit(e, service == service::TURN_ON, data), to));
+            return;
+        }
+        if name != domain::MEDIA_PLAYER {
+            return;
+        }
         for id in ids {
             self.update(
                 &id,

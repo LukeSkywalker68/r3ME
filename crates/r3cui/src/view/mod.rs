@@ -10,9 +10,11 @@ pub(crate) mod format;
 pub(crate) mod grid;
 pub(crate) mod idle;
 pub(crate) mod keyboard;
+pub(crate) mod lamps;
 pub(crate) mod language;
 pub(crate) mod lava;
 pub(crate) mod library;
+pub(crate) mod opens;
 pub(crate) mod pages;
 pub(crate) mod qr;
 pub(crate) mod scenes;
@@ -20,6 +22,7 @@ pub(crate) mod screen;
 pub(crate) mod software;
 pub(crate) mod wifi;
 pub(crate) mod stage;
+pub(crate) mod tiles;
 pub(crate) mod voice;
 
 use crate::Nav;
@@ -365,6 +368,7 @@ pub(crate) fn apply_now(app: &AppWindow, m: &Model) {
     voice::show(app, m.voice.as_ref());
     activity::show(app, m.progress.as_ref());
     pages::show(app, m);
+    tiles::show(app, m);
 
     app.global::<Wifi>().set_name(m.wifi_ssid.as_str().into());
     let entries = wifi::entries(&m.wifi_saved, &m.wifi);
@@ -417,6 +421,7 @@ pub(crate) fn apply_now(app: &AppWindow, m: &Model) {
     let mark = codec_logo(app, logo);
     app.global::<Playback>().set_format(mark);
     app.global::<Playback>().set_format_label(label.into());
+    opens::first(app);
 }
 
 /// What a notice about a global control role says it is missing, and what to set up.

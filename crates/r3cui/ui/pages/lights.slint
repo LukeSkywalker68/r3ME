@@ -1,0 +1,178 @@
+import { Fx } from "../globals/fx.slint";
+import { Lamps } from "../globals/lamps.slint";
+import { Nav } from "../globals/nav.slint";
+import { Glyph, Icons } from "../marks/icons.slint";
+import { Theme, Layout, Motion } from "../theme.slint";
+import { Haptic, Lamp, PageId } from "../types.slint";
+import { Layer } from "../widgets/layer.slint";
+import { LevelBar } from "../widgets/level-bar.slint";
+import { PageHeader } from "../widgets/page-header.slint";
+
+component Scene inherits Rectangle {
+    in property <string> name;
+    in property <string> glyph;
+    in property <bool> chosen;
+    in property <bool> focused;
+    callback tapped();
+    border-radius: 18px;
+    background: root.chosen ? Theme.text : touch.pressed ? Theme.raised-on : Theme.raised-hi;
+    border-width: root.focused ? 3px : 0px;
+    border-color: root.chosen ? Theme.t3 : Theme.text;
+    Glyph {
+        y: 16px;
+        size: 28px;
+        commands: root.glyph;
+        tint: root.chosen ? #0B0C0D : Theme.text;
+    }
+    Text {
+        y: 53px;
+        width: 100%;
+        horizontal-alignment: center;
+        overflow: elide;
+        text: root.name;
+        font-size: 16px;
+        color: root.chosen ? #0B0C0D : Theme.text;
+    }
+    touch := TouchArea {
+        mouse-cursor: Theme.cursor;
+        clicked => { root.tapped(); }
+    }
+}
+
+// One lamp: a touch on its bulb turns it on and off, its bar dims it, and its name opens its page, if there is more to it.
+component LampRow inherits Rectangle {
+    in property <Lamp> lamp;
+    in property <bool> focused;
+    callback switched();
+    callback level(int);
+    callback opened();
+    property <bool> more: Lamps.has-page(root.lamp);
+    border-radius: 18px;
+    background: Theme.raised-hi;
+    border-width: root.focused ? 3px : 0px;
+    border-color: Theme.text;
+    // Where there is no page and no bar, all of it switches.
+    name-touch := TouchArea {
+        mouse-cursor: Theme.cursor;
+        clicked => {
+            if (root.more) { root.opened(); } else { root.switched(); }
+        }
+    }
+    Rectangle {
+        x: 12px;
+        width: 60px;
+        height: 60px;
+        border-radius: 30px;
+        background: switch-touch.pressed ? Theme.t3 : Theme.raised-on;
+        Glyph {
+            size: 30px;
+            commands: Icons.bulb;
+            tint: root.lamp.on ? root.lamp.tint : Theme.t3;
+        }
+    }
+    switch-touch := TouchArea {
+        x: 0;
+        width: 80px;
+        mouse-cursor: Theme.cursor;
+        clicked => { root.switched(); }
+    }
+    property <length> name-y: root.lamp.dims ? 12px : (root.height - 24px) / 2;
+    Text {
+        x: 86px;
+        y: root.name-y;
+        width: root.width - self.x - word.width - (root.more ? 58px : 34px);
+        height: 24px;
+        vertical-alignment: center;
+        overflow: elide;
+        text: root.lamp.name;
+        font-size: 19px;
+        color: root.lamp.there ? Theme.text : Theme.t2;
+    }
+    word := Text {
+        x: root.width - self.width - (root.more ? 44px : 20px);
+        y: root.name-y;
+        width: self.preferred-width;
+        height: 24px;
+        vertical-alignment: center;
+        text: root.lamp.word;
+        font-size: 17px;
+        color: Theme.text-dim;
+    }
+    if root.more: Glyph {
+        x: root.width - 40px;
+        y: root.name-y + 1px;
+        size: 22px;
+        commands: Icons.right;
+        tint: Theme.t2;
+    }
+    if root.lamp.dims: LevelBar {
+        x: 86px;
+        y: 47px;
+        width: root.width - self.x - 20px;
+        height: 28px;
+        border-radius: 14px;
+        level: root.lamp.level;
+        tint: root.lamp.tint;
+        set(to) => { root.level(to); }
+    }
+}
+
+export component LightsPage inherits Layer {
+    page: PageId.lights;
+    PageHeader {
+        title: @tr("Lights");
+        back => { Nav.back(); }
+    }
+    property <length> top: Layout.header-y + Layout.header-h;
+    property <length> side: 24px;
+    property <length> across: (root.width - 2 * root.side + 10px) / Lamps.scenes;
+    for scene[i] in [
+        { name: @tr("Film"), glyph: Icons.film },
+        { name: @tr("Dinner"), glyph: Icons.cup },
+        { name: @tr("Bright"), glyph: Icons.bulb },
+        { name: @tr("Off"), glyph: Icons.power },
+    ]: Scene {
+        x: root.side + i * root.across;
+        y: root.top;
+        width: root.across - 10px;
+        height: 88px;
+        name: scene.name;
+        glyph: scene.glyph;
+        chosen: Lamps.scene == i;
+        focused: Nav.focus == i;
+        tapped => { Nav.activate(i); }
+    }
+
+    property <length> pitch: 98px;
+    property <int> focused-lamp: Nav.focus - Lamps.scenes;
+    property <bool> here: Nav.page == PageId.lights;
+    changed focused-lamp => {
+        if (root.here && root.focused-lamp >= 0 && list.interactive) {
+            // As far as it takes for that row to be seen whole.
+            let y = root.focused-lamp * root.pitch;
+            list.content-y = clamp(clamp(list.content-y, 0px - y, list.height - y - root.pitch - 10px), list.height - list.content-height, 0px);
+        }
+    }
+    list := Flickable {
+        y: root.top + 100px;
+        width: root.width;
+        height: root.height - self.y;
+        content-height: max(self.height, Lamps.all.length * root.pitch + 16px);
+        interactive: Lamps.all.length * root.pitch + 16px > self.height;
+        animate content-y { duration: Motion.list-scroll; easing: ease-out; }
+        for lamp[i] in Lamps.all: LampRow {
+            x: root.side;
+            y: 4px + i * root.pitch;
+            width: root.width - 2 * root.side;
+            height: root.pitch - 10px;
+            lamp: lamp;
+            focused: root.focused-lamp == i;
+            switched => { Nav.activate(Lamps.scenes + i); }
+            level(to) => { Lamps.set-level(i, to); }
+            opened => {
+                Fx.haptic(Haptic.select);
+                Nav.open-lamp(i);
+            }
+        }
+    }
+}

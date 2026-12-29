@@ -218,6 +218,8 @@ fn main() -> anyhow::Result<()> {
         let tx = act_tx.clone();
         pages.on_open_app(move |i| drop(tx.send(UiAction::OpenApp(place(i)))));
         view::air::listen(&app, &act_tx);
+        view::lamps::listen(&app, &act_tx);
+        view::tiles::listen(&app, &act_tx);
         let tx = act_tx.clone();
         pages.on_pick_apps(move || drop(tx.send(UiAction::Integrations(Settings::OpenForApps(None)))));
         let tx = act_tx.clone();
@@ -445,11 +447,12 @@ fn main() -> anyhow::Result<()> {
         app.global::<Prefs>().set_haptics_on(saved.haptics);
         app.global::<Prefs>().set_look(saved.look.into());
         app.global::<Prefs>().set_home(saved.home.into());
+        app.global::<Prefs>().set_opens(saved.opens.into());
         let weak = app.as_weak();
         app.global::<Prefs>().on_toggled(move || {
             let Some(app) = weak.upgrade() else { return };
             let prefs = app.global::<Prefs>();
-            let now = Saved { sound: prefs.get_sound_on(), haptics: prefs.get_haptics_on(), look: prefs.get_look().into(), home: prefs.get_home().into() };
+            let now = Saved { sound: prefs.get_sound_on(), haptics: prefs.get_haptics_on(), look: prefs.get_look().into(), home: prefs.get_home().into(), opens: prefs.get_opens().into() };
             hardware::feedback::set_user(now.sound, now.haptics);
             if let Err(e) = now.save(&app::session::data_dir()) {
                 tracing::warn!("the switches and the look of Now Playing were not saved: {e}");
@@ -551,6 +554,7 @@ fn main() -> anyhow::Result<()> {
         });
         timer
     };
+    view::opens::listen(&app);
     let _rest = rest_on_charger(&app);
     let _lava = animate_lava(&app);
     let _aurora = crate::view::voice::animate_aurora(&app);
@@ -579,6 +583,7 @@ fn main() -> anyhow::Result<()> {
             app.global::<Prefs>().set_haptics_on(first.haptics);
             app.global::<Prefs>().set_look(first.look.into());
             app.global::<Prefs>().set_home(first.home.into());
+            app.global::<Prefs>().set_opens(first.opens.into());
             configurator.reset();
             clock::forget();
             statistics::forget();

@@ -1,4 +1,4 @@
-import { HomeLook, NowLook } from "../types.slint";
+import { HomeLook, NowLook, OpensOn } from "../types.slint";
 
 export global Prefs {
     // The Display & Lighting page's rows.
@@ -34,6 +34,19 @@ export global Prefs {
     out property <bool> tiled: self.home == HomeLook.tiles;
     pure public function home-name(look: HomeLook) -> string {
         look == HomeLook.tiles ? @tr("Tiles") : @tr("Cards")
+    }
+    // What the remote shows as it lights up.
+    in-out property <OpensOn> opens;
+    // The home screen, that is, with its tiles. The cards are only a list.
+    out property <bool> opens-at-home: self.opens == OpensOn.home-screen && self.tiled;
+    out property <string> opens-name: self.opens-at-home ? @tr("Home screen") : @tr("Now Playing");
+    public function next-opens() {
+        let to-home = !Prefs.opens-at-home;
+        Prefs.opens = to-home ? OpensOn.home-screen : OpensOn.now-playing;
+        if (to-home) {
+            Prefs.home = HomeLook.tiles;
+        }
+        Prefs.toggled();
     }
     public function next-home() {
         Prefs.home = Prefs.home == HomeLook.tiles ? HomeLook.cards : HomeLook.tiles;

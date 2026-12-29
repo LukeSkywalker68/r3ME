@@ -27,6 +27,7 @@ export enum MenuItem {
     hardware,
     now-playing,
     home-screen,
+    opens-on,
     backgrounds,
     language,
     system,
@@ -37,6 +38,9 @@ export enum PageId {
     home,
     inputs,
     aircon,
+    // All the lamps, and one of them.
+    lights,
+    lamp,
     menu,
     hardware,
     display,
@@ -339,6 +343,34 @@ export struct Owner {
 // What holding Home opens: a tile for each input under what plays, or the time; or a large card for each.
 export enum HomeLook { tiles, cards }
 
+// What the remote shows as it lights up.
+export enum OpensOn { home-screen, now-playing }
+
+// A lamp, as its row and its page show it.
+export struct Lamp {
+    name: string,
+    // It answers.
+    there: bool,
+    on: bool,
+    // In percent.
+    level: int,
+    // "60 %", or that it is off.
+    word: string,
+    // The colour it shines in, or a warm white where it does not say.
+    tint: color,
+    dims: bool,
+    colours: bool,
+    whites: bool,
+    // In kelvin; 0 while it shines in no white.
+    white: int,
+    warmest: int,
+    coldest: int,
+    effects: [string],
+    // Which of them it shows, and which of the colours on offer it has.
+    effect: int,
+    colour: int,
+}
+
 // A way an air conditioner can run, or blow: its name, a stroked glyph, and the colour of the ring with it.
 export struct AirChoice {
     name: string,
@@ -376,6 +408,8 @@ export struct PinnedApp {
     picture: image,
     mark: string,
     tint: color,
+    // On the home screen: the box it opens on, where there are several.
+    place: string,
 }
 
 export struct InputRow {

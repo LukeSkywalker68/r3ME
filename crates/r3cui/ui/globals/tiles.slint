@@ -1,0 +1,31 @@
+import { PinnedApp } from "../types.slint";
+import { Air } from "air.slint";
+import { Control } from "control.slint";
+import { Lamps } from "lamps.slint";
+import { Prefs } from "prefs.slint";
+
+// What the home screen has beside the inputs: the apps pinned for the TV boxes, the lights and the air conditioner, each
+// with a tile; and what plays on another device. Rust fills it.
+export global Tiles {
+    in property <[PinnedApp]> apps;
+    // What plays elsewhere; no title for nothing.
+    in property <string> other;
+    in property <string> other-place;
+    in property <bool> other-paused;
+    // There is an input to go to for it.
+    in property <bool> other-leads;
+    in property <image> other-picture;
+    // An app was touched, by its place among them.
+    callback open-app(int);
+    // To the screen of what plays elsewhere, or only playing and pausing it.
+    callback open-other();
+    callback play-pause-other();
+    // The user has come to the home screen, or has left it.
+    callback at-home(bool);
+
+    // Where each begins, after the inputs. The cards have the inputs alone.
+    out property <int> of-apps: Control.inputs.length;
+    out property <int> of-lights: Tiles.of-apps + (Prefs.tiled ? Tiles.apps.length : 0);
+    out property <int> of-air: Tiles.of-lights + (Prefs.tiled && Lamps.all.length > 0 ? 1 : 0);
+    out property <int> count: Tiles.of-air + (Prefs.tiled && Air.has ? 1 : 0);
+}

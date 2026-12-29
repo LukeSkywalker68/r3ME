@@ -1,18 +1,18 @@
 import { Fx } from "../globals/fx.slint";
-import { Art, Logo, Marks } from "../marks/icons.slint";
+import { Art, Glyph, Icons, Logo, Marks } from "../marks/icons.slint";
 import { Theme, Layout, Motion } from "../theme.slint";
-import { Behind, Choice, Dot, Haptic } from "../types.slint";
+import { Behind, Choice, Dot, Haptic, PinnedApp } from "../types.slint";
 import { BehindPage } from "behind-page.slint";
 
-// One input, or activity: its logo on a tile, its name, and whether it is on.
+// A tile of the home screen: what is on it, its name, and how it is.
 component HomeTile inherits Rectangle {
-    in property <Choice> choice;
+    in property <string> name;
+    // Under the name, as "On", "3 on", or the box an app opens on.
+    in property <string> state;
+    in property <bool> good;
     in property <bool> focused;
-    // Said on the tile in place of a logo.
-    in property <string> words;
+    in property <color> ground: #1A1B1EE8;
     callback tapped();
-    property <bool> on: root.choice.dot == Dot.up;
-    property <bool> filled: Art.has-ground(root.choice.icon);
     // The tile gives a little under the finger.
     property <float> give: touch.pressed ? 0.95 : 1;
     animate give { duration: 120ms; easing: ease-out; }
@@ -23,26 +23,10 @@ component HomeTile inherits Rectangle {
         height: 84px;
         border-radius: 22px;
         clip: true;
-        background: root.filled ? Art.ground(root.choice.icon) : #1A1B1EE8;
+        background: root.ground;
         transform-origin: { x: self.width / 2, y: self.height / 2 };
         transform-scale: root.give;
-        if root.choice.icon == "": Text {
-            width: 100%;
-            height: 100%;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-            text: root.words == "" ? "–" : root.words;
-            font-size: 30px;
-            font-weight: 300;
-            color: root.on ? #8FE3FF : Theme.t2;
-        }
-        if root.choice.icon != "": Logo {
-            commands: root.choice.icon;
-            size: root.filled ? 60px : self.art ? 52px : 44px;
-            alone: root.filled;
-            across: 66px;
-            tint: root.choice.tint.alpha > 0 ? root.choice.tint : Theme.text;
-        }
+        @children
     }
     Rectangle {
         x: (parent.width - self.width) / 2;
@@ -53,70 +37,149 @@ component HomeTile inherits Rectangle {
         border-width: root.focused ? 3px : 0px;
         border-color: Theme.text;
     }
-    Text {
+    said := Text {
         x: 4px;
-        y: 95px;
+        y: 93px;
         width: parent.width - 8px;
-        height: 40px;
+        height: min(self.preferred-height, 38px);
         horizontal-alignment: center;
         vertical-alignment: top;
         wrap: word-wrap;
         overflow: elide;
-        text: root.choice.label;
+        text: root.name;
         font-size: 15px;
         font-weight: 500;
         color: Theme.text;
     }
-    // It is on.
-    if root.on: Rectangle {
-        x: (parent.width + 84px) / 2 - 15px;
-        y: -1px;
-        width: 20px;
-        height: 20px;
-        border-radius: 10px;
-        border-width: 3px;
-        border-color: #000000;
-        background: Theme.good;
+    if root.state != "": Text {
+        x: 4px;
+        y: said.y + said.height + 1px;
+        width: parent.width - 8px;
+        horizontal-alignment: center;
+        overflow: elide;
+        text: root.state;
+        font-size: 13px;
+        color: root.good ? Theme.good : Theme.text-dim;
     }
     touch := TouchArea {
         mouse-cursor: Theme.cursor;
         clicked => { root.tapped(); }
+    }
+}
+
+// One input, or activity, by its logo.
+component InputTile inherits HomeTile {
+    in property <Choice> choice;
+    property <bool> filled: Art.has-ground(root.choice.icon);
+    name: root.choice.label;
+    good: root.choice.dot == Dot.up;
+    state: self.good ? @tr("On") : "";
+    ground: root.filled ? Art.ground(root.choice.icon) : #1A1B1EE8;
+    if root.choice.icon == "": Text {
+        text: "–";
+        font-size: 30px;
+        font-weight: 300;
+        color: Theme.t2;
+    }
+    if root.choice.icon != "": Logo {
+        commands: root.choice.icon;
+        size: root.filled ? 60px : self.art ? 52px : 44px;
+        alone: root.filled;
+        across: 66px;
+        tint: root.choice.tint.alpha > 0 ? root.choice.tint : Theme.text;
+    }
+}
+
+// An app pinned for a TV box: its icon, or its logo or name while there is none.
+component AppTile inherits HomeTile {
+    in property <PinnedApp> app;
+    property <bool> pictured: root.app.picture.width > 0;
+    name: root.app.name;
+    state: root.app.place;
+    ground: root.pictured || root.app.mark == "" ? Theme.raised-hi : Art.has-ground(root.app.mark) ? Art.ground(root.app.mark) : root.app.tint.mix(#101010, 0.16);
+    if root.pictured: Image {
+        width: 100%;
+        height: 100%;
+        image-fit: cover;
+        source: root.app.picture;
+    }
+    if !root.pictured && root.app.mark != "": Logo {
+        size: 44px;
+        alone: true;
+        commands: root.app.mark;
+        tint: root.app.tint;
+    }
+    if !root.pictured && root.app.mark == "": Text {
+        width: parent.width - 10px;
+        height: parent.height - 10px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+        overflow: elide;
+        text: root.app.name;
+        font-size: 14px;
+        font-weight: 500;
+        color: Theme.text;
+    }
+    // A black icon has an edge too.
+    Rectangle {
+        border-radius: 22px;
+        border-width: 1px;
+        border-color: Theme.hair;
     }
 }
 
 component RoundKey inherits Rectangle {
-    in property <string> commands;
-    in property <color> ink: #0B0C0D;
     callback tapped();
+    // A finger is on it, or is not any more.
+    callback held(bool);
+    in property <bool> dark;
     width: 60px;
     height: 60px;
     border-radius: 30px;
-    background: touch.pressed ? Theme.t2 : Theme.text;
-    Path {
-        width: 26px;
-        height: 26px;
-        viewbox-width: 24;
-        viewbox-height: 24;
-        commands: root.commands;
-        fill: root.ink;
-    }
+    background: root.dark ? (touch.pressed ? Theme.t3 : #2A2B2FF2) : touch.pressed ? Theme.t2 : Theme.text;
+    @children
     touch := TouchArea {
         mouse-cursor: Theme.cursor;
         clicked => { root.tapped(); }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                root.held(true);
+            } else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
+                root.held(false);
+            }
+        }
     }
 }
 
-// The remote's home screen: what plays fills its upper half, or the time over a picture while nothing does, and under it is a
-// tile for each input.
+component Sign inherits Path {
+    in property <color> ink;
+    width: 26px;
+    height: 26px;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    fill: root.ink;
+}
+
+// The remote's home screen: what plays fills its upper half, or the time over a picture while nothing does. Under it may be a
+// line for what plays on another device, and then a tile for each input, app, the lights and the air conditioner.
 export component HomeTiles inherits Rectangle {
     in property <[Choice]> rows;
-    // The air conditioner's tile comes after them.
+    in property <[PinnedApp]> apps;
+    in property <bool> has-lights;
+    in property <bool> lit;
+    in property <string> lights;
     in property <bool> has-air;
     in property <bool> air-on;
     in property <string> air;
     in property <int> focused-row: -1;
     in property <string> time;
     in property <string> date;
+    // Something is on: its name, and the app in front there. Without `can-switch` nothing here turns it off.
+    in property <bool> on;
+    in property <bool> can-switch;
+    in property <string> on-name;
+    in property <string> on-app;
     // What plays, and its picture. Without a title nothing does.
     in property <string> title;
     in property <string> sub;
@@ -129,29 +192,44 @@ export component HomeTiles inherits Rectangle {
     in property <bool> has-length;
     in property <bool> paused;
     in property <color> accent;
+    // What plays on another device.
+    in property <string> other;
+    in property <string> other-place;
+    in property <image> other-picture;
+    in property <bool> other-paused;
+    in property <bool> other-leads;
     // The user's own picture, behind all of it while nothing plays.
     in property <Behind> behind;
     callback pick(int);
     callback open-playing();
     callback play-pause();
+    callback power(bool);
+    callback open-other();
+    callback play-pause-other();
 
     property <bool> plays: root.title != "";
     property <bool> pictured: root.behind.picture.width > 0;
     property <bool> has-picture: root.picture.width > 0 && root.picture.height > 0;
-    property <length> tiles-y: 478px;
-    property <length> pitch: 142px;
+    property <length> tiles-y: 484px;
+    property <length> pitch: 148px;
     property <length> column: (root.width - 24px) / 3;
-    property <int> count: root.rows.length + (root.has-air ? 1 : 0);
-    property <int> lines: ceil(root.count / 3);
+    property <int> of-lights: root.rows.length + root.apps.length;
+    property <int> of-air: root.of-lights + (root.has-lights ? 1 : 0);
+    property <int> lines: ceil((root.of-air + (root.has-air ? 1 : 0)) / 3);
     property <length> room: root.height - root.tiles-y;
     // Two rows are seen whole, and the first of a third: so the list goes on by whole rows.
     property <length> whole: root.room + max(0, root.lines - 2) * root.pitch;
+    // What is said of the hero makes room for the line of the other.
+    property <length> lift: root.other != "" ? 56px : 0px;
+    animate lift { duration: Theme.page-time; easing: Theme.page-easing; }
     background: Theme.bg;
     clip: true;
 
     function reveal() {
-        let line = max(0, floor(root.focused-row / 3));
-        list.content-y = clamp(-(line - 1) * root.pitch, root.room - root.whole, 0px);
+        if (root.focused-row >= 0) {
+            let line = floor(root.focused-row / 3);
+            list.content-y = clamp(-(line - 1) * root.pitch, root.room - root.whole, 0px);
+        }
     }
     changed focused-row => { root.reveal(); }
     init => { root.reveal(); }
@@ -187,23 +265,23 @@ export component HomeTiles inherits Rectangle {
         color: Theme.text;
     }
 
-    // What plays, with its picture from edge to edge.
-    if root.plays: Rectangle {
+    // What plays, with its picture from edge to edge; or what is on, by its name.
+    if root.plays || root.on: Rectangle {
         y: 0;
         height: 470px;
         clip: true;
-        background: root.has-picture && root.is-logo ? root.ground : #00000000;
-        if root.has-picture: Image {
+        background: root.plays && root.has-picture && root.is-logo ? root.ground : #00000000;
+        if root.plays && root.has-picture: Image {
             // A logo is clear of the lines under it.
-            y: root.is-logo ? 64px : 0px;
+            y: root.is-logo ? 64px - root.lift / 2 : 0px;
             width: parent.width;
             height: root.is-logo ? parent.width * root.picture.height / root.picture.width : parent.height;
             source: root.picture;
             image-fit: root.is-logo || root.picture.width > root.picture.height * 2.2 ? contain : cover;
             vertical-alignment: root.picture.height > root.picture.width ? top : center;
         }
-        Rectangle { y: 0; height: 130px; background: @linear-gradient(180deg, #000000B0 0%, #00000000 100%); }
-        Rectangle { y: parent.height * 0.4; height: parent.height * 0.6; background: @linear-gradient(180deg, #00000000 0%, #000000B0 52%, #000000 100%); }
+        if root.plays: Rectangle { y: 0; height: 130px; background: @linear-gradient(180deg, #000000B0 0%, #00000000 100%); }
+        if root.plays: Rectangle { y: parent.height * 0.4 - root.lift; height: parent.height - self.y; background: @linear-gradient(180deg, #00000000 0%, #000000B0 52%, #000000 100%); }
         TouchArea {
             mouse-cursor: Theme.cursor;
             clicked => {
@@ -211,42 +289,118 @@ export component HomeTiles inherits Rectangle {
                 root.open-playing();
             }
         }
+        // The keys at the right edge: the one for power, and before it the one to pause.
+        property <length> keys-x: parent.width - 24px - (root.can-switch ? 60px : 0px) - (root.can-switch && root.pauses ? 12px : 0px) - (root.pauses ? 60px : 0px);
+        property <length> words: self.keys-x - 28px - (root.can-switch || root.pauses ? 16px : 0px);
         Text {
             x: 28px;
-            y: 356px;
-            width: parent.width - 28px - 104px;
+            y: 356px - root.lift;
+            width: parent.words;
             height: 22px;
-            text: root.has-length && root.left != "" ? root.sub + (root.sub == "" ? "" : " · ") + root.left : root.sub;
+            // Of what says no more than its title, where it plays.
+            property <string> about: !root.plays ? (root.on-app == "" ? @tr("On") : root.on-app) : root.sub == "" ? root.on-name : root.sub;
+            text: self.about + (root.pauses && root.left != "" ? (self.about == "" ? "" : " · ") + root.left : "");
             font-size: 15px;
             color: Theme.text-dim;
             overflow: elide;
         }
         Text {
             x: 28px;
-            y: 380px;
-            width: parent.width - 28px - 104px;
+            y: 380px - root.lift;
+            width: parent.words;
             height: 40px;
-            text: root.title;
+            text: root.plays ? root.title : root.on-name;
             font-size: 30px;
             color: Theme.text;
             overflow: elide;
             vertical-alignment: center;
         }
-        if root.has-length: Rectangle {
+        if root.pauses: Rectangle {
             x: 28px;
-            y: 432px;
-            width: parent.width - 28px - 104px;
+            y: 432px - root.lift;
+            width: parent.words;
             height: 4px;
             border-radius: 2px;
             background: #F1F3F342;
             Rectangle { x: 0; width: parent.width * clamp(root.progress, 0, 1); border-radius: 2px; background: root.accent; }
         }
         // What has no length, as a channel nobody knows the programme of, cannot be paused.
-        if root.has-length: RoundKey {
-            x: parent.width - 24px - self.width;
-            y: 370px;
-            commands: root.paused ? Marks.play : Marks.pause;
+        if root.pauses: RoundKey {
+            x: parent.keys-x;
+            y: 372px - root.lift;
             tapped => { root.play-pause(); }
+            Sign { commands: root.paused ? Marks.play : Marks.pause; ink: #0B0C0D; }
+        }
+        if root.can-switch: RoundKey {
+            x: parent.width - 24px - self.width;
+            y: 372px - root.lift;
+            dark: true;
+            held(yes) => { root.power(yes); }
+            Glyph { size: 26px; commands: Icons.power; tint: Theme.text; }
+        }
+    }
+    property <bool> pauses: root.plays && root.has-length;
+
+    // What plays on another device.
+    if root.other != "": Rectangle {
+        x: 20px;
+        y: root.tiles-y - 76px;
+        width: root.width - 40px;
+        height: 60px;
+        border-radius: 18px;
+        background: other-touch.pressed ? Theme.raised-on : #1A1B1EF5;
+        other-touch := TouchArea {
+            mouse-cursor: Theme.cursor;
+            enabled: root.other-leads;
+            clicked => {
+                Fx.haptic(Haptic.select);
+                root.open-other();
+            }
+        }
+        Rectangle {
+            x: 8px;
+            width: 44px;
+            height: 44px;
+            border-radius: 10px;
+            clip: true;
+            background: Theme.raised-on;
+            if root.other-picture.width > 0: Image {
+                width: 100%;
+                height: 100%;
+                source: root.other-picture;
+                image-fit: cover;
+                vertical-alignment: root.other-picture.height > root.other-picture.width ? top : center;
+            }
+            if root.other-picture.width == 0: Sign { width: 20px; height: 20px; commands: Marks.play; ink: Theme.t2; }
+        }
+        Text {
+            x: 64px;
+            y: 10px;
+            width: parent.width - 64px - 68px;
+            overflow: elide;
+            text: root.other;
+            font-size: 16px;
+            font-weight: 500;
+            color: Theme.text;
+        }
+        Text {
+            x: 64px;
+            y: 32px;
+            width: parent.width - 64px - 68px;
+            overflow: elide;
+            text: root.other-place;
+            font-size: 14px;
+            color: Theme.text-dim;
+        }
+        TouchArea {
+            x: parent.width - self.width;
+            width: 64px;
+            mouse-cursor: Theme.cursor;
+            clicked => {
+                Fx.haptic(Haptic.select);
+                root.play-pause-other();
+            }
+            Sign { commands: root.other-paused ? Marks.play : Marks.pause; ink: Theme.text; }
         }
     }
 
@@ -257,24 +411,54 @@ export component HomeTiles inherits Rectangle {
         content-height: root.whole;
         interactive: root.whole > root.room;
         animate content-y { duration: Motion.list-scroll; easing: ease-out; }
-        for row[i] in root.rows: HomeTile {
-            x: 12px + mod(i, 3) * root.column;
-            y: 8px + floor(i / 3) * root.pitch;
+        pure function at-x(i: int) -> length { 12px + mod(i, 3) * root.column }
+        pure function at-y(i: int) -> length { 2px + floor(i / 3) * root.pitch }
+        for row[i] in root.rows: InputTile {
+            x: list.at-x(i);
+            y: list.at-y(i);
             width: root.column;
-            height: root.pitch - 4px;
+            height: root.pitch - 2px;
             choice: row;
             focused: i == root.focused-row;
             tapped => { root.pick(i); }
         }
-        if root.has-air: HomeTile {
-            x: 12px + mod(root.rows.length, 3) * root.column;
-            y: 8px + floor(root.rows.length / 3) * root.pitch;
+        for app[i] in root.apps: AppTile {
+            property <int> at: root.rows.length + i;
+            x: list.at-x(self.at);
+            y: list.at-y(self.at);
             width: root.column;
-            height: root.pitch - 4px;
-            choice: { label: @tr("Aircon"), dot: root.air-on ? Dot.up : Dot.none };
-            words: root.air;
-            focused: root.focused-row == root.rows.length;
-            tapped => { root.pick(root.rows.length); }
+            height: root.pitch - 2px;
+            app: app;
+            focused: self.at == root.focused-row;
+            tapped => { root.pick(self.at); }
+        }
+        if root.has-lights: HomeTile {
+            x: list.at-x(root.of-lights);
+            y: list.at-y(root.of-lights);
+            width: root.column;
+            height: root.pitch - 2px;
+            name: @tr("Lights");
+            state: root.lights;
+            focused: root.focused-row == root.of-lights;
+            tapped => { root.pick(root.of-lights); }
+            Glyph { size: 44px; commands: Icons.bulb; tint: root.lit ? #FFD479 : Theme.t2; }
+        }
+        if root.has-air: HomeTile {
+            x: list.at-x(root.of-air);
+            y: list.at-y(root.of-air);
+            width: root.column;
+            height: root.pitch - 2px;
+            name: @tr("Aircon");
+            state: root.air-on ? @tr("On") : "";
+            good: root.air-on;
+            focused: root.focused-row == root.of-air;
+            tapped => { root.pick(root.of-air); }
+            Text {
+                text: root.air == "" ? "–" : root.air;
+                font-size: 30px;
+                font-weight: 300;
+                color: root.air-on ? #8FE3FF : Theme.t2;
+            }
         }
     }
 }

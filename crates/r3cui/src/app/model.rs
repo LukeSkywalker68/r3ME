@@ -58,6 +58,7 @@ pub(crate) struct Model {
     pub seekable: bool,
     /// What there is beside the input's own screen.
     pub pages: Pages,
+    pub home: HomeScreen,
     /// The app in front on the input's screen slot, when it has one, and its logo.
     pub app: String,
     pub app_mark: Option<&'static marks::App>,
@@ -105,6 +106,34 @@ pub(crate) struct PinnedApp {
     /// As its box lists it.
     pub target: String,
     pub name: String,
+}
+
+/// What the home screen has beside the inputs.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct HomeScreen {
+    pub apps: Vec<HomeApp>,
+    /// What plays on another device.
+    pub other: Option<Other>,
+}
+
+/// An app that is pinned for a TV box, or for several.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct HomeApp {
+    /// The box it opens on, and how that lists it.
+    pub on: String,
+    pub target: String,
+    pub name: String,
+    /// The box by its name, where several have apps.
+    pub place: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Other {
+    pub title: String,
+    pub place: String,
+    pub paused: bool,
+    /// There is an input to go to for it.
+    pub leads: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

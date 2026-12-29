@@ -1,0 +1,239 @@
+import { Fx } from "../globals/fx.slint";
+import { Lamps } from "../globals/lamps.slint";
+import { Nav } from "../globals/nav.slint";
+import { Icons } from "../marks/icons.slint";
+import { Theme, Layout } from "../theme.slint";
+import { Haptic, Lamp, PageId } from "../types.slint";
+import { Layer } from "../widgets/layer.slint";
+import { LevelBar } from "../widgets/level-bar.slint";
+import { PageHeader } from "../widgets/page-header.slint";
+
+component Tab inherits Rectangle {
+    in property <string> name;
+    in property <bool> chosen;
+    callback tapped();
+    border-radius: 14px;
+    background: root.chosen ? Theme.text : #00000000;
+    Text {
+        text: root.name;
+        font-size: 17px;
+        color: root.chosen ? #0B0C0D : Theme.text;
+    }
+    TouchArea {
+        mouse-cursor: Theme.cursor;
+        clicked => { root.tapped(); }
+    }
+}
+
+// A colour to pick, with a ring while the lamp has it.
+component Swatch inherits Rectangle {
+    in property <color> tint;
+    in property <bool> chosen;
+    callback tapped();
+    Rectangle {
+        width: parent.width + 12px;
+        height: parent.height + 12px;
+        border-radius: 28px;
+        border-width: root.chosen ? 3px : 0px;
+        border-color: Theme.text;
+    }
+    Rectangle {
+        border-radius: 22px;
+        background: touch.pressed ? root.tint.darker(20%) : root.tint;
+    }
+    touch := TouchArea {
+        mouse-cursor: Theme.cursor;
+        clicked => {
+            Fx.haptic(Haptic.select);
+            root.tapped();
+        }
+    }
+}
+
+// One lamp: how bright it is, and its colours, whites and effects.
+export component LampPage inherits Layer {
+    page: PageId.lamp;
+    property <Lamp> lamp: Lamps.lamp;
+    // How far a white is along the scale of them, and the one that is so far.
+    pure function part-of(kelvin: int) -> float {
+        clamp((kelvin - root.lamp.warmest) / max(1, root.lamp.coldest - root.lamp.warmest), 0, 1)
+    }
+    pure function kelvin-at(x: length) -> int {
+        clamp(round((root.lamp.warmest + clamp((x - 32px) / (root.wide - 64px), 0, 1) * (root.lamp.coldest - root.lamp.warmest)) / 100) * 100, root.lamp.warmest, root.lamp.coldest)
+    }
+    PageHeader {
+        title: root.lamp.name;
+        action: Icons.power;
+        back => { Nav.back(); }
+        act => {
+            Fx.haptic(Haptic.select);
+            Lamps.switch(Lamps.at);
+        }
+    }
+    property <length> side: 24px;
+    property <length> wide: root.width - 2 * root.side;
+    property <length> top: Layout.header-y + Layout.header-h;
+    if root.lamp.dims: LevelBar {
+        x: root.side;
+        y: root.top;
+        width: root.wide;
+        height: 104px;
+        border-radius: 24px;
+        background: Theme.raised-hi;
+        level: root.lamp.level;
+        tint: root.lamp.tint;
+        set(to) => { Lamps.set-level(Lamps.at, to); }
+    }
+    Rectangle {
+        x: root.width - root.side - self.width - 22px;
+        y: root.top + 34px;
+        width: said.preferred-width + 28px;
+        height: 36px;
+        border-radius: 18px;
+        background: #0B0C0DCC;
+        said := Text {
+            text: root.lamp.word;
+            font-size: 19px;
+            color: Theme.text;
+        }
+    }
+
+    property <length> tabs-y: root.top + 126px;
+    if Lamps.tabs > 1: Rectangle {
+        x: root.side;
+        y: root.tabs-y;
+        width: root.wide;
+        height: 54px;
+        border-radius: 18px;
+        background: Theme.raised-hi;
+        HorizontalLayout {
+            padding: 4px;
+            if Lamps.has-tab(0): Tab { name: @tr("Colour"); chosen: Lamps.tab == 0; tapped => { Lamps.tab = 0; } }
+            if Lamps.has-tab(1): Tab { name: @tr("White"); chosen: Lamps.tab == 1; tapped => { Lamps.tab = 1; } }
+            if Lamps.has-tab(2): Tab { name: @tr("Effects"); chosen: Lamps.tab == 2; tapped => { Lamps.tab = 2; } }
+        }
+    }
+    property <length> body-y: Lamps.tabs > 1 ? root.tabs-y + 80px : root.tabs-y + 4px;
+
+    // Its colours, four to a row.
+    if Lamps.has-tab(0) && Lamps.tab == 0: Rectangle {
+        y: root.body-y;
+        height: 360px;
+        property <length> across: (root.wide + 16px) / 4;
+        for colour[i] in Lamps.colours: Swatch {
+            x: root.side + mod(i, 4) * parent.across;
+            y: floor(i / 4) * 120px;
+            width: parent.across - 16px;
+            height: 104px;
+            tint: colour;
+            chosen: root.lamp.colour == i;
+            tapped => { Lamps.set-colour(Lamps.at, i); }
+        }
+    }
+
+    // Its whites, from candles to an overcast sky.
+    if Lamps.has-tab(1) && Lamps.tab == 1: Rectangle {
+        y: root.body-y;
+        height: 360px;
+        Rectangle {
+            x: root.side;
+            y: 0;
+            width: root.wide;
+            height: 64px;
+            border-radius: 32px;
+            background: @linear-gradient(90deg, #FFC480 0%, #FFF3E2 52%, #D6E6FF 100%);
+            if root.lamp.white > 0: Rectangle {
+                x: 4px + root.part-of(root.lamp.white) * (parent.width - 64px);
+                width: 56px;
+                height: 56px;
+                border-radius: 28px;
+                border-width: 5px;
+                border-color: #0B0C0D;
+                background: #FFFFFF66;
+            }
+            TouchArea {
+                mouse-cursor: Theme.cursor;
+                property <int> last;
+                function pick() {
+                    if (root.kelvin-at(self.mouse-x) != self.last) {
+                        self.last = root.kelvin-at(self.mouse-x);
+                        Lamps.set-white(Lamps.at, self.last);
+                    }
+                }
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down) { self.last = 0; self.pick(); }
+                }
+                moved => { self.pick(); }
+            }
+        }
+        Text {
+            y: 82px;
+            width: root.width;
+            horizontal-alignment: center;
+            text: root.lamp.white > 0 ? root.lamp.white + " K" : "";
+            font-size: 17px;
+            color: Theme.text-dim;
+        }
+        property <length> across: (root.wide + 16px) / 4;
+        for white[i] in [
+            { name: @tr("Candle"), k: 2700, tint: #FFC480 },
+            { name: @tr("Evening"), k: 3200, tint: #FFD19F },
+            { name: @tr("Day"), k: 5000, tint: #FAF1E5 },
+            { name: @tr("Cold"), k: 6500, tint: #D6E6FF },
+        ]: Rectangle {
+            property <int> own: clamp(white.k, root.lamp.warmest, root.lamp.coldest);
+            x: root.side + i * parent.across;
+            y: 124px;
+            width: parent.across - 16px;
+            height: 140px;
+            Swatch {
+                y: 0;
+                height: 104px;
+                tint: white.tint;
+                chosen: root.lamp.white > 0 && abs(root.lamp.white - parent.own) < 60;
+                tapped => { Lamps.set-white(Lamps.at, parent.own); }
+            }
+            Text {
+                y: 116px;
+                width: 100%;
+                horizontal-alignment: center;
+                overflow: elide;
+                text: white.name;
+                font-size: 16px;
+                color: Theme.text-dim;
+            }
+        }
+    }
+
+    // What it does by itself, two to a row, by the lamp's own names.
+    if Lamps.has-tab(2) && Lamps.tab == 2: Flickable {
+        y: root.body-y - 4px;
+        width: root.width;
+        height: root.height - self.y;
+        property <length> across: (root.wide + 12px) / 2;
+        content-height: max(self.height, ceil(root.lamp.effects.length / 2) * 76px + 24px);
+        for effect[i] in root.lamp.effects: Rectangle {
+            x: root.side + mod(i, 2) * parent.across;
+            y: 4px + floor(i / 2) * 76px;
+            width: parent.across - 12px;
+            height: 64px;
+            border-radius: 18px;
+            background: i == root.lamp.effect ? Theme.text : effect-touch.pressed ? Theme.raised-on : Theme.raised-hi;
+            Text {
+                width: parent.width - 28px;
+                horizontal-alignment: center;
+                overflow: elide;
+                text: effect;
+                font-size: 17px;
+                color: i == root.lamp.effect ? #0B0C0D : Theme.text;
+            }
+            effect-touch := TouchArea {
+                mouse-cursor: Theme.cursor;
+                clicked => {
+                    Fx.haptic(Haptic.select);
+                    Lamps.set-effect(Lamps.at, i);
+                }
+            }
+        }
+    }
+}

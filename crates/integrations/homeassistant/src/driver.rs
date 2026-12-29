@@ -7,7 +7,7 @@ use r3cui_sdk::run::{follow, in_order};
 use crate::{AssistEvent, EndStage, EntityId, EntityState, HaConfig, HaHandle, HaService, HaState, Link, MediaPlayer, VoiceError, VoiceRun};
 use std::time::Duration;
 use std::collections::BTreeSet;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tokio::sync::watch;
 
 pub mod field {
@@ -15,6 +15,8 @@ pub mod field {
     pub const TOKEN: &str = "token";
     pub const SELF_SIGNED: &str = "self_signed";
     pub const AIRCON: &str = "aircon";
+    /// The lamps that are not to be listed, by their ids.
+    pub const NOT_LISTED: &str = "lights_left_out";
 }
 
 pub static SPEC: Spec = Spec {
@@ -26,6 +28,7 @@ pub static SPEC: Spec = Spec {
     fields: &[
         Field { key: field::URL, label: "Address", kind: FieldKind::Url, required: true, default: Some("http://homeassistant.local:8123") },
         Field { key: field::TOKEN, label: "Access token", kind: FieldKind::Secret, required: true, default: None },
+        Field { key: field::NOT_LISTED, label: "Lights", kind: FieldKind::AllBut(TargetKind::Light), required: false, default: None },
         Field { key: field::AIRCON, label: "Aircon", kind: FieldKind::Target(TargetKind::Climate), required: false, default: None },
         Field { key: field::SELF_SIGNED, label: "Allow self-signed certificate", kind: FieldKind::Toggle, required: false, default: None },
     ],
@@ -51,8 +54,27 @@ pub struct HomeAssistant {
     ha: HaHandle,
     status: watch::Receiver<Status>,
     /// Every entity some port reads, so one subscription covers them all.
-    watched: Mutex<BTreeSet<EntityId>>,
+    watched: Watched,
     climate: Option<ClimatePort>,
+    lights: LightsPort,
+}
+
+/// The entities some port reads.
+#[derive(Clone)]
+pub(crate) struct Watched {
+    ha: HaHandle,
+    all: Arc<Mutex<BTreeSet<EntityId>>>,
+}
+
+impl Watched {
+    pub(crate) fn add(&self, ids: impl IntoIterator<Item = EntityId>) {
+        let mut all = self.all.lock().unwrap();
+        let before = all.len();
+        all.extend(ids);
+        if all.len() > before {
+            self.ha.watch(all.iter().cloned().collect());
+        }
+    }
 }
 
 impl HomeAssistant {
@@ -65,14 +87,13 @@ impl HomeAssistant {
         let (status_tx, status) = watch::channel(Status::new(Health::Connecting));
         follow(ha.state(), status_tx, |s: &HaState| status_of(&s.link));
         let climate = aircon.map(|id| crate::climate::start(&ha, id));
-        Self { ha, status, watched: Mutex::new(watched), climate }
+        let watched = Watched { ha: ha.clone(), all: Arc::new(Mutex::new(watched)) };
+        let lights = crate::lights::start(&ha, watched.clone(), entry.ids(field::NOT_LISTED));
+        Self { ha, status, watched, climate, lights }
     }
 
     fn watch(&self, id: &EntityId) {
-        let mut watched = self.watched.lock().unwrap();
-        if watched.insert(id.clone()) {
-            self.ha.watch(watched.iter().cloned().collect());
-        }
+        self.watched.add([id.clone()]);
     }
 }
 
@@ -282,6 +303,10 @@ impl Driver for HomeAssistant {
 
     fn climate(&self) -> Option<ClimatePort> {
         self.climate.clone()
+    }
+
+    fn lights(&self) -> Option<LightsPort> {
+        Some(self.lights.clone())
     }
 
     fn activate(&self, target: &str) -> Option<ActivatePort> {

@@ -220,9 +220,23 @@ administrator of.
 
 ## Home screen
 
-Hold **Home** and there is a tile for each input or activity, with a green dot on the one that is on. Over them is what plays, with
-its picture, or the time while nothing does; a tap there leads back to Now Playing. **Menu > Home screen** changes to large
-cards instead, one under the other.
+The remote opens on its home screen: what plays with its picture, or the time while nothing does, and under it a tile for each of
+your activities or inputs, the apps you [pinned](#the-library-and-your-apps-a-swipe-away), the [lights](#lights) and the
+[aircon](#aircon). To have it open on Now Playing, as before, change **Menu > Opens on**.
+
+- **The keys stay with the TV.** The arrows, OK, Back and Home do on this screen what they do on Now Playing. A finger picks the
+  tiles. To pick one with the arrows, hold **Home**: a ring shows which it is. With nothing on, the arrows do so by themselves.
+- **A tap on what plays** leads to Now Playing. Next to it you pause it, and turn off what is on: hold that button, like the power
+  key.
+- **Another device that plays**, such as a player in the next room, has a line of its own. You pause it there, and a tap leads to
+  its activity or input, if it has one.
+- **An app** opens on the TV box it is pinned for. If that is not on, its activity starts first. An app you pinned for several
+  boxes has one tile: it opens on the one that is on.
+- After it was dark, the remote is on its home screen again. A library, a lamp or your apps stay for a minute, and settings as long
+  as you need.
+
+**Menu > Home screen** changes to large cards instead, one under the other. The remote opens on Now Playing then, and holding **Home**
+leads to them.
 
 ## The library and your apps, a swipe away
 
@@ -565,6 +579,19 @@ the temperature it is set to. Pick it under Integrations, Home Assistant, **Airc
 
 The tile opens its page: temperature, how it runs, the fan and the swing, as far as the device has them. **Up** and **Down** are
 warmer and cooler, **Left** and **Right** change how it runs, and **OK** turns it on and off. Several presses go out as one.
+
+## Lights
+
+The lights in [Home Assistant](https://www.home-assistant.io) have a tile on the [home screen](#home-screen), which says how many are
+on: Govee, Hue or any other `light` entity. There is nothing to set up beyond Home Assistant itself. To leave some out, open
+Integrations, Home Assistant, **Lights**, on the remote or in the browser.
+
+- A tap on the bulb turns a lamp on or off, a finger along its bar dims it, and its name opens its page, with its colours, its
+  whites and its own effects, as far as it has them.
+- **Film**, **Dinner** and **Bright** dim the lamps that are on, to 20, 45 and 100 percent. With none on they turn all of them on.
+  **Off** turns all off.
+- By the keys: **Up** and **Down** pick a lamp, **Left** and **Right** dim it, and **OK** turns it on and off. On a lamp's page **Up**
+  and **Down** dim it.
 
 ## Infrared
 
