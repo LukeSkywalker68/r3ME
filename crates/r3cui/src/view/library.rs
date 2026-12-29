@@ -14,7 +14,7 @@ use slint::{Model as _, VecModel};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ops::Range;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Rows given to the window over and under the highlighted one: more than it shows, so the wall can scroll to the next
 /// row before its titles change.
@@ -22,6 +22,8 @@ const ROWS_OVER: usize = 4;
 const ROWS_UNDER: usize = 9;
 /// Pictures fetched at a time. A server across the internet takes a while over each.
 const FETCHERS: usize = 4;
+/// One that could not be fetched, as while there was no net, is tried again after this long, and once more after this.
+const AGAIN: [Duration; 2] = [Duration::from_secs(10), Duration::from_secs(60)];
 /// Bytes of pictures kept for when they come back on screen: a poster is 83 KB, a card 74, a scene 536.
 const KEPT: usize = 20 << 20;
 
@@ -54,7 +56,7 @@ impl Wall {
         self.of = of.clone();
         let Some(lib) = next else {
             self.shown = None;
-            self.pictures.want(0, VecDeque::new());
+            self.pictures.want((0, 0), VecDeque::new());
             ui(&self.weak, |app| {
                 library_stage(&app, LibMode::Off);
                 scenes::off(&app);
@@ -67,7 +69,7 @@ impl Wall {
         let (list, pictures) = (lib.list.clone(), self.pictures.clone());
         let (at, notice, back) = (lib.focus, lib.notice.clone(), lib.back);
         // Before the rows are put up: what comes from here on is either there by then, or told to them.
-        self.pictures.want(lib.list.id, wanted(&lib.list, window.clone(), at));
+        self.pictures.want(which(&lib.list), wanted(&lib.list, window.clone(), at));
         ui(&self.weak, move |app| {
             put(&app, &list, window, &pictures, same_list, same_titles);
             let g = app.global::<Lib>();
@@ -117,6 +119,11 @@ struct Wanted {
     or: String,
 }
 
+/// Which list it is, and which reading of it: the places in it are good for that one alone.
+fn which(list: &LibraryList) -> (u64, u64) {
+    (list.id, list.revision)
+}
+
 /// How an entry's own picture is drawn.
 fn cut(look: Look) -> Cut {
     match look {
@@ -136,7 +143,7 @@ fn wanted(list: &LibraryList, window: Range<usize>, at: usize) -> VecDeque<Wante
     let (here, others) = near.split_at(near.len().min(1));
     let after = here.iter().flat_map(|i| (1..list.items[*i].scenes.len()).filter_map(|n| scene(*i, n)));
     let first = |i: &usize| scene(*i, 0);
-    here.iter().filter_map(first).chain(near.iter().map(entry)).chain(others.iter().filter_map(first)).chain(after).filter(|w| !w.url.is_empty()).collect()
+    here.iter().filter_map(first).chain(near.iter().map(entry)).chain(others.iter().filter_map(first)).chain(after).filter(|w| !w.url.is_empty() || !w.or.is_empty()).collect()
 }
 
 /// Gives the window its titles. Moving on within a list, the rows both windows have stay as they are.
@@ -165,9 +172,10 @@ fn put(app: &AppWindow, list: &LibraryList, window: Range<usize>, pictures: &Pic
             for i in kept.end..window.end {
                 rows.push(row(i));
             }
-            if !same_titles {
-                for i in kept {
-                    rows.set_row_data(i - window.start, row(i));
+            // One that still waits may have been left out, if its picture came while it was on its way to another.
+            for (n, i) in kept.map(|i| (i - window.start, i)) {
+                if !same_titles || rows.row_data(n).is_some_and(|row| row.awaited) {
+                    rows.set_row_data(n, row(i));
                 }
             }
             g.set_first(window.start as i32);
@@ -218,13 +226,15 @@ pub(super) struct Pictures(Arc<Mutex<Queue>>);
 
 #[derive(Default)]
 struct Queue {
-    /// The list the queue is for.
-    list: u64,
+    /// The list the queue is for, and which reading of it.
+    list: (u64, u64),
     want: VecDeque<Wanted>,
     /// The addresses being fetched: whoever else wants one of them waits for that.
     asked: HashSet<(Cut, String)>,
-    /// Those that lead nowhere. They are not tried again while the list is up.
-    gone: HashSet<(Cut, String)>,
+    /// Those that led nowhere, with when they may be tried again. `None` is not while the list is up.
+    gone: HashMap<(Cut, String), Option<Instant>>,
+    /// How often those failed that may be tried again.
+    failed: HashMap<(Cut, String), usize>,
     fetchers: usize,
     kept: HashMap<(Cut, String), LibraryPicture>,
     /// The kept ones, the longest unused first, and how much they take.
@@ -232,14 +242,25 @@ struct Queue {
     bytes: usize,
 }
 
-/// What a picture is known by: a signed address changes with every reading of its list, its path does not.
-pub(super) fn path(url: &str) -> &str {
-    url.split('?').next().unwrap_or(url)
+/// What a picture is known by: a signed address changes with every reading of its list, but only in what signs it. All else
+/// counts: the pictures of Plex differ in nothing but what comes after the `?`.
+pub(super) fn known_by(url: &str) -> String {
+    let Some((path, query)) = url.split_once('?') else { return url.to_string() };
+    let kept: Vec<&str> = query.split('&').filter(|part| !signs(part.split('=').next().unwrap_or_default())).collect();
+    if kept.is_empty() { path.to_string() } else { format!("{path}?{}", kept.join("&")) }
+}
+
+/// Whether this part of an address says until when it is good, and that it is: as Silo itself has them, and the usual stores.
+fn signs(name: &str) -> bool {
+    const NAMES: [&str; 11] = ["exp", "expires", "sig", "signature", "token", "token_path", "policy", "key-pair-id", "kid", "x-id", "hdnts"];
+    const BEGINNINGS: [&str; 3] = ["x-amz-", "x-goog-", "x-bz-"];
+    let name = name.to_ascii_lowercase();
+    NAMES.contains(&name.as_str()) || BEGINNINGS.iter().any(|b| name.starts_with(b))
 }
 
 fn key(cut: Cut, url: &str) -> (Cut, String) {
-    // The logos of a list of channels may differ in nothing but what comes after the path.
-    (cut, if cut == Cut::Logo { url } else { path(url) }.to_string())
+    // A provider may well tell the logos of its channels apart by a token.
+    (cut, if cut == Cut::Logo { url.to_string() } else { known_by(url) })
 }
 
 fn bytes(p: &LibraryPicture) -> usize {
@@ -249,25 +270,37 @@ fn bytes(p: &LibraryPicture) -> usize {
 impl Queue {
     /// Where the picture is to come from: the first of its addresses that is not known to lead nowhere.
     fn source(&self, cut: Cut, urls: [&str; 2]) -> Option<String> {
-        urls.into_iter().filter(|url| !url.is_empty()).map(str::to_string).find(|url| !self.gone.contains(&(cut, url.clone())))
+        let now = Instant::now();
+        let is_gone = |url: &String| self.gone.get(&(cut, url.clone())).is_some_and(|again| again.is_none_or(|again| again > now));
+        urls.into_iter().filter(|url| !url.is_empty()).map(str::to_string).find(|url| !is_gone(url))
     }
 
     fn source_of(&self, w: &Wanted) -> Option<String> {
         self.source(w.cut, [&w.url, &w.or])
     }
 
-    /// `url` was asked for `w`, of the list `of`, and led to this. Keeps it, and says who is to be told: all that waited for
-    /// it, or those that have to do without. Who has another address goes on to that.
-    fn done(&mut self, of: u64, w: Wanted, url: &str, picture: Option<&LibraryPicture>) -> Vec<Spot> {
-        self.asked.remove(&(w.cut, url.to_string()));
+    /// `url` was asked for `w`, of the list `of`, and led to this, or nowhere: for good, or for now. Keeps it, and says who is to
+    /// be told: all that waited for it, or those that have to do without. Who has another address goes on to that.
+    fn done(&mut self, of: (u64, u64), w: Wanted, url: &str, picture: Result<&LibraryPicture, bool>) -> Vec<Spot> {
+        let address = (w.cut, url.to_string());
+        self.asked.remove(&address);
+        // In another reading of the list it may have another place. What is still wanted is among those that wait by then.
         if self.list == of {
             self.want.push_front(w.clone());
         }
         match picture {
-            Some(picture) => self.keep(w.cut, url, picture.clone()),
-            None => drop(self.gone.insert((w.cut, url.to_string()))),
+            Ok(picture) => {
+                self.failed.remove(&address);
+                self.keep(w.cut, url, picture.clone());
+            }
+            Err(for_now) => {
+                let times = self.failed.entry(address.clone()).or_default();
+                let again = AGAIN.get(*times).filter(|_| for_now).map(|wait| Instant::now() + *wait);
+                *times += 1;
+                self.gone.insert(address, again);
+            }
         }
-        let is_through = |q: &Self, other: &Wanted| if picture.is_some() { other.cut == w.cut && q.source_of(other).as_deref() == Some(url) } else { q.source_of(other).is_none() };
+        let is_through = |q: &Self, other: &Wanted| if picture.is_ok() { other.cut == w.cut && q.source_of(other).as_deref() == Some(url) } else { q.source_of(other).is_none() };
         let (through, want): (Vec<_>, VecDeque<_>) = {
             let all = std::mem::take(&mut self.want).into_iter();
             all.fold((Vec::new(), VecDeque::new()), |(mut through, mut want), other| {
@@ -277,6 +310,15 @@ impl Queue {
         };
         self.want = want;
         through
+    }
+
+    /// What is here and wanted counts as just used.
+    fn is_kept(&mut self, cut: Cut, url: &str) -> bool {
+        let key = key(cut, url);
+        if let Some(used) = self.order.iter().position(|k| *k == key).and_then(|at| self.order.remove(at)) {
+            self.order.push_back(used);
+        }
+        self.kept.contains_key(&key)
     }
 
     fn keep(&mut self, cut: Cut, url: &str, picture: LibraryPicture) {
@@ -309,19 +351,25 @@ impl Pictures {
     }
 
     /// The picture at the first of these addresses that is here, and whether there is one to wait for.
-    fn here(&self, cut: Cut, urls: [&str; 2]) -> (Option<LibraryPicture>, bool) {
+    pub(super) fn here(&self, cut: Cut, urls: [&str; 2]) -> (Option<LibraryPicture>, bool) {
         let picture = urls.into_iter().find_map(|url| self.kept(cut, url));
         let awaited = picture.is_none() && self.queue().source(cut, urls).is_some();
         (picture, awaited)
     }
 
     /// What to fetch from here on, in place of what was still to come.
-    fn want(&self, list: u64, want: VecDeque<Wanted>) {
+    fn want(&self, list: (u64, u64), want: VecDeque<Wanted>) {
         let mut q = self.queue();
-        if q.list != list {
-            (q.list, q.gone) = (list, HashSet::new());
+        if q.list.0 != list.0 {
+            (q.gone, q.failed) = (HashMap::new(), HashMap::new());
         }
-        q.want = want.into_iter().filter(|w| q.source_of(w).is_some_and(|url| !q.kept.contains_key(&key(w.cut, &url)))).collect();
+        q.list = list;
+        // From the last one on, so that the nearest is the one used last.
+        let still: VecDeque<_> = want.into_iter().rev().filter(|w| q.source_of(w).is_some_and(|url| !q.is_kept(w.cut, &url))).collect();
+        // Where nothing answers it takes long to find that out, so what failed before comes last.
+        let failed = |w: &Wanted| q.source_of(w).is_some_and(|url| q.failed.contains_key(&(w.cut, url)));
+        let (again, first): (Vec<_>, Vec<_>) = still.into_iter().rev().partition(failed);
+        q.want = first.into_iter().chain(again).collect();
     }
 
     /// Fetches what is wanted on tokio's blocking pool, until nothing is.
@@ -337,15 +385,22 @@ impl Pictures {
             let (this, weak) = (self.clone(), weak.clone());
             tokio::task::spawn_blocking(move || {
                 while let Some((of, w, url)) = this.next() {
-                    let picture = crate::art::fetch_image(&url).map_err(|e| tracing::debug!("library picture {}: {e:#}", crate::art::shown(&url))).ok().map(|img| w.cut.pixels(&img));
+                    let fetch = || {
+                        crate::art::fetch_image(&url).map(|img| w.cut.pixels(&img)).map_err(|e| {
+                            tracing::debug!("library picture {}: {e:#}", crate::art::shown(&url));
+                            crate::art::may_come(&e)
+                        })
+                    };
+                    // It may have come for another meanwhile.
+                    let picture = this.kept(w.cut, &url).map_or_else(fetch, Ok);
                     let (list, spots) = {
                         let mut q = this.queue();
-                        (q.list, q.done(of, w, &url, picture.as_ref()))
+                        (q.list, q.done(of, w, &url, picture.as_ref().map_err(|for_now| *for_now)))
                     };
                     let queue = this.clone();
                     ui(&weak, move |app| {
                         if queue.queue().list == list {
-                            spots.into_iter().for_each(|spot| arrived(&app, spot, picture.clone()));
+                            spots.into_iter().for_each(|spot| arrived(&app, spot, picture.clone().ok()));
                         }
                     });
                 }
@@ -355,7 +410,7 @@ impl Pictures {
 
     /// The next one to fetch, with the list it is of and where it is; `None` ends the fetcher that asks. What waits for an
     /// address that is being fetched is told by the one that does.
-    fn next(&self) -> Option<(u64, Wanted, String)> {
+    fn next(&self) -> Option<((u64, u64), Wanted, String)> {
         let mut q = self.queue();
         let next = q.want.iter().enumerate().find_map(|(i, w)| Some((i, q.source_of(w).filter(|url| !q.asked.contains(&(w.cut, url.clone())))?)));
         let Some((w, url)) = next.and_then(|(i, url)| Some((q.want.remove(i)?, url))) else {
@@ -668,11 +723,28 @@ pub(super) mod tests {
         assert_eq!(want.iter().map(|w| w.spot).collect::<Vec<_>>(), [5, 6, 3, 7, 2, 8, 1, 0].map(Spot::Entry), "and none for a title without one");
         let posters = Pictures::default();
         posters.queue().keep(Cut::Wall, "https://x/6.webp?sig=old", LibraryPicture::new(1, 1));
-        posters.want(7, want.clone());
+        posters.want((7, 0), want.clone());
         let next = |p: &Pictures| p.next().map(|(_, w, _)| w.spot);
         assert_eq!(next(&posters), Some(Spot::Entry(5)));
-        posters.want(7, want);
+        posters.want((7, 0), want);
         assert_eq!(next(&posters), Some(Spot::Entry(3)), "5 is on its way, 6 is here under an older signature");
+    }
+
+    #[test]
+    fn pictures_that_differ_after_the_question_mark_are_others() {
+        let plex = |i: usize| format!("http://plex.test/photo/:/transcode?width=300&height=450&minSize=1&url=%2Flibrary%2F{i}%2Fthumb&X-Plex-Token=secret");
+        let list = LibraryList { id: 1, revision: 0, heading: String::new(), count: String::new(), look: Look::Posters, items: (0..60).map(|i| LibraryItem { poster: plex(i), ..Default::default() }).collect() };
+        let posters = Pictures::default();
+        posters.want((1, 0), wanted(&list, 0..30, 0));
+        let all: Vec<String> = (0..60).map(plex).collect();
+        let there: Vec<&str> = all.iter().map(String::as_str).collect();
+        assert_eq!(fetched(&posters, &there).0.len(), 30);
+        posters.want((1, 0), wanted(&list, 30..60, 30));
+        assert_eq!(fetched(&posters, &there).0.len(), 30, "each has its own");
+        assert_eq!(posters.kept(Cut::Wall, &plex(41)).map(|p| p.width()), Some(42));
+        for (signed, known) in [("a.webp?exp=1&sig=b", "a.webp"), ("a?X-Amz-Date=1&X-Amz-Signature=b&x-id=GetObject", "a"), ("a?token=b&expires=1&width=300", "a?width=300"), ("a?tag=b", "a?tag=b"), ("a", "a")] {
+            assert_eq!(known_by(signed), known);
+        }
     }
 
     /// Rows of channels, each with the addresses of its logo.
@@ -689,7 +761,7 @@ pub(super) mod tests {
         while let Some((of, w, url)) = p.next() {
             // As wide as its place among them says.
             let picture = there.iter().position(|t| *t == url).map(|n| LibraryPicture::new(n as u32 + 1, 1));
-            let spots = p.queue().done(of, w, &url, picture.as_ref());
+            let spots = p.queue().done(of, w, &url, picture.as_ref().ok_or(false));
             told.extend(spots.into_iter().map(|spot| (spot, picture.as_ref().map(|p| p.width()))));
             asked.push(url);
         }
@@ -700,54 +772,107 @@ pub(super) mod tests {
     fn channels_that_share_a_logo_all_get_it() {
         let list = channels(1, &[("a", ""), ("a", ""), ("b", ""), ("a", "")]);
         let logos = Pictures::default();
-        logos.want(1, wanted(&list, 0..4, 0));
+        logos.want((1, 0), wanted(&list, 0..4, 0));
         // One is on its way as the user goes on, and more rows want it.
         let (of, w, url) = logos.next().unwrap();
-        logos.want(1, wanted(&list, 0..4, 1));
+        logos.want((1, 0), wanted(&list, 0..4, 1));
         logos.queue().fetchers = 2;
         assert_eq!(logos.next().map(|(_, w, _)| w.url).as_deref(), Some("b"), "nobody else asks for it meanwhile");
         assert!(logos.next().is_none() && logos.queue().fetchers == 1, "they are told by the one that does");
-        let mut spots = logos.queue().done(of, w, &url, Some(&LibraryPicture::new(1, 1)));
+        let mut spots = logos.queue().done(of, w, &url, Ok(&LibraryPicture::new(1, 1)));
         spots.sort_by_key(|s| format!("{s:?}"));
         spots.dedup();
         assert_eq!(spots, [0, 1, 3].map(Spot::Entry));
         assert!(!logos.here(Cut::Logo, ["a", ""]).1);
         // The list goes while one is on its way, and the next list has it too.
-        logos.want(2, wanted(&channels(2, &[("c", "")]), 0..1, 0));
+        logos.want((2, 0), wanted(&channels(2, &[("c", "")]), 0..1, 0));
         let (of, w, url) = logos.next().unwrap();
-        logos.want(3, wanted(&channels(3, &[("x", ""), ("c", "")]), 0..2, 0));
-        assert_eq!(logos.queue().done(of, w, &url, Some(&LibraryPicture::new(1, 1))), [Spot::Entry(1)], "in the place it has there");
+        logos.want((3, 0), wanted(&channels(3, &[("x", ""), ("c", "")]), 0..2, 0));
+        assert_eq!(logos.queue().done(of, w, &url, Ok(&LibraryPicture::new(1, 1))), [Spot::Entry(1)], "in the place it has there");
     }
 
     #[test]
     fn an_address_that_leads_nowhere_leaves_each_channel_its_other_one() {
         let list = channels(1, &[("dead", "one"), ("dead", "two"), ("dead", ""), ("dead", "gone")]);
         let logos = Pictures::default();
-        logos.want(1, wanted(&list, 0..4, 0));
+        logos.want((1, 0), wanted(&list, 0..4, 0));
         let (asked, told) = fetched(&logos, &["one", "two"]);
         assert_eq!(asked, ["dead", "one", "two", "gone"], "each once");
         let of = |i: usize| told.iter().filter(|(spot, _)| *spot == Spot::Entry(i)).map(|(_, picture)| *picture).collect::<Vec<_>>();
         assert_eq!([0, 1, 2, 3].map(of), [vec![Some(1)], vec![Some(2)], vec![None], vec![None]]);
         let here = |urls| { let (picture, awaited) = logos.here(Cut::Logo, urls); (picture.map(|p| p.width()), awaited) };
         assert_eq!((here(["dead", "one"]), here(["dead", "two"]), here(["dead", ""])), ((Some(1), false), (Some(2), false), (None, false)));
-        logos.want(1, wanted(&list, 0..4, 0));
+        logos.want((1, 0), wanted(&list, 0..4, 0));
         assert_eq!(fetched(&logos, &[]).0, [""; 0], "nothing is asked for again");
-        logos.want(2, wanted(&list, 0..4, 0));
+        logos.want((2, 0), wanted(&list, 0..4, 0));
         assert_eq!(fetched(&logos, &["dead"]).0, ["dead"], "but with another list, and one that is here is not");
-        assert_eq!((here(["l?of=a", ""]), key(Cut::Logo, "l?of=a") == key(Cut::Logo, "l?of=b"), key(Cut::Wall, "p?sig=a") == key(Cut::Wall, "p?sig=b")), ((None, true), false, true));
+        assert_eq!((here(["l?of=a", ""]), key(Cut::Logo, "l?token=a") == key(Cut::Logo, "l?token=b")), ((None, true), false));
+    }
+
+    #[test]
+    fn a_net_that_was_away_does_not_leave_the_rows_bare() {
+        let list = channels(1, &[("a", ""), ("b", "c")]);
+        let logos = Pictures::default();
+        logos.queue().fetchers = 20;
+        let fails = |for_now: bool| {
+            logos.want((1, 0), wanted(&list, 0..1, 0));
+            let (of, w, url) = logos.next()?;
+            logos.queue().done(of, w, &url, Err(for_now));
+            Some(logos.queue().gone[&(Cut::Logo, url)].map(|again| again.saturating_duration_since(Instant::now()).as_secs() + 1))
+        };
+        let time_goes_by = || logos.queue().gone.values_mut().for_each(|again| *again = again.map(|_| Instant::now()));
+        for wait in AGAIN {
+            assert_eq!(fails(true), Some(Some(wait.as_secs())));
+            assert_eq!(fails(true), None, "not before that");
+            time_goes_by();
+        }
+        assert_eq!((fails(true), { time_goes_by(); fails(true) }), (Some(None), None), "and not for ever");
+        // While it is tried again, the others come first.
+        logos.want((2, 0), wanted(&list, 0..1, 0));
+        let (of, w, url) = logos.next().unwrap();
+        logos.queue().done(of, w, &url, Err(true));
+        time_goes_by();
+        logos.want((2, 0), wanted(&list, 0..2, 0));
+        assert_eq!(logos.queue().want.iter().map(|w| w.url.as_str()).collect::<Vec<_>>(), ["b", "a"]);
+        // Not there at all is never tried again, and who has another address goes on to it.
+        logos.want((3, 0), wanted(&list, 1..2, 1));
+        let (of, w, url) = logos.next().unwrap();
+        assert_eq!((url.as_str(), logos.queue().done(of, w, "b", Err(false))), ("b", vec![]));
+        assert_eq!(logos.next().map(|(_, _, url)| url).as_deref(), Some("c"));
+    }
+
+    #[test]
+    fn a_picture_on_its_way_finds_its_title_when_the_list_is_read_again() {
+        let logos = Pictures::default();
+        logos.want((1, 0), wanted(&channels(1, &[("a", ""), ("slow", ""), ("b", "")]), 0..3, 1));
+        let (of, w, url) = logos.next().unwrap();
+        assert_eq!(url, "slow");
+        logos.want((1, 1), wanted(&channels(1, &[("a", ""), ("b", ""), ("slow", "")]), 0..3, 1));
+        assert_eq!(logos.queue().done(of, w, &url, Ok(&LibraryPicture::new(1, 1))), [Spot::Entry(2)], "where it is now, and not where it was");
+        // And one whose title has gone goes to nobody.
+        logos.want((1, 1), wanted(&channels(1, &[("late", "")]), 0..1, 0));
+        let (of, w, url) = logos.next().unwrap();
+        logos.want((1, 2), wanted(&channels(1, &[("a", "")]), 0..1, 0));
+        assert_eq!(logos.queue().done(of, w, &url, Ok(&LibraryPicture::new(1, 1))), []);
     }
 
     #[test]
     fn a_picture_that_had_to_go_is_fetched_again() {
         let list = channels(1, &[("a", "")]);
         let logos = Pictures::default();
-        logos.want(1, wanted(&list, 0..1, 0));
+        logos.want((1, 0), wanted(&list, 0..1, 0));
         assert_eq!(fetched(&logos, &["a"]).0, ["a"]);
         for i in 0..KEPT / (3 << 20) + 1 {
             logos.queue().keep(Cut::Wall, &format!("{i}"), LibraryPicture::new(1024, 1024));
         }
-        logos.want(1, wanted(&list, 0..1, 0));
+        logos.want((1, 0), wanted(&list, 0..1, 0));
         assert_eq!(fetched(&logos, &["a"]).0, ["a"]);
+        // What is wanted again and again is not what has to go.
+        for i in 0..KEPT / (3 << 20) + 1 {
+            logos.queue().keep(Cut::Wall, &format!("again {i}"), LibraryPicture::new(1024, 1024));
+            logos.want((1, 0), wanted(&list, 0..1, 0));
+        }
+        assert_eq!(fetched(&logos, &["a"]).0, [""; 0]);
     }
 
     #[test]

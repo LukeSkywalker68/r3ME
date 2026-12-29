@@ -307,6 +307,10 @@ impl List {
     }
 
     fn put(&mut self, words: &[String], address: &str, off: usize) {
+        // Without its "light", Light TV would be what every TV is.
+        if off > 0 && without(words, NO_NAME).is_empty() {
+            return;
+        }
         let (name, kind) = (words.concat(), Kind::of(words));
         let entry = |off| Entry { address: address.into(), off, kind };
         if !name.is_empty() && self.named.get(&name).is_none_or(|had| had.off > off) {
@@ -490,6 +494,8 @@ mod tests {
             ("BBC World News", "international/bbc-world-news-int.png"),
             ("Heart of Asia", ""),
             ("TV 11", ""),
+            ("East TV", ""),
+            ("TV HD", ""),
             ("", ""),
         ] {
             assert_eq!(found(name, Some("Philippines")), logo, "{name}");

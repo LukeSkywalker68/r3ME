@@ -22,8 +22,10 @@ Channels have their logos, and the channel keys go where you want, however quick
 - **Live TV:** However quickly you press the channel keys, the TV goes to the channel you stop at. Before, a Shield took the numbers of the channels in between for one long number, and an Apple TV could go too far.
 - **Live TV:** When you go to another TV or another app while a channel is changing, nothing more is typed there.
 - **Live TV:** On an Apple TV the app's list of channels goes away also after you press OK twice.
-- **Local TV:** The digits of a channel no longer run into those of the channel before.
+- **Local TV:** The digits of a channel no longer run into those of the channel before, and no other key ends up among them.
+- **Plex:** Each title has its own poster, however far down the library it is. Before, all titles past the first screen or two could show one and the same.
 - **Library:** In a long library the pictures are there again when you go back up. Before, the first ones stayed away once some 240 others had been shown.
+- **Library:** Pictures that could not be fetched, as when the remote had just woken and its Wi-Fi was not back yet, are tried again while you browse.
 - **Web page:** Where a setting works by itself while it is empty, the web page says Automatic, as the remote does, also for the Group of Live TV.
 
 ## 0.16.0 (30 December 2026)

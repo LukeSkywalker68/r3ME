@@ -65,6 +65,8 @@ struct Going {
     from: Option<usize>,
     /// When all the keys for it were pressed; `None` until they are.
     pressed: Option<Instant>,
+    /// It is there already, though not all of them are known to be pressed.
+    is_there: bool,
     until: Instant,
     /// It came out elsewhere once, and was led on from there.
     led_on: bool,
@@ -91,8 +93,12 @@ impl Way {
         self.wanted.as_ref().map(|w| w.to).or_else(|| self.going.as_ref().map(|g| g.to)).or(tv.at)
     }
 
-    /// Whether a change is under way.
-    pub fn is_going(&self) -> bool {
+    /// Whether there is still something to be done, for which the TV has to be looked at.
+    pub fn is_busy(&self) -> bool {
+        self.is_going() || self.put_away.is_some()
+    }
+
+    fn is_going(&self) -> bool {
         self.wanted.is_some() || self.going.is_some()
     }
 
@@ -111,7 +117,7 @@ impl Way {
         let from = self.target(tv).unwrap_or(to);
         let (first, last) = self.going.as_ref().and_then(|g| g.passes).unwrap_or((from, from));
         self.told += 1;
-        self.going = Some(Going { to, from: tv.at, pressed: Some(now), until: now + FOLLOWS_WITHIN, led_on: false, passes: Some((first.min(to), last.max(to))) });
+        self.going = Some(Going { to, from: tv.at, pressed: Some(now), is_there: false, until: now + FOLLOWS_WITHIN, led_on: false, passes: Some((first.min(to), last.max(to))) });
         true
     }
 
@@ -124,6 +130,9 @@ impl Way {
         let going = self.going.take();
         let matters = going.is_some();
         self.going = going.filter(|_| went).map(|going| Going { pressed: Some(now), until: now + ARRIVES_WITHIN, ..going });
+        if self.going.take_if(|g| g.is_there).is_some() {
+            self.clear_the_picture(now);
+        }
         matters
     }
 
@@ -132,9 +141,13 @@ impl Way {
         let (at, going) = (tv.at?, self.going.as_mut()?);
         let is_early = tv.digits && going.pressed.is_none_or(|pressed| now < pressed + NUMBER_TAKES);
         if going.to == at {
-            self.going = None;
-            self.typing.take_if(|_| !is_early);
-            self.put_away = self.list_up.then(|| now + SETTLES);
+            // One that is led through its list gets its keys to the end first: another OK among them would pick a channel.
+            going.is_there = !tv.digits && going.pressed.is_none();
+            if !going.is_there {
+                self.going = None;
+                self.typing.take_if(|_| !is_early);
+                self.clear_the_picture(now);
+            }
             return None;
         }
         if let Some((first, last)) = going.passes {
@@ -151,7 +164,10 @@ impl Way {
         match (self.wanted.is_some(), tv.digits || led_on) {
             // From here it goes on to that one.
             (true, _) => None,
-            (false, true) => Some(Order::Say(ELSEWHERE)),
+            (false, true) => {
+                self.clear_the_picture(now);
+                Some(Order::Say(ELSEWHERE))
+            }
             // An app that opens its list with the first press comes out one off. From here the way is known.
             (false, false) => Some(self.tune(to, tv, now, true)),
         }
@@ -164,8 +180,10 @@ impl Way {
             let is_there = tv.at == Some(over.to);
             let tells = tv.at.is_some() || over.from.is_some();
             if is_there {
-                self.put_away = self.list_up.then(|| now + SETTLES);
+                self.clear_the_picture(now);
             } else if over.passes.is_none() && self.wanted.is_none() && tells {
+                // Nobody knows what an OK would do there.
+                self.list_up = false;
                 return Some(Order::Say(STAYED));
             }
         }
@@ -175,7 +193,7 @@ impl Way {
                 return Some(self.tune(wanted.to, tv, now, false));
             }
             // It is there already.
-            self.put_away = self.list_up.then(|| now + SETTLES);
+            self.clear_the_picture(now);
         }
         self.put_away.take_if(|at| *at <= now && self.wanted.is_none() && self.going.is_none())?;
         self.list_up = false;
@@ -203,13 +221,18 @@ impl Way {
     fn tune(&mut self, to: usize, tv: Tv, now: Instant, led_on: bool) -> Order {
         self.told += 1;
         let until = now + TOLD_WITHIN;
-        self.going = Some(Going { to, from: tv.at, pressed: None, until, led_on, passes: None });
+        self.going = Some(Going { to, from: tv.at, pressed: None, is_there: false, until, led_on, passes: None });
         if tv.digits {
             self.typing = Some(until);
         } else {
-            (self.list_up, self.put_away) = (true, None);
+            // It is not led anywhere while nobody knows from where.
+            (self.list_up, self.put_away) = (self.list_up || tv.at.is_some(), None);
         }
         Order::Tune { id: self.told, to, steps: tv.at.map(|at| to as i32 - at as i32) }
+    }
+
+    fn clear_the_picture(&mut self, now: Instant) {
+        self.put_away = self.list_up.then(|| now + SETTLES);
     }
 
     /// From when on the TV can be told something else: a number is at its end, or steps can be counted from where it is.
@@ -500,6 +523,28 @@ mod tests {
         assert!(way.told(2, false, later) && !way.is_going() && !way.told(2, false, later));
         way.pick(6, later);
         assert!(matches!(way.next(tv, later), Some(Order::Tune { id: 3, .. })));
+    }
+
+    #[test]
+    fn no_ok_goes_out_that_could_pick_a_channel() {
+        let (now, led) = (Instant::now(), Tv { digits: false, by_keys: false, at: Some(1) });
+        // The TV says it is there while it is still being led: there are two channels of that name.
+        let mut way = Way::default();
+        way.pick(21, now);
+        assert!(matches!(way.next(led, now), Some(Order::Tune { id: 1, steps: Some(20), .. })));
+        let there = Tv { at: Some(21), ..led };
+        assert_eq!((way.heard(there, now + SETTLES), way.next(there, now + SETTLES * 3)), (None, None));
+        way.told(1, true, now + SETTLES * 4);
+        assert_eq!(way.next(there, now + SETTLES * 4), None);
+        assert!(way.is_busy() && !way.is_going(), "its list has yet to go");
+        assert_eq!((way.next(there, now + SETTLES * 5), way.is_busy()), (Some(Order::PutAway), false));
+        // It could not be led, as nobody knew from where: there is no list to put away.
+        let mut way = Way::default();
+        way.pick(4, now);
+        assert!(matches!(way.next(Tv { at: None, ..led }, now), Some(Order::Tune { steps: None, .. })));
+        way.told(1, false, now);
+        way.pick(1, now);
+        assert_eq!((way.next(led, now), way.next(led, now + SETTLES * 2)), (None, None));
     }
 
     #[test]

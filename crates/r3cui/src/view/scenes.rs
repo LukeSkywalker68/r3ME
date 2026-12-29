@@ -2,7 +2,7 @@
 //! over as the highlight moves on. All of it on the UI thread.
 
 use crate::art::{Cut, LibraryPicture};
-use crate::view::library::{path, Pictures};
+use crate::view::library::{known_by, Pictures};
 use crate::view::screen::Screen;
 use crate::{AppWindow, Lib, LibMode, PageId, Pages, Sys};
 use r3cui_sdk::api::{LibraryList, Scene};
@@ -33,7 +33,7 @@ thread_local!(static SHOW: RefCell<Show> = RefCell::default());
 pub(super) fn highlight(app: &AppWindow, list: &LibraryList, at: usize, pictures: &Pictures) {
     SHOW.with_borrow_mut(|show| {
         let scenes = list.items.get(at).map(|e| e.scenes.clone()).unwrap_or_default();
-        let same = show.of == Some((list.id, at)) && show.scenes.iter().map(|s| path(&s.picture)).eq(scenes.iter().map(|s| path(&s.picture)));
+        let same = show.of == Some((list.id, at)) && show.scenes.iter().map(|s| known_by(&s.picture)).eq(scenes.iter().map(|s| known_by(&s.picture)));
         (show.scenes, show.pictures) = (scenes, pictures.clone());
         if same {
             // At most a line says something else.
@@ -96,10 +96,11 @@ impl Show {
     fn go(&mut self, app: &AppWindow, n: usize) {
         self.at = n;
         self.tell(app);
-        let here = self.scenes.get(n).map(|s| self.pictures.kept(Cut::Scene, &s.picture));
-        self.awaited = matches!(here, Some(None));
-        if !self.awaited {
-            put_up(app, here.flatten());
+        // One that leads nowhere is not waited for.
+        let (picture, awaited) = self.scenes.get(n).map_or((None, false), |s| self.pictures.here(Cut::Scene, [&s.picture, ""]));
+        self.awaited = awaited;
+        if !awaited {
+            put_up(app, picture);
         }
     }
 

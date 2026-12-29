@@ -111,7 +111,7 @@ impl LocalTv {
         let names = channels.iter().map(|c| c.name.clone()).collect::<Vec<_>>();
         let country = entry.text(COUNTRY).filter(|c| !c.is_empty());
         let search = (!names.is_empty()).then(|| search(names, country, move |logos| drop(found.send_replace(logos))));
-        let brain = Brain { name: entry.text(NAME).unwrap_or_else(|| SPEC.name.into()), channels, logos, _search: search, presses: infrared.presses.clone(), stage, list: LISTS.fetch_add(1, Ordering::Relaxed) << 32, revision: 0, focus: 0, on: None, typed: None, before: None, wanted: None, free_at: tokio::time::Instant::now(), listed: true, menu: None };
+        let brain = Brain { name: entry.text(NAME).unwrap_or_else(|| SPEC.name.into()), channels, logos, _search: search, out: in_order(infrared.presses.clone()), stage, list: LISTS.fetch_add(1, Ordering::Relaxed) << 32, revision: 0, focus: 0, on: None, typed: None, before: None, wanted: None, free_at: tokio::time::Instant::now(), listed: true, menu: None };
         tokio::spawn(brain.run(keys, intents));
         Self { infrared, remote, ui }
     }
@@ -124,7 +124,7 @@ struct Brain {
     logos: watch::Receiver<Vec<Option<Logo>>>,
     /// Looks as long as this is here.
     _search: Option<Search>,
-    presses: mpsc::UnboundedSender<Press>,
+    out: mpsc::UnboundedSender<Out>,
     stage: watch::Sender<Stage>,
     list: u64,
     revision: u64,
@@ -141,6 +141,33 @@ struct Brain {
     /// The list is up, rather than what is on.
     listed: bool,
     menu: Option<Instant>,
+}
+
+/// A key for the box.
+enum Out {
+    Key(String),
+    /// One of a number: nothing comes sooner after it than the next digit.
+    Digit(char),
+}
+
+/// Sends what it is given one after the other, so that no key ends up among the digits of a number.
+fn in_order(presses: mpsc::UnboundedSender<Press>) -> mpsc::UnboundedSender<Out> {
+    let (out, mut all) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        while let Some(next) = all.recv().await {
+            let (key, wait) = match next {
+                Out::Key(key) => (key, Duration::ZERO),
+                Out::Digit(d) => (format!("digit_{d}"), BETWEEN_DIGITS),
+            };
+            if presses.send(Press { key, at: Instant::now() }).is_err() {
+                return;
+            }
+            if !wait.is_zero() {
+                tokio::time::sleep(wait).await;
+            }
+        }
+    });
+    out
 }
 
 impl Brain {
@@ -169,7 +196,7 @@ impl Brain {
     }
 
     fn send(&self, id: &str) {
-        let _ = self.presses.send(Press { key: id.into(), at: Instant::now() });
+        let _ = self.out.send(Out::Key(id.into()));
     }
 
     /// It is shown at once, and sent when nobody presses on, and the box is through with the number before.
@@ -182,20 +209,12 @@ impl Brain {
 
     fn type_number(&mut self) {
         let Some((to, channel)) = self.wanted.take().and_then(|(to, _)| Some((to, self.channels.get(to)?))) else { return };
-        let digits: Vec<String> = channel.number.chars().filter(char::is_ascii_digit).map(|d| format!("digit_{d}")).collect();
+        let digits: Vec<char> = channel.number.chars().filter(char::is_ascii_digit).collect();
         self.free_at = tokio::time::Instant::now() + BETWEEN_DIGITS * digits.len().saturating_sub(1) as u32 + NUMBER_ENDS;
         if self.typed != Some(to) {
             (self.before, self.typed) = (self.typed, Some(to));
         }
-        let presses = self.presses.clone();
-        tokio::spawn(async move {
-            for (n, key) in digits.into_iter().enumerate() {
-                if n > 0 {
-                    tokio::time::sleep(BETWEEN_DIGITS).await;
-                }
-                let _ = presses.send(Press { key, at: Instant::now() });
-            }
-        });
+        digits.into_iter().for_each(|d| drop(self.out.send(Out::Digit(d))));
     }
 
     fn key(&mut self, key: RemoteKey) {
@@ -343,7 +362,7 @@ mod tests {
         let (stage, intents, ui) = port(Stage::default());
         let (remote, keys) = mpsc::unbounded_channel();
         let logos = watch::channel(vec![Some(Logo { address: "http://x/first.png".into(), is_own: true })]).1;
-        let brain = Brain { name: "Aerial TV".into(), channels: channels(list), logos, _search: None, presses, stage, list: 0, revision: 0, focus: 0, on: None, typed: None, before: None, wanted: None, free_at: tokio::time::Instant::now(), listed: true, menu: None };
+        let brain = Brain { name: "Aerial TV".into(), channels: channels(list), logos, _search: None, out: in_order(presses), stage, list: 0, revision: 0, focus: 0, on: None, typed: None, before: None, wanted: None, free_at: tokio::time::Instant::now(), listed: true, menu: None };
         tokio::spawn(brain.run(keys, intents));
         (remote, ui, pressed)
     }
@@ -400,6 +419,16 @@ mod tests {
         assert_eq!(next(&mut pressed, 2).await, ["digit_0", "digit_2"], "two presses are one way to go");
         remote.send(RemoteKey::Previous).unwrap();
         assert_eq!(next(&mut pressed, 3).await, ["digit_5", "digit_0", "digit_1"], "the last one sent before, not the one passed");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn no_key_ends_up_among_the_digits_of_a_number() {
+        let (remote, _ui, mut pressed) = set("A2Z 11.01");
+        remote.send(RemoteKey::Select).unwrap();
+        assert_eq!(next(&mut pressed, 1).await, ["digit_1"]);
+        remote.send(RemoteKey::Menu).unwrap();
+        remote.send(RemoteKey::Down).unwrap();
+        assert_eq!(next(&mut pressed, 5).await, ["digit_1", "digit_0", "digit_1", "menu", "down"]);
     }
 
     #[tokio::test(start_paused = true)]

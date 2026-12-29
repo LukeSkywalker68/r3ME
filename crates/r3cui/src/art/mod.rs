@@ -92,6 +92,15 @@ pub(crate) fn fetch_image(url: &str) -> anyhow::Result<image::DynamicImage> {
     Ok(image::load_from_memory(&bytes)?)
 }
 
+/// Whether a picture that could not be fetched may well be there another time: there was no net, or its server had enough to do.
+pub(crate) fn may_come(e: &anyhow::Error) -> bool {
+    match e.downcast_ref::<ureq::Error>() {
+        Some(ureq::Error::Status(status, _)) => *status == 429 || *status >= 500,
+        Some(ureq::Error::Transport(_)) => true,
+        None => e.is::<std::io::Error>(),
+    }
+}
+
 /// The one at `or`, if there is such an address, where `url` leads to none.
 pub(crate) fn fetch_image_or(url: &str, or: &str) -> anyhow::Result<image::DynamicImage> {
     match fetch_image(url) {

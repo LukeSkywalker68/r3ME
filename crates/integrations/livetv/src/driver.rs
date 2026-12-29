@@ -238,6 +238,8 @@ impl Brain {
         loop {
             self.look_at_box();
             self.go_on();
+            // That may have been the last there was to do.
+            self.look_at_box();
             self.ask();
             self.show();
             let due = self.due();
@@ -364,7 +366,7 @@ impl Brain {
 
     /// Looks at the box while somebody looks here, or wants to know what is open there.
     fn look_at_box(&mut self) {
-        let wanted = (self.shown || self.looks || self.way.is_going()).then(|| self.watched()).flatten();
+        let wanted = (self.shown || self.looks || self.way.is_busy()).then(|| self.watched()).flatten();
         let holds = self.look.as_ref().is_some_and(|(id, l)| wanted.as_ref().is_some_and(|w| w.id == *id) && l.stage.has_changed().is_ok());
         if !holds {
             if self.look.as_ref().is_some_and(|(id, _)| wanted.as_ref().is_none_or(|w| w.id != *id)) {
@@ -862,6 +864,25 @@ mod tests {
             tokio::time::sleep(NUMBER_ENDS + GATHER).await;
             assert!(set.the_box.tuned().is_empty(), "nothing is typed into {leaves}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_change_comes_to_its_end_in_the_dark_too() {
+        let mut set = set().await;
+        set.the_box.digits.store(false, std::sync::atomic::Ordering::Relaxed);
+        set.tell(UiIntent::Browse(true));
+        set.tell(UiIntent::Shown(true));
+        set.the_box.plays("", "US: Two", "");
+        set.library(|l| on(l) == Some("2")).await;
+        set.tell(UiIntent::Focus(3));
+        set.tell(UiIntent::Select);
+        assert_eq!(set.tuned().await, [(4, Some(2))]);
+        set.tell(UiIntent::Shown(false));
+        tokio::time::sleep(GATHER).await;
+        set.the_box.plays("", "US: Four", "");
+        tokio::time::sleep(SETTLES * 4).await;
+        assert_eq!(*set.the_box.pressed.lock().unwrap(), [RemoteKey::Select], "the app's list goes, though nobody looks at the remote");
+        assert_eq!(set.the_box.stage.receiver_count(), 0, "and then nobody looks at the TV any more");
     }
 
     #[tokio::test]
