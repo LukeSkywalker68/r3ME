@@ -17,7 +17,7 @@ async fn main() {
     let tv = FakeAppleTv::start_with(FakeOptions { addr: format!("127.0.0.1:{port}"), ..FakeOptions::default() }).await;
     println!("FakeAppleTv on 127.0.0.1:{port}");
     let artwork = std::env::args().nth(2).map(|path| std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}")));
-    tv.play(FakePlaying { title: "Big Buck Bunny".into(), app: "com.apple.TVWatchList".into(), total_seconds: 596.0, position_seconds: 60.0, paused: false, artwork });
+    tv.play(FakePlaying { title: "Big Buck Bunny".into(), app: "com.apple.TVWatchList".into(), total_seconds: 596.0, position_seconds: 60.0, paused: false, artwork, ..Default::default() });
     let mut paused = false;
     let mut code = tv.code();
     let mut seen = (0, 0, 0, tv.attention());

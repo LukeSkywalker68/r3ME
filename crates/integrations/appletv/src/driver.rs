@@ -1,7 +1,9 @@
 //! The Apple TV driver, on r3cui's own client (`crates/integrations/appletv`): the box's buttons in an input's remote slot, what
 //! it is playing on its screen slot, and its sleep and wake as global power.
 
+use crate::playing::{Playing, SPOTIFY};
 use crate::{connect, AppleTvHandle, Credentials, Endpoint, HidCommand, Link, MediaCommand, TvState, CODE_LEN};
+use lookup::Songs;
 use r3cui_sdk::api::*;
 use r3cui_sdk::infrared::Answer;
 use r3cui_sdk::run::follow;
@@ -10,6 +12,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
 use tokio::sync::{mpsc, watch};
+use tokio::time::Instant;
 
 pub mod field {
     pub const HOST: &str = "host";
@@ -54,6 +57,10 @@ const OPEN_WITHIN: Duration = Duration::from_secs(30);
 const HURRY: Duration = Duration::from_secs(1);
 /// A connection that has died shows it this soon after a link was sent over it.
 const HOLDS: Duration = Duration::from_millis(1500);
+/// So long what Spotify says of a new song is waited for, while the picture of the one before stays on the screen.
+const PATIENCE: Duration = Duration::from_secs(3);
+/// After so long without a connection, as while the remote slept, the app that was open last may have been left long ago.
+const FORGOTTEN: Duration = Duration::from_secs(600);
 
 pub struct AppleTv {
     /// The box, once it can be spoken to.
@@ -352,15 +359,15 @@ struct Front {
     app: Option<String>,
     /// The one that plays, or has paused, which is told with it.
     plays: Option<(String, bool)>,
-    /// The connection was lost since that was told.
-    was_away: bool,
+    /// Since when the connection is lost, if it was since that was told.
+    away: Option<Instant>,
 }
 
 impl Front {
-    fn seen(&mut self, s: &TvState) {
+    fn seen(&mut self, s: &TvState, now: Instant) {
         // Without a connection nothing is known to have changed.
         if s.link != Link::Up {
-            self.was_away = true;
+            self.away.get_or_insert(now);
             return;
         }
         if s.on() == Some(false) {
@@ -372,13 +379,16 @@ impl Front {
         if !s.told {
             return;
         }
+        if self.away.is_some_and(|since| now.saturating_duration_since(since) >= FORGOTTEN) {
+            self.app = None;
+        }
         let plays = s.playing.as_ref().and_then(|p| Some((p.app.clone()?, p.paused)));
-        let goes_on = |had_paused: bool, paused: bool| self.was_away && had_paused && !paused;
+        let goes_on = |had_paused: bool, paused: bool| self.away.is_some() && had_paused && !paused;
         let is_news = |(app, paused): &&(String, bool)| self.plays.as_ref().is_none_or(|(old, had_paused)| old != app || goes_on(*had_paused, *paused));
         if let Some((app, _)) = plays.as_ref().filter(is_news) {
             self.app = Some(app.clone());
         }
-        (self.plays, self.was_away) = (plays, false);
+        (self.plays, self.away) = (plays, None);
     }
 
     fn opened(&mut self, what: Opened) {
@@ -391,17 +401,23 @@ impl Front {
 
 /// Keeps the stage.
 async fn show(mut state: watch::Receiver<TvState>, mut opened: mpsc::UnboundedReceiver<Opened>, stage: watch::Sender<Stage>) {
-    let mut front = Front::default();
+    let (mut front, mut songs) = (Front::default(), Songs::default());
+    let mut patience = Instant::now();
     loop {
         let now = {
             let s = state.borrow_and_update();
-            front.seen(&s);
-            stage_of(&s, front.app.as_deref())
+            front.seen(&s, Instant::now());
+            if s.playing.as_ref().and_then(song_at_spotify).is_some_and(|song| songs.ask(song, "", lookup::at_spotify)) {
+                patience = Instant::now() + PATIENCE;
+            }
+            stage_of(&s, front.app.as_deref(), &songs, Instant::now() < patience)
         };
         stage.send_if_modified(|s| std::mem::replace(s, now.clone()) != now);
         tokio::select! {
             r = state.changed() => if r.is_err() { return },
             Some(what) = opened.recv() => front.opened(what),
+            () = songs.answered(), if songs.is_asking() => {}
+            () = tokio::time::sleep_until(patience), if songs.is_asking() && Instant::now() < patience => {}
             () = stage.closed() => return,
         }
     }
@@ -409,26 +425,45 @@ async fn show(mut state: watch::Receiver<TvState>, mut opened: mpsc::UnboundedRe
 
 /// What is playing while the box is awake, under the name of the app playing it, and the app in `front` where that is
 /// another one, or nothing plays: it may have been left since. The picture travels as a `data:` address: the box hands
-/// over the image itself, not somewhere to fetch it.
-fn stage_of(s: &TvState, front: Option<&str>) -> Stage {
+/// over the image itself, not somewhere to fetch it. A song in Spotify has what that says of it, in `songs`, for which it
+/// `waits` a while: its app may give a picture of its own for each of them.
+fn stage_of(s: &TvState, front: Option<&str>, songs: &Songs, waits: bool) -> Stage {
     let Some(playing) = s.playing.as_ref().filter(|_| s.on() != Some(false)) else { return Stage { front: front.map(str::to_string), ..Stage::default() } };
     let app = playing.app.as_deref().map(|id| App { id: id.into(), name: app_name(id) });
-    let is_music = playing.app.as_deref().is_some_and(|id| MUSIC.contains(&id));
+    let is_episode = playing.identifier.as_ref().is_some_and(|i| i.starts_with("spotify:episode:"));
+    let is_music = playing.app.as_deref().is_some_and(|id| MUSIC.contains(&id)) && !is_episode;
+    let song = song_at_spotify(playing);
+    let poster_pending = waits && song.is_some_and(|song| songs.is_asking_about(song));
+    let said = song.and_then(|song| songs.said(song)).cloned().unwrap_or_default();
+    // Else nobody says whose it is.
+    let artist = said.artist.unwrap_or_default();
+    let subtitle = match &app {
+        _ if poster_pending => String::new(),
+        Some(app) if artist.is_empty() => app.name.clone(),
+        _ => artist.clone(),
+    };
+    let is_own_cover = said.cover.is_some();
     let media = Media {
-        subtitle: app.as_ref().map(|a| a.name.clone()).unwrap_or_default(),
+        subtitle,
         paused: playing.paused,
         position: playing.position,
         measured_at: playing.measured_at,
         total: playing.total,
         seekable: true,
-        poster: playing.artwork.as_deref().map(data_address).unwrap_or_default(),
-        // Nobody says whose it is.
-        song: is_music.then(Song::default),
-        poster_in_doubt: is_music && playing.is_former,
+        poster: said.cover.or_else(|| playing.artwork.as_deref().map(data_address)).unwrap_or_default(),
+        // The cover Spotify has for the very song is right, whoever it is by.
+        song: (is_music && !(is_own_cover && artist.is_empty())).then(|| Song { artist, album: String::new() }),
+        poster_in_doubt: is_music && !is_own_cover && (playing.is_former || song.is_some()),
+        poster_pending,
         ..Media::titled(&playing.title)
     };
     let front = front.filter(|front| playing.app.as_deref() != Some(*front)).map(str::to_string);
     Stage { media: Some(media), app, front, ..Stage::default() }
+}
+
+/// What Spotify calls the song that plays, if it is one of its.
+fn song_at_spotify(playing: &Playing) -> Option<&str> {
+    playing.identifier.as_deref().filter(|identifier| identifier.starts_with("spotify:track:"))
 }
 
 const DATA_PREFIX: &str = "data:image;base64,";
@@ -448,7 +483,7 @@ fn data_address(image: &[u8]) -> String {
 }
 
 /// Those that play songs, whose cover may be looked for by their name.
-const MUSIC: &[&str] = &["com.spotify.client", "com.aspiro.TIDAL"];
+const MUSIC: &[&str] = &[SPOTIFY, "com.aspiro.TIDAL"];
 
 /// What plays from another device: no app to open.
 const AIRPLAY: &str = "com.apple.TVAirPlay";
@@ -465,7 +500,7 @@ const APPS: &[(&str, &str)] = &[
     ("com.amazon.aiv.AIVApp", "Prime Video"),
     ("com.wbd.stream", "HBO Max"),
     ("com.plexapp.plex", "Plex"),
-    ("com.spotify.client", "Spotify"),
+    (SPOTIFY, "Spotify"),
     ("com.aspiro.TIDAL", "TIDAL"),
     ("tv.twitch", "Twitch"),
     ("org.jellyfin.swiftfin", "Jellyfin"),
@@ -627,7 +662,7 @@ mod tests {
         let d = driver(&tv, &credentials).await;
         let mut stage = d.ui().unwrap().view.clone();
         assert_eq!(*stage.borrow(), Stage::default());
-        tv.play(FakePlaying { title: "Severance".into(), app: "com.apple.TVWatchList".into(), total_seconds: 3000.0, position_seconds: 60.0, paused: false, artwork: Some(b"Man".to_vec()) });
+        tv.play(FakePlaying { title: "Severance".into(), app: "com.apple.TVWatchList".into(), total_seconds: 3000.0, position_seconds: 60.0, paused: false, artwork: Some(b"Man".to_vec()), ..Default::default() });
         until(&mut stage, |s| s.media.is_some()).await;
         let shown = stage.borrow().clone();
         let media = shown.media.unwrap();
@@ -651,7 +686,7 @@ mod tests {
         let (tv, credentials) = paired().await;
         let d = driver(&tv, &credentials).await;
         let mut stage = d.ui().unwrap().view.clone();
-        let play = |app: &str, title: &str, picture: &[u8]| tv.play(FakePlaying { title: title.into(), app: app.into(), total_seconds: 165.0, position_seconds: 1.0, paused: false, artwork: Some(picture.to_vec()) });
+        let play = |app: &str, title: &str, picture: &[u8]| tv.play(FakePlaying { title: title.into(), app: app.into(), total_seconds: 165.0, position_seconds: 1.0, paused: false, artwork: Some(picture.to_vec()), ..Default::default() });
         for (app, title, picture, is_music, in_doubt) in [
             ("com.spotify.client", "Midnight Sun", &b"one"[..], true, false),
             ("com.spotify.client", "Sports car", b"one", true, true),
@@ -665,13 +700,67 @@ mod tests {
         }
     }
 
+    /// Something that has played for a second, in an app and with what that calls it.
+    fn plays(app: &str, title: &str, identifier: &str) -> TvState {
+        let playing = Playing { title: title.into(), app: Some(app.into()), identifier: Some(identifier.into()), paused: false, position: Duration::from_secs(1), measured_at: std::time::Instant::now(), total: Duration::from_millis(219_500), artwork: Some(b"Man"[..].into()), is_former: false };
+        TvState { link: Link::Up, attention: Some(Attention::Awake), playing: Some(playing), told: true }
+    }
+
+    #[tokio::test]
+    async fn a_song_in_spotify_has_the_cover_and_the_artist_that_spotify_says() {
+        fn never(_: &str, _: &str) -> Result<lookup::AtSpotify, lookup::NoAnswer> {
+            Err(lookup::NoAnswer)
+        }
+        const SONG: &str = "spotify:track:0m2bl5wAuJ";
+        let (tv, mut songs) = (plays(SPOTIFY, "Oye Como Va", SONG), Songs::default());
+        let shown = |songs: &Songs, waits: bool| stage_of(&tv, None, songs, waits).media.unwrap();
+        let parts = |m: Media| (m.subtitle, m.poster, m.song.map(|s| s.artist), m.poster_in_doubt, m.poster_pending);
+        songs.ask(SONG, "", never);
+        assert_eq!(parts(shown(&songs, true)), (String::new(), data_address(b"Man"), Some(String::new()), true, true), "there is more to come");
+        let nothing = ("Spotify".to_string(), data_address(b"Man"), Some(String::new()), true, false);
+        assert_eq!(parts(shown(&songs, false)), nothing, "that takes too long: it is looked for by its name, as its app may have the same picture for every video");
+        songs.answered().await;
+        assert_eq!(parts(shown(&songs, true)), nothing, "there is no answer");
+        let cover = "https://i.example/cover".to_string();
+        let mut says = |cover: Option<&String>, artist: Option<&str>| {
+            songs = Songs::default();
+            songs.tell(SONG, Some(lookup::AtSpotify { cover: cover.cloned(), artist: artist.map(str::to_string) }));
+            parts(shown(&songs, true))
+        };
+        assert_eq!(says(Some(&cover), Some("Santana")), ("Santana".into(), cover.clone(), Some("Santana".into()), false, false));
+        assert_eq!(says(Some(&cover), None), ("Spotify".into(), cover.clone(), None, false, false), "it is the right one all the same");
+        assert_eq!(says(None, Some("Santana")), ("Santana".into(), data_address(b"Man"), Some("Santana".into()), true, false));
+        for (app, identifier) in [(SPOTIFY, "spotify:episode:6f4mUfjnJhgUP8L06ZlOhG"), ("com.apple.TVWatchList", "film-1")] {
+            let media = stage_of(&plays(app, "Up", identifier), None, &songs, true).media.unwrap();
+            assert_eq!((media.song, media.poster_in_doubt, media.poster_pending, media.poster), (None, false, false, data_address(b"Man")), "{identifier}");
+        }
+    }
+
+    #[test]
+    fn an_app_that_was_open_before_the_remote_slept_for_long_may_have_been_left() {
+        let (now, away) = (Instant::now(), TvState { link: Link::Down, ..TvState::default() });
+        let idle = TvState { playing: None, ..plays("", "", "") };
+        let after = |minutes: u64, s: &TvState| {
+            let mut front = Front::default();
+            front.seen(&idle, now);
+            front.opened(Opened::App("emby.media.emby-tvos".into()));
+            front.seen(&away, now);
+            // It is tried again and again.
+            front.seen(&away, now + Duration::from_secs(60 * minutes - 1));
+            front.seen(s, now + Duration::from_secs(60 * minutes));
+            front.app
+        };
+        assert_eq!((after(9, &idle).as_deref(), after(10, &idle)), (Some("emby.media.emby-tvos"), None));
+        assert_eq!(after(60, &plays("com.plexapp.plex", "Up", "")).as_deref(), Some("com.plexapp.plex"));
+    }
+
     #[tokio::test]
     async fn the_app_in_front_is_the_one_opened_from_here_or_the_one_that_began_to_play_since() {
         let (tv, credentials) = paired().await;
         let d = driver(&tv, &credentials).await;
         let mut stage = d.ui().unwrap().view.clone();
         let open = |app: &str| d.activate(&format!("app.{app}")).unwrap().send(Activate).unwrap();
-        let plays = |app: &str, title: &str| tv.play(FakePlaying { title: title.into(), app: app.into(), total_seconds: 100.0, position_seconds: 1.0, paused: false, artwork: None });
+        let plays = |app: &str, title: &str| tv.play(FakePlaying { title: title.into(), app: app.into(), total_seconds: 100.0, position_seconds: 1.0, paused: false, ..Default::default() });
         open("com.plexapp.plex");
         assert_eq!(until(&mut stage, |s| s.front.is_some()).await, Stage { front: Some("com.plexapp.plex".into()), ..Stage::default() }, "nothing plays in it yet");
         plays("com.spotify.client", "A song");
@@ -697,7 +786,7 @@ mod tests {
         let (tv, credentials) = paired().await;
         let d = driver(&tv, &credentials).await;
         let mut stage = d.ui().unwrap().view.clone();
-        let paused = |app: &str| tv.play(FakePlaying { title: "Up".into(), app: app.into(), total_seconds: 100.0, position_seconds: 1.0, paused: true, artwork: None });
+        let paused = |app: &str| tv.play(FakePlaying { title: "Up".into(), app: app.into(), total_seconds: 100.0, position_seconds: 1.0, paused: true, ..Default::default() });
         paused("com.plexapp.plex");
         until(&mut stage, |s| s.media.is_some()).await;
         assert_eq!(d.open_app("app.org.siloserver.silo").unwrap().await, Ok(()));

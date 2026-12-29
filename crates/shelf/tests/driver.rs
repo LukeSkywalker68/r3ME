@@ -8,7 +8,7 @@ use shelf::http::Error;
 use shelf::server::{Link, Opens, Player, Playing, Stream};
 use shelf::testing::{episode, film, FakeBox, FakeServer, FAKE};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::watch;
 
 struct On {
@@ -652,16 +652,42 @@ async fn a_server_tells_whether_its_app_is_open_on_the_tv_in_use() {
     let idle = |who: &str, name: &str, address: &str| Player { address: address.into(), playing: None, ..of(who, name, 1) };
     server.state().players = vec![idle("Bob", "Apple TV", "203.0.113.7"), idle("Ann", "SHIELD", "192.0.2.28")];
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert!(!stage.borrow().open, "somebody else's TV of that name, and one's own other one");
+    assert!(stage.borrow().open.is_none(), "somebody else's TV of that name, and one's own other one");
     server.state().players.push(idle("Bob", "Living room", "192.0.2.29"));
-    until(&mut stage, |s| s.open).await;
+    until(&mut stage, |s| s.open.is_some()).await;
     ui.send(UiIntent::Look(false));
     server.state().players.clear();
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert!(stage.borrow().open, "as it was when it was last looked for");
+    assert!(stage.borrow().open.is_some(), "as it was when it was last looked for");
     ui.send(UiIntent::Look(true));
-    until(&mut stage, |s| !s.open).await;
+    until(&mut stage, |s| s.open.is_none()).await;
     assert!(stage.borrow().library.is_none() && stage.borrow().media.is_none(), "none of it is on the screen");
+
+    // A server may list an app long after it was left, and others that only play from it.
+    let used = |ago: u64| Some(Instant::now() - Duration::from_secs(ago));
+    let there = |ago: u64, by_another: bool| Player { used: used(ago), by_another, ..idle("Ann", "Living room", "192.0.2.29") };
+    let look_at = |player: Player| {
+        server.state().players = vec![player];
+        ui.send(UiIntent::Look(false));
+        ui.send(UiIntent::Look(true));
+    };
+    for left in [there(301, false), there(1, true)] {
+        look_at(left);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(stage.borrow().open, None);
+    }
+    let playing = Player { playing: of("Ann", "Living room", 1).playing, ..there(301, false) };
+    for open in [playing, there(200, false), there(100, false), there(5, false)] {
+        let (at, before) = (open.used.unwrap(), stage.borrow().open);
+        look_at(open);
+        let now = until(&mut stage, |s| s.open != before).await.open.unwrap();
+        assert!(now.max(at) - now.min(at) < Duration::from_secs(1), "when it was last used");
+    }
+    // The same by another count.
+    let before = stage.borrow().open;
+    look_at(there(2, false));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(stage.borrow().open, before);
 }
 
 #[tokio::test]

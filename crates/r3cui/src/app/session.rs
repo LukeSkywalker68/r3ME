@@ -670,13 +670,16 @@ impl Session<'_> {
 
     /// Fetch the artwork whenever what's playing changes: the poster, and behind it the item's backdrop (the poster
     /// again when it has none), blurred. A song that comes without a cover, or with one that may not be its own, gets the one
-    /// found for it. Without either the screen takes the colour of the app that plays it. What is still to come is waited for.
+    /// found for it, and the name of its artist with that where nobody says it. Without either the screen takes the colour of
+    /// the app that plays it. What is still to come is waited for.
     fn sync_poster(&mut self, weak: &slint::Weak<AppWindow>, media: Option<&Media>, app: Option<&marks::App>) {
-        if media.is_some_and(|m| m.poster_pending) {
-            return;
-        }
         let now = Artwork::of(media, app);
         if now == self.front.artwork {
+            return;
+        }
+        // Whose the song before was says nothing of this one.
+        ui(weak, |app| app.global::<Playback>().set_found_artist(slint::SharedString::default()));
+        if media.is_some_and(|m| m.poster_pending) {
             return;
         }
         let (song, in_doubt) = (media.and_then(song_of), media.is_some_and(|m| m.poster_in_doubt));
@@ -690,7 +693,9 @@ impl Session<'_> {
             let given = fetch(&url);
             // One whose address leads nowhere has none, and what is wide is a still of the song's video.
             let is_cover = given.as_ref().is_some_and(|p| !in_doubt && !(song.is_some() && crate::art::is_still(p)));
+            let is_nobodys = song.as_ref().is_some_and(|(_, song, _)| song.artist.is_empty());
             let found = song.filter(|(_, song, _)| !is_cover || song.artist.is_empty()).and_then(|(title, song, length)| cover::find(&title, &song, length));
+            let artist = found.as_ref().filter(|_| is_nobodys).and_then(|cover| cover.artist.clone()).unwrap_or_default();
             let found = found.filter(|cover| cover.is_sure || !is_cover).and_then(|cover| fetch(&cover.address));
             let (poster, fanart) = (found.or(given), fetch(&fanart));
             let backdrop = fanart.as_ref().or(poster.as_ref()).map(backdrop_pixels);
@@ -701,6 +706,7 @@ impl Session<'_> {
                     return;
                 }
                 set_poster_accent(&app, tint);
+                app.global::<Playback>().set_found_artist(artist.into());
                 app.global::<Playback>().set_poster(poster.map(slint::Image::from_rgba8).unwrap_or_default());
                 app.global::<Playback>().set_backdrop(backdrop.map(slint::Image::from_rgba8).unwrap_or_default());
             });

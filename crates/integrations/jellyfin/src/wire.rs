@@ -88,7 +88,10 @@ wire!(Session {
     user_name: String,
     /// Who watches along.
     additional_users: Vec<SessionUser>,
+    /// The app: "Emby for Apple TV", "Infuse-Direct".
     client: String,
+    /// When it last asked the server for anything: "2026-12-28T23:57:06.1234567Z".
+    last_activity_date: String,
     device_id: String,
     device_name: String,
     /// Where the server hears it from, sometimes with a port.

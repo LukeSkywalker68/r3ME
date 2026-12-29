@@ -5,6 +5,9 @@ export global Playback {
     in property <bool> staged;
     in property <string> title;
     in property <string> sub;
+    // Whose song it is, where the device does not say and it was found out with the cover.
+    in property <string> found-artist;
+    out property <string> under: root.found-artist == "" ? root.sub : root.found-artist;
     in property <string> viewer;
     in property <image> poster;
     in property <bool> demo-poster;

@@ -10,6 +10,7 @@ use shelf::http::{escape, Result};
 use shelf::server::{Command, Link, Opens, Player, Playing, Server, Stream, Where};
 use shelf::title::{home, season, seasons, tile, whole, Card, Contents, Place, Title};
 use shelf::words::{count, named};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 
@@ -127,7 +128,8 @@ impl Library {
         Ok(self.titles(&page.items))
     }
 
-    fn player(&self, s: Session) -> Player {
+    /// The app of a session, as it is `now` by the server's clock.
+    fn player(&self, s: Session, now: f64) -> Player {
         let playing = s.now_playing_item.as_ref().map(|item| {
             let streams = |kind: &str| item.media_streams.iter().filter(|m| m.kind == kind).map(stream).collect::<Vec<_>>();
             let (audio, subtitles) = (streams("Audio"), streams("Subtitle"));
@@ -144,6 +146,8 @@ impl Library {
             mine: users().any(|(id, _)| is_same(id, &me)),
             viewers: users().map(|(_, name)| name.clone()).filter(|n| !n.is_empty()).collect(),
             near: false,
+            by_another: !is_its_own(self.api.flavour(), &s.client),
+            used: seconds(&s.last_activity_date).and_then(|at| Instant::now().checked_sub(Duration::try_from_secs_f64((now - at).max(0.0)).ok()?)),
             is_tv: is_tv(&s.client, &s.device_name),
             starts: s.supports_remote_control && takes_video,
             obeys: s.supports_remote_control,
@@ -174,6 +178,28 @@ fn is_tv(client: &str, device: &str) -> bool {
     const TVS: [&str; 11] = ["tv", "roku", "webos", "tizen", "samsung", "kodi", "xbox", "shield", "theater", "infuse", "chromecast"];
     let named = |text: &str| TVS.iter().any(|w| text.to_lowercase().contains(w));
     named(client) || named(device)
+}
+
+/// Whether it is the server's own app. Others sign in to the server as well, by names of their own: Infuse, VidHub.
+fn is_its_own(flavour: Flavour, client: &str) -> bool {
+    let named = |name: &str| client.to_lowercase().contains(name);
+    match flavour {
+        Flavour::Jellyfin => named("jellyfin") || named("swiftfin"),
+        Flavour::Emby => named("emby"),
+    }
+}
+
+/// The seconds since 1970 at a time as the server writes it, always of Greenwich: "2026-12-28T23:57:06.1234567Z".
+fn seconds(time: &str) -> Option<f64> {
+    let (date, time) = time.split_once('T')?;
+    let mut date = date.splitn(3, '-').map(|n| n.parse::<i64>().ok());
+    let (year, month, day) = (date.next()??, date.next()??, date.next()??);
+    let mut time = time.trim_end_matches('Z').trim_end_matches("+00:00").splitn(3, ':').map(|n| n.parse::<f64>().ok());
+    let (hours, minutes, seconds) = (time.next()??, time.next()??, time.next()??);
+    // The year begins in March here, so that a leap day is its last.
+    let (year, month) = if month > 2 { (year, month - 3) } else { (year - 1, month + 9) };
+    let days = 365 * year + year.div_euclid(4) - year.div_euclid(100) + year.div_euclid(400) + (153 * month + 2) / 5 + day - 719_469;
+    Some(days as f64 * 86_400.0 + hours * 3600.0 + minutes * 60.0 + seconds).filter(|s| *s > 0.0)
 }
 
 fn stream(m: &MediaStream) -> Stream {
@@ -312,10 +338,14 @@ impl Server for Library {
     }
 
     async fn players(&self) -> Result<Vec<Player>> {
-        // Emby lists only what is there.
+        // Emby has no such question, and may list what was left long ago.
         let within: &[(&str, &str)] = if self.api.flavour() == Flavour::Jellyfin { &[("activeWithinSeconds", ACTIVE_WITHIN)] } else { &[] };
         let sessions: Vec<Session> = self.api.get("/Sessions", within).await?;
-        Ok(sessions.into_iter().filter(|s| s.device_id != self.api.device()).map(|s| self.player(s)).collect())
+        let (own, others): (Vec<_>, Vec<_>) = sessions.into_iter().partition(|s| s.device_id == self.api.device());
+        // The remote itself has just asked, so the server's clock is where that was, however ours goes.
+        let ours = || SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64();
+        let now = own.iter().filter_map(|s| seconds(&s.last_activity_date)).reduce(f64::max).unwrap_or_else(ours);
+        Ok(others.into_iter().map(|s| self.player(s, now)).collect())
     }
 
     async fn heard_of(&self) -> Result<Vec<String>> {
@@ -409,6 +439,29 @@ mod tests {
         }
         assert!(is_tv("Jellyfin Android TV", "SHIELD") && is_tv("Emby for Android", "SHIELD Android TV") && is_tv("Swiftfin tvOS", "Living room"));
         assert!(!is_tv("Jellyfin Web", "Chrome") && !is_tv("Jellyfin Mobile", "Pixel 9"));
+    }
+
+    #[test]
+    fn the_servers_own_app_is_told_from_others_that_play_from_it() {
+        for own in ["Emby for Apple TV", "Emby for Android TV", "Emby Theater", "Emby Web"] {
+            assert!(is_its_own(Flavour::Emby, own) && !is_its_own(Flavour::Jellyfin, own), "{own}");
+        }
+        for own in ["Swiftfin tvOS", "Jellyfin tvOS", "Jellyfin Android TV"] {
+            assert!(is_its_own(Flavour::Jellyfin, own) && !is_its_own(Flavour::Emby, own), "{own}");
+        }
+        for other in ["Infuse-Direct", "Infuse", "VidHub", "SenPlayer", ""] {
+            assert!(!is_its_own(Flavour::Emby, other) && !is_its_own(Flavour::Jellyfin, other), "{other}");
+        }
+    }
+
+    #[test]
+    fn a_time_of_the_server_is_read() {
+        for (time, is) in [("1970-01-01T00:00:01Z", 1.0), ("2000-02-29T12:00:00.0000000Z", 951_825_600.0), ("2026-12-28T23:57:06.5000000Z", 1_798_502_226.5), ("2027-03-01T00:00:00+00:00", 1_803_859_200.0)] {
+            assert_eq!(seconds(time), Some(is), "{time}");
+        }
+        for none in ["", "0001-01-01T00:00:00.0000000Z", "yesterday", "2026-12-28", "2026-12-28T23"] {
+            assert_eq!(seconds(none), None, "{none}");
+        }
     }
 
     #[test]

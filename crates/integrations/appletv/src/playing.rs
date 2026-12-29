@@ -15,6 +15,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const APPLE_EPOCH: Duration = Duration::from_secs(978_307_200);
 const STATE_PLAYING: i64 = 1;
 const STATE_STOPPED: i64 = 3;
+/// What Spotify's identifiers begin with: `spotify:track:...`, `spotify:episode:...`. Its app does not name itself, but gives
+/// one with all it plays, as seen in December 2026.
+const SPOTIFYS: &str = "spotify:";
+pub(crate) const SPOTIFY: &str = "com.spotify.client";
 
 /// What is on, as the rest of r3cui wants it.
 #[derive(Clone, PartialEq)]
@@ -22,6 +26,8 @@ pub struct Playing {
     pub title: String,
     /// The bundle identifier of the app playing it, when the app says.
     pub app: Option<String>,
+    /// What that app itself calls it, when it says: a song in Spotify is `spotify:track:...`.
+    pub identifier: Option<String>,
     pub paused: bool,
     /// Where it was at `measured_at`; it runs on from there unless paused.
     pub position: Duration,
@@ -38,7 +44,7 @@ pub struct Playing {
 impl std::fmt::Debug for Playing {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let artwork = self.artwork.as_ref().map(|image| format!("{} bytes", image.len()));
-        f.debug_struct("Playing").field("title", &self.title).field("app", &self.app).field("paused", &self.paused).field("position", &self.position).field("total", &self.total).field("artwork", &artwork).finish()
+        f.debug_struct("Playing").field("title", &self.title).field("app", &self.app).field("identifier", &self.identifier).field("paused", &self.paused).field("position", &self.position).field("total", &self.total).field("artwork", &artwork).finish()
     }
 }
 
@@ -49,6 +55,7 @@ pub(crate) struct NowPlaying {
     rate: Option<f64>,
     title: Option<String>,
     app: Option<String>,
+    identifier: Option<String>,
     total: Duration,
     position: Duration,
     measured_at: Option<Instant>,
@@ -86,6 +93,30 @@ fn text(objects: &[Plist], value: &Plist) -> Option<String> {
 /// Bytes, plain or as an archived `NSData`.
 fn data<'a>(objects: &'a [Plist], value: &'a Plist) -> Option<&'a [u8]> {
     value.as_data().or_else(|| field(objects, value, "NS.data")?.as_data())
+}
+
+/// All that an event's archive says, a line for each thing, for whoever works on this: pictures only by their size.
+pub(crate) fn told(archive: &[u8]) -> Vec<String> {
+    fn tell(objects: &[Plist], name: &str, value: &Plist, depth: usize, out: &mut Vec<String>) {
+        if let Some(text) = text(objects, value) {
+            out.push(format!("{name} = {text:?}"));
+        } else if let Some(data) = data(objects, value) {
+            out.push(format!("{name} = {} bytes", data.len()));
+        } else if let (Plist::Dict(pairs), true) = (value, depth < 6) {
+            let of = pairs.iter().filter(|(key, _)| key != "$class");
+            of.for_each(|(key, value)| resolve(objects, value).into_iter().for_each(|value| tell(objects, &format!("{name}.{key}"), value, depth + 1, out)));
+        } else if let (Plist::Array(all), true) = (value, depth < 6) {
+            all.iter().enumerate().for_each(|(i, value)| resolve(objects, value).into_iter().for_each(|value| tell(objects, &format!("{name}[{i}]"), value, depth + 1, out)));
+        } else if !matches!(value, Plist::Dict(_) | Plist::Array(_)) {
+            out.push(format!("{name} = {value:?}"));
+        }
+    }
+    let (mut out, archive) = (Vec::new(), plist::decode(archive).unwrap_or(Plist::Null));
+    let objects = archive.get("$objects").and_then(Plist::as_array).unwrap_or_default();
+    if let Some(root) = archive.get("$top").and_then(|top| field(objects, top, "root")) {
+        tell(objects, "info", root, 0, &mut out);
+    }
+    out
 }
 
 impl NowPlaying {
@@ -133,7 +164,9 @@ impl NowPlaying {
             self.former = before;
         }
         self.title = title;
-        self.app = field(objects, metadata, "bundleID").and_then(|b| text(objects, b));
+        self.identifier = field(objects, root, "identifier").and_then(|i| text(objects, i));
+        let is_spotifys = self.identifier.as_ref().is_some_and(|i| i.starts_with(SPOTIFYS));
+        self.app = field(objects, metadata, "bundleID").and_then(|b| text(objects, b)).or(is_spotifys.then(|| SPOTIFY.into()));
         self.total = seconds(number("duration").unwrap_or_default());
         // `timeOffset` was true at `timestamp`; a playing item has moved on since, by the TV's clock and ours.
         let behind = number("timestamp").map(|at| (apple_time(wall) - at).max(0.0)).filter(|_| !self.paused()).unwrap_or_default();
@@ -146,15 +179,15 @@ impl NowPlaying {
     /// Nothing while there is no title, or once the item has stopped.
     pub fn playing(&self) -> Option<Playing> {
         let title = self.title.clone().filter(|t| !t.is_empty() && self.state != Some(STATE_STOPPED))?;
-        Some(Playing { title, app: self.app.clone(), paused: self.paused(), position: self.position, measured_at: self.measured_at?, total: self.total, artwork: self.artwork.clone(), is_former: self.artwork.is_some() && self.artwork == self.former })
+        Some(Playing { title, app: self.app.clone(), identifier: self.identifier.clone(), paused: self.paused(), position: self.position, measured_at: self.measured_at?, total: self.total, artwork: self.artwork.clone(), is_former: self.artwork.is_some() && self.artwork == self.former })
     }
 }
 
 /// The archive a TV sends, for the fake and the tests. `None` leaves a part out, as a TV does when only the rest
 /// changed. The title goes in plain and the bundle identifier as an `NSString`, the picture as an `NSData`: a TV
-/// sends each either way.
+/// sends each either way. An app that does not name itself is an empty one, and `identifier` what it calls the title.
 #[cfg(any(test, feature = "testing"))]
-pub(crate) fn archive(state: Option<i64>, rate: Option<f64>, metadata: Option<(&str, &str, f64, f64, f64)>, image: Option<&[u8]>) -> Vec<u8> {
+pub(crate) fn archive(state: Option<i64>, rate: Option<f64>, metadata: Option<(&str, &str, f64, f64, f64)>, identifier: Option<&str>, image: Option<&[u8]>) -> Vec<u8> {
     let uid = |objects: &mut Vec<Plist>, object: Plist| {
         objects.push(object);
         Plist::Uid(objects.len() as u64 - 1)
@@ -166,11 +199,14 @@ pub(crate) fn archive(state: Option<i64>, rate: Option<f64>, metadata: Option<(&
     root.extend(rate.map(|r| ("playbackRate", Plist::Real(r))));
     if let Some((title, app, total, offset, timestamp)) = metadata {
         let title = uid(&mut objects, Plist::Str(title.into()));
-        let bundle = uid(&mut objects, Plist::Str(app.into()));
-        let app = uid(&mut objects, dict(vec![("NS.string", bundle)]));
+        let app = if app.is_empty() { Plist::Uid(0) } else {
+            let bundle = uid(&mut objects, Plist::Str(app.into()));
+            uid(&mut objects, dict(vec![("NS.string", bundle)]))
+        };
         let metadata = dict(vec![("title", title), ("bundleID", app), ("duration", Plist::Real(total)), ("timeOffset", Plist::Real(offset)), ("timestamp", Plist::Real(timestamp))]);
         root.push(("metadata", uid(&mut objects, metadata)));
     }
+    root.extend(identifier.map(|i| ("identifier", uid(&mut objects, Plist::Str(i.into())))));
     if let Some(image) = image {
         let bytes = uid(&mut objects, Plist::Data(image.to_vec()));
         root.push(("imageData", uid(&mut objects, dict(vec![("NS.data", bytes)]))));
@@ -193,7 +229,7 @@ mod tests {
     }
 
     fn full(np: &mut NowPlaying, state: i64, offset: f64, sent_at: f64, image: Option<&[u8]>, when: (Instant, SystemTime)) {
-        np.apply(&archive(Some(state), Some(1.0), Some(("Severance", "com.apple.TVWatchList", 3000.0, offset, sent_at)), image), when.0, when.1).unwrap();
+        np.apply(&archive(Some(state), Some(1.0), Some(("Severance", "com.apple.TVWatchList", 3000.0, offset, sent_at)), None, image), when.0, when.1).unwrap();
     }
 
     #[test]
@@ -201,7 +237,7 @@ mod tests {
         let mut np = NowPlaying::default();
         let mut on = |title: Option<&str>, image: Option<&[u8]>| {
             let (when, wall) = at(0);
-            np.apply(&archive(Some(1), Some(1.0), title.map(|t| (t, "com.spotify.client", 200.0, 0.0, 1_000.0)), image), when, wall).unwrap();
+            np.apply(&archive(Some(1), Some(1.0), title.map(|t| (t, "com.spotify.client", 200.0, 0.0, 1_000.0)), None, image), when, wall).unwrap();
             let playing = np.playing().unwrap();
             (playing.artwork.as_deref().map(<[u8]>::to_vec), playing.is_former)
         };
@@ -240,7 +276,7 @@ mod tests {
         let mut np = NowPlaying::default();
         full(&mut np, STATE_PLAYING, 120.0, 1_000.0, Some(JPEG), at(0));
         let later = at(30);
-        np.apply(&archive(Some(2), Some(0.0), None, None), later.0, later.1).unwrap();
+        np.apply(&archive(Some(2), Some(0.0), None, None, None), later.0, later.1).unwrap();
         let playing = np.playing().unwrap();
         assert_eq!((playing.paused, playing.position, playing.measured_at), (true, Duration::from_secs(150), later.0));
         assert_eq!(playing.artwork.as_deref(), Some(JPEG), "the picture stays until new metadata comes");
@@ -253,8 +289,33 @@ mod tests {
         full(&mut np, STATE_PLAYING, 0.0, 1_000.0, None, at(0));
         assert_eq!(np.playing().unwrap().artwork, None);
         let now = at(1);
-        np.apply(&archive(Some(STATE_STOPPED), None, None, None), now.0, now.1).unwrap();
+        np.apply(&archive(Some(STATE_STOPPED), None, None, None, None), now.0, now.1).unwrap();
         assert_eq!(np.playing(), None);
+    }
+
+    #[test]
+    fn spotify_is_known_by_what_it_calls_a_song() {
+        // As its app sent it in December 2026: without a word of which app it is.
+        let mut np = NowPlaying::default();
+        let mut on = |app: &str, identifier: Option<&str>| {
+            let (when, wall) = at(0);
+            np.apply(&archive(Some(1), Some(1.0), Some(("Oye Como Va", app, 219.5, 0.02, 1_000.0)), identifier, None), when, wall).unwrap();
+            let playing = np.playing().unwrap();
+            (playing.app.unwrap_or_default(), playing.identifier.unwrap_or_default())
+        };
+        let song = "spotify:track:0m2bl5wAuJ";
+        assert_eq!(on("", Some(song)), (SPOTIFY.to_string(), song.to_string()));
+        assert_eq!(on("", None), (String::new(), String::new()), "another, that says nothing");
+        assert_eq!((on("com.example.films", Some("film-1")).0, on("", Some("film-1")).0), ("com.example.films".to_string(), String::new()));
+    }
+
+    #[test]
+    fn all_that_was_said_can_be_looked_at() {
+        let lines = told(&archive(Some(1), None, Some(("Up", "com.example.films", 6000.0, 1.0, 2.0)), None, Some(JPEG)));
+        for line in ["info.playbackState = Int(1)", "info.metadata.title = \"Up\"", "info.metadata.bundleID = \"com.example.films\"", "info.metadata.duration = Real(6000.0)", "info.imageData = 7 bytes"] {
+            assert!(lines.iter().any(|l| l == line), "{line} in {lines:?}");
+        }
+        assert!(told(b"not a plist").is_empty());
     }
 
     #[test]

@@ -5,10 +5,8 @@ use super::helper::Details;
 use super::shell::Session;
 use crate::apps;
 use crate::cast::CastMedia;
-use lookup::{AtSpotify, NoAnswer};
-use std::collections::VecDeque;
+use lookup::Songs;
 use std::time::Duration;
-use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 /// When the helper is asked again about something it did not say the length of: many an app knows that later than the title.
@@ -19,8 +17,6 @@ const AGAIN: [Duration; 3] = [Duration::from_secs(1), Duration::from_secs(5), Du
 const JUMP: Duration = Duration::from_secs(5);
 /// So long the picture of something new is waited for, while the one before it stays on the screen.
 const PATIENCE: Duration = Duration::from_secs(3);
-/// So many songs are remembered, the latest first.
-const KEPT: usize = 60;
 
 pub(super) struct On {
     session: Session,
@@ -78,7 +74,7 @@ impl On {
     }
 
     /// The song to ask Spotify about: one that its app does not say whose it is, or shows a still of its video for.
-    fn song_at_spotify(&self) -> Option<&Details> {
+    pub(super) fn song_at_spotify(&self) -> Option<&Details> {
         self.details.as_ref().filter(|d| !d.track.is_empty() && (d.song().artist.is_empty() || !lookup::is_cover_at_spotify(&d.picture)))
     }
 
@@ -143,54 +139,11 @@ impl On {
     }
 }
 
-/// What Spotify says of songs. It is asked about each once.
-#[derive(Default)]
-pub(super) struct Songs {
-    /// With nothing for one it gave no answer about.
-    known: VecDeque<(String, Option<AtSpotify>)>,
-    asking: Option<(String, JoinHandle<Result<AtSpotify, NoAnswer>>)>,
-}
-
-impl Songs {
-    /// Asks about the song that is on, if there is something to ask. `look` waits for the net.
-    pub(super) fn ask(&mut self, on: &On, look: fn(&str, &str) -> Result<AtSpotify, NoAnswer>) {
-        let Some(Details { track, by, .. }) = on.song_at_spotify() else { return };
-        if self.is_asking_about(track) || self.known.iter().any(|(of, _)| of == track) {
-            return;
-        }
-        // Another without an answer is asked about again the next time it is on.
-        self.known.retain(|(_, said)| said.is_some());
-        let (song, artist) = (track.clone(), by.clone());
-        self.asking = Some((track.clone(), tokio::task::spawn_blocking(move || look(&song, &artist))));
-    }
-
-    pub(super) fn is_asking(&self) -> bool {
-        self.asking.is_some()
-    }
-
-    fn is_asking_about(&self, track: &str) -> bool {
-        self.asking.as_ref().is_some_and(|(of, _)| of == track)
-    }
-
-    fn said(&self, track: &str) -> Option<&AtSpotify> {
-        self.known.iter().find(|(of, _)| of == track).and_then(|(_, said)| said.as_ref())
-    }
-
-    /// Waits for the answer, which never comes when nothing was asked. It may be dropped halfway.
-    pub(super) async fn answered(&mut self) {
-        let Some((_, answer)) = &mut self.asking else { return std::future::pending().await };
-        let said = answer.await.unwrap_or(Err(NoAnswer));
-        if let Some((track, _)) = self.asking.take() {
-            self.known.push_front((track, said.ok()));
-            self.known.truncate(KEPT);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::{helper, shell};
     use super::*;
+    use lookup::{AtSpotify, NoAnswer};
     use r3cui_sdk::api::Song;
     use tokio::time::advance;
 
@@ -214,7 +167,9 @@ mod tests {
     }
 
     fn known(answer: Option<AtSpotify>) -> Songs {
-        Songs { known: [("spotify:track:0m2bl5wAuJ".to_string(), answer)].into(), asking: None }
+        let mut songs = Songs::default();
+        songs.tell("spotify:track:0m2bl5wAuJ", answer);
+        songs
     }
 
     #[test]
@@ -352,27 +307,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn spotify_is_asked_about_a_song_once() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static ASKED: AtomicUsize = AtomicUsize::new(0);
+    async fn a_song_waits_for_what_spotify_says_of_it() {
         fn look(song: &str, artist: &str) -> Result<AtSpotify, NoAnswer> {
             assert_eq!((song, artist), ("spotify:track:0m2bl5wAuJ", "spotify:artist:4ghjRm4M2v"));
-            // The net is away the first time.
-            if ASKED.fetch_add(1, Ordering::SeqCst) == 0 { Err(NoAnswer) } else { Ok(AtSpotify { cover: None, artist: Some("Santana".into()) }) }
+            Ok(AtSpotify { cover: None, artist: Some("Santana".into()) })
         }
         let (mut songs, on) = (Songs::default(), video());
-        songs.ask(&on, look);
-        songs.ask(&on, look);
-        assert!(songs.is_asking() && on.media(&songs, false).is_partial);
+        let asked = on.song_at_spotify().unwrap();
+        songs.ask(&asked.track, &asked.by, look);
+        assert!(on.media(&songs, false).is_partial);
         songs.answered().await;
-        songs.ask(&on, look);
-        assert_eq!((songs.is_asking(), on.media(&songs, false).subtitle.as_str(), ASKED.load(Ordering::SeqCst)), (false, "Spotify", 1), "not over and over while it is on");
-        // Another was on since.
-        songs.known.retain(|(_, said)| said.is_some());
-        songs.ask(&on, look);
-        songs.answered().await;
-        songs.ask(&on, look);
-        assert_eq!((songs.is_asking(), on.media(&songs, false).subtitle.as_str(), ASKED.load(Ordering::SeqCst)), (false, "Santana", 2));
-        assert!(tokio::time::timeout(Duration::from_millis(20), songs.answered()).await.is_err(), "nothing was asked");
+        let shown = on.media(&songs, false);
+        assert_eq!((shown.is_partial, shown.subtitle.as_str()), (false, "Santana"));
     }
 }

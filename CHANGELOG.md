@@ -3,6 +3,18 @@
 R3ME, the Remote 3 Media Edition, began on 27 December 2026 as a fork of [r3cui](https://github.com/jackhric/r3cui) by jackhric, from its version 0.7.0. This is what changed since then.
 What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
+## 0.15.1 (29 December 2026)
+
+### Fixed
+
+- **Covers:** Songs and music videos in Spotify on an Apple TV have their own cover, with the artist under the title. The remote now reads which song it is and asks Spotify for exactly that one, as it does on a Shield.
+- **Covers:** For TIDAL on an Apple TV, a song is found by its title and exact length, also where many songs share a title, and the artist shows under the title once it is known.
+- **Covers:** A cover found for a song is that of its own album rather than of a collection.
+- **Library:** An Apple TV no longer shows the library of an app that is not open, such as Emby's. Emby and Jellyfin list a TV long after their app was left there, so now it counts when that was last used.
+- **Library:** Infuse, VidHub and other apps that sign in to your Emby or Jellyfin server are no longer taken for its own app.
+- **Library:** On the home screen of an Apple TV no library is shown, until an app with one is used again.
+- **Library:** After ten minutes without a connection, as when the remote slept, it no longer takes the app opened last to be still open.
+
 ## 0.15.0 (29 December 2026)
 
 ### New

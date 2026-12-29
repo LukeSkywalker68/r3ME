@@ -109,14 +109,17 @@ What a TV box shows depends on the app in front of it:
 
 Not every app tells all of that. Where one does not say how long its title is, there is no bar, only how far it is.
 
-Spotify's songs, music videos and podcasts on a Shield or Android TV have the very cover Spotify has for them. Its app only gives a
-still of a video, so for those the remote asks Spotify's public preview page about the song, by Spotify's own number for it and
-without your account.
+Spotify's songs and music videos have the very cover Spotify has for them, with the artist, on a Shield, an Android TV and an Apple TV.
+For a video its app only gives a still, or the same picture for every one, so the remote asks Spotify's public preview pages about the
+song, by Spotify's own number for it and without your account.
 
 Songs elsewhere may come without a cover, as from TIDAL, and some on an Eversolo or a Denon. The remote then looks one up by the
-artist and the title, at Deezer, and sends nothing else there. In Spotify and TIDAL on an Apple TV nobody says who the artist is, so
-it goes by the title and the length. Where several well-known songs share a title, such as "Hello", it can stay without a cover, as
-that is better than a wrong one.
+artist and the title, at Deezer, and sends nothing else there.
+
+An Apple TV does not say who the artist is in TIDAL. The remote finds that out by the title and the exact length, at Deezer and for
+music videos in Apple's public list, and shows the name with the cover. Only the title is sent. Where nothing tells which of several
+songs called "Hello" it is, it stays without a cover, as that is better than a wrong one. Spotify's songs go the same way if Spotify
+does not answer.
 
 ### Three looks to choose from
 
@@ -190,7 +193,10 @@ the remote, such as Netflix, your apps are the second page.
   Twitch, and Kodi before its version 22. The Play Store opened these for other devices until an update of August 2026.
 - **An Apple TV does not say which app is open**, only which one plays. The remote knows of the apps it opened itself, and asks your
   Silo, Plex, Jellyfin and Emby servers whether theirs is open there, which takes some seconds. Plex only tells if its app there
-  is set to be found by others ("Advertise as player").
+  is set to be found by others ("Advertise as player"). Jellyfin and Emby count while their app was used in the last five minutes, as
+  they list one long after it was left: after a longer pause its library is back once you use the app again.
+- **Infuse, VidHub and other players** that take their titles from your Emby, Jellyfin or Plex have no library on the remote. While
+  one of them is open, the library of that server's own app is not shown either.
 - **If a title does not start on a TV**, or its page does not show the poster of what plays, the server may call that TV something
   quite different, such as "BRAVIA 4K VH22" for your Android TV, and not know its address, as behind a reverse proxy. The remote
   does not guess then, as it may be a TV in another room. Give the TV a name on the server that has a word of its name here in it,

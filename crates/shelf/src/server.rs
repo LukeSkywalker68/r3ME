@@ -35,6 +35,10 @@ pub struct Player {
     pub mine: bool,
     /// The server says that it is in the same house.
     pub near: bool,
+    /// It is an app of somebody else's that plays from this server, such as Infuse. The server's own is not open then.
+    pub by_another: bool,
+    /// When it was last used, for a server that says so: some list an app long after it was left.
+    pub used: Option<Instant>,
     pub playing: Option<Playing>,
 }
 

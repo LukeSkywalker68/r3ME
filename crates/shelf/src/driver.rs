@@ -33,6 +33,10 @@ const PART_AGAIN: Duration = Duration::from_secs(3);
 const RETRY: [u64; 5] = [2, 5, 10, 30, 60];
 /// A login that ends while it is used is made anew, but not more often than this.
 const SIGN_AGAIN: Duration = Duration::from_secs(60);
+/// An app that nobody has used for so long is taken to be left, though its server lists it: a TV has its screensaver on by
+/// then. And so much later it is used once more, rather than still.
+const LEFT_AFTER: Duration = Duration::from_secs(300);
+const USED_AGAIN: Duration = Duration::from_secs(10);
 /// How long keys keep the players followed when the screen is another driver's.
 const KEYS_FOLLOW: Duration = Duration::from_secs(60);
 /// The user who went to this input has to do with something else by now, if the server took longer than this to answer.
@@ -100,7 +104,7 @@ impl Shelf {
             browsing: false,
             visited: false,
             left: 0,
-            looks: false,
+            looks: None,
             session: String::new(),
             seek: None,
             pausing: None,
@@ -278,7 +282,7 @@ struct Brain<S> {
     /// How many titles were started from there.
     left: u32,
     /// Whether the app is open on the box the user watches is to be found out.
-    looks: bool,
+    looks: Option<Instant>,
     /// The player and the title last on Now Playing.
     session: String,
     seek: Option<Seek>,
@@ -402,11 +406,18 @@ impl<S: Server> Brain<S> {
         all.iter().any(|b| b.watched && b.id != set.id).then_some(set.name)
     }
 
-    /// Whether the app is open on the box the user watches, so far as the server knows.
-    fn is_open_there(&self, players: &[Player]) -> bool {
-        let Some(on) = self.play.boxes().into_iter().find(|b| b.watched) else { return false };
+    /// When the app was last used on the box the user watches, if it is open there so far as the server knows.
+    fn used_there(&self, players: &[Player]) -> Option<Instant> {
+        let (now, before) = (Instant::now(), self.stage.borrow().open);
+        let on = self.play.boxes().into_iter().find(|b| b.watched)?;
         let there = Choice { place: Some(on.spot()), viewer: self.viewer_at(Some(&on)), said: None, open: false, ..self.choice() };
-        players.iter().any(|p| p.is_tv && there.is_there(p, players))
+        let is_left = |p: &Player| p.playing.is_none() && p.used.is_some_and(|at| now.saturating_duration_since(at) >= LEFT_AFTER);
+        let its_own = players.iter().filter(|p| p.is_tv && !p.by_another && !is_left(p) && there.is_there(p, players));
+        // Where its server only says that it is there: since when, as far as was looked.
+        let since = before.filter(|before| self.looks.is_some_and(|since| *before >= since)).unwrap_or(now);
+        let used = its_own.map(|p| p.used.unwrap_or(since)).max()?;
+        // What is a moment later is no news, but another way of counting.
+        Some(before.filter(|before| used.saturating_duration_since(*before) < USED_AGAIN).unwrap_or(used))
     }
 
     /// Whose playback is wanted on this box: whoever is named for it, if the server knows them, goes before whom the
@@ -503,7 +514,7 @@ impl<S: Server> Brain<S> {
             UiIntent::Back => self.back(),
             UiIntent::Browse(yes) => (self.browsing, self.visited) = (false, yes),
             UiIntent::Look(yes) => {
-                self.looks = yes;
+                self.looks = yes.then(Instant::now);
                 self.play.follower.looks(yes && self.connected);
             }
         }
@@ -582,7 +593,7 @@ impl<S: Server> Brain<S> {
                 self.status.send_replace(Status::new(Health::Up));
                 self.browser.enter(Place::Home, home);
                 self.play.follower.shown(self.shown);
-                self.play.follower.looks(self.looks);
+                self.play.follower.looks(self.looks.is_some());
                 self.ask_who();
                 if self.picked_early.take().is_some_and(|t| self.shown && t.elapsed() < STILL_THERE) {
                     self.picked();
@@ -899,7 +910,7 @@ impl<S: Server> Brain<S> {
             }
         }
         let open = match players {
-            Some(players) if self.looks => self.is_open_there(players),
+            Some(players) if self.looks.is_some() => self.used_there(players),
             _ => self.stage.borrow().open,
         };
         let next = Stage { media, library, open, left: self.left, ..Stage::default() };

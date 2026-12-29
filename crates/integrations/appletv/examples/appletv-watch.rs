@@ -1,6 +1,7 @@
 //! Follow a paired Apple TV: `cargo run -p appletv --example appletv-watch -- <address[:port]> [credentials file] [key]`.
 //! Prints the state as it changes; with a key (up, down, left, right, ok, menu, home, playpause, next, previous,
-//! sleep, wake) it presses that key once the TV is ready.
+//! sleep, wake) it presses that key once the TV is ready. With `RUST_LOG=appletv=trace` it also prints all that the TV says of
+//! what is playing.
 
 use appletv::{connect, AppleTvHandle, Credentials, HidCommand, Link, MediaCommand};
 

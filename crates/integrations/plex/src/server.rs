@@ -147,6 +147,8 @@ fn players(sessions: Vec<Item>, clients: Vec<Client>, is_me: impl Fn(i64) -> boo
         let player = &mut all[known];
         player.playing = Some(playing(item, p));
         player.is_tv |= is_tv(&p.product, &p.platform);
+        // Infuse plays from it as well.
+        player.by_another = !p.product.is_empty() && !p.product.to_lowercase().contains("plex");
         player.mine = item.user.as_ref().is_some_and(|u| is_me(u.id.get()));
         player.viewers = item.user.iter().map(|u| u.title.clone()).filter(|n| !n.is_empty()).collect();
     }
@@ -341,6 +343,10 @@ mod tests {
         let all = players(sessions.clone(), clients, |id| id == 1, |i, p| Playing::new(Title { id: i.rating_key.clone(), ..Default::default() }, p.state == "paused", 0.0));
         let of = |p: &Player| (p.name.clone(), p.is_tv, p.starts, p.playing.as_ref().map(|p| p.title.id.clone()));
         assert_eq!(all.iter().map(of).collect::<Vec<_>>(), [("SHIELD".into(), true, true, Some("1".into())), ("Chrome".into(), false, false, Some("2".into()))]);
+        assert!(all.iter().all(|p| !p.by_another), "those are its own apps");
+        let infuse: Vec<Item> = serde_json::from_value(json!([{ "ratingKey": "1", "type": "movie", "title": "A", "Player": { "machineIdentifier": "i", "title": "Apple TV", "product": "Infuse", "platform": "tvOS", "state": "playing" } }])).unwrap();
+        let infuse = players(infuse, Vec::new(), |_| true, |_, _| Playing::new(Title::default(), false, 0.0));
+        assert!(infuse[0].is_tv && infuse[0].by_another);
         let whose = |p: &Player| (p.viewers.join(","), p.mine, p.near, p.address.clone());
         assert_eq!(all.iter().map(whose).collect::<Vec<_>>(), [("ann".into(), true, true, "192.168.1.28".into()), ("bob".into(), false, false, String::new())], "the address in another house says nothing here");
         let alone = players(sessions, Vec::new(), |id| id == 1, |_, _| Playing::new(Title::default(), false, 0.0));

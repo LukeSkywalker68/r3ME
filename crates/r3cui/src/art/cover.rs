@@ -33,7 +33,9 @@ fn remembered(all: &Mutex<VecDeque<Known>>, title: &str, song: &Song, length: Du
     let on_it = |k: &&Known| k.cover.is_some() && !song.album.is_empty() && k.song == *song;
     // It was on a moment ago with its artist, as in Spotify when that goes over to the song's video.
     let was_named = |k: &&Known| is_nobodys && k.cover.is_some() && !k.song.artist.is_empty() && lookup::is_same_title(&k.title, title);
-    let known = |all: &VecDeque<Known>| all.iter().find(was_named).or_else(|| all.iter().find(same)).or_else(|| all.iter().find(on_it)).map(|k| k.cover.clone());
+    // Then that says whose the video is, too.
+    let by_them = |k: &Known| k.cover.clone().map(|cover| Cover { artist: Some(k.song.artist.clone()), ..cover });
+    let known = |all: &VecDeque<Known>| all.iter().find(was_named).map(by_them).or_else(|| all.iter().find(same).or_else(|| all.iter().find(on_it)).map(|k| k.cover.clone()));
     let lock = || all.lock().unwrap_or_else(PoisonError::into_inner);
     let before = known(&lock());
     if let Some(cover) = before {
@@ -53,7 +55,7 @@ mod tests {
     use std::cell::Cell;
 
     fn at(address: &str) -> Cover {
-        Cover { address: address.into(), is_sure: true }
+        Cover { address: address.into(), is_sure: true, artist: None }
     }
 
     #[test]
@@ -83,7 +85,9 @@ mod tests {
         let all = Mutex::default();
         let find = |title: &str, artist: &str, seconds: u64, answer: Option<&str>| {
             let song = Song { artist: artist.into(), album: String::new() };
-            remembered(&all, title, &song, Duration::from_secs(seconds), || Ok(answer.map(at))).map(|c| c.address)
+            let found = remembered(&all, title, &song, Duration::from_secs(seconds), || Ok(answer.map(at)));
+            assert_eq!(found.as_ref().and_then(|c| c.artist.as_deref()), found.as_ref().filter(|c| c.address == "zedd.jpg" && artist.is_empty()).map(|_| "Zedd"));
+            found.map(|c| c.address)
         };
         assert_eq!(find("Stay", "", 0, None), None);
         assert_eq!(find("Stay", "Zedd", 210, Some("zedd.jpg")).as_deref(), Some("zedd.jpg"));

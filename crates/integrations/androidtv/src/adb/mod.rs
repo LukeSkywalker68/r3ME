@@ -20,7 +20,8 @@ use crate::cast::CastMedia;
 use crate::endpoint::Endpoint;
 use crate::state::{Link, TvState};
 use key::Key;
-use on::{On, Songs};
+use lookup::Songs;
+use on::On;
 use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
@@ -457,8 +458,8 @@ impl Follower {
         let session = if on { shell::playing(&connection.shell(shell::PLAYING).await?, front.as_deref()) } else { None };
         self.on = session.map(|session| On::now(self.on.take(), session));
         self.ask_helper(connection).await?;
-        if let Some(on) = &self.on {
-            self.songs.ask(on, lookup::at_spotify);
+        if let Some(song) = self.on.as_ref().and_then(On::song_at_spotify) {
+            self.songs.ask(&song.track, &song.by, lookup::at_spotify);
         }
         self.show();
         Ok(())

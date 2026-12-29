@@ -828,7 +828,7 @@ async fn silo_opens_on_the_tv_in_use_though_it_is_open_on_another() {
     ui.send(UiIntent::Picked);
     until(&mut stage, |s| notice(s) == "Opening Silo on Apple TV…").await;
     eventually("the link", || on.opened() == ["Apple TV: silo://home"]).await;
-    assert!(!stage.borrow().open, "it is not open there");
+    assert!(stage.borrow().open.is_none(), "it is not open there");
     drop((silo, ui, stage));
 
     let (silo, ui, mut stage) = shown_with(&fake, std::slice::from_ref(&tv), &[(field::TV, "SHIELD")]).await;
@@ -839,15 +839,15 @@ async fn silo_opens_on_the_tv_in_use_though_it_is_open_on_another() {
     let _on = boxes(&fake, &silo, Some(&tv), vec![a_box(SHIELD, "127.0.0.1", true), a_box("Apple TV", "192.0.2.40", false)]);
     ui.send(UiIntent::Shown(false));
     ui.send(UiIntent::Look(true));
-    until(&mut stage, |s| s.open).await;
+    until(&mut stage, |s| s.open.is_some()).await;
     // The remote was dark: the TV is let go, and until it is found again it is as it was.
     for look in [false, true] {
         ui.send(UiIntent::Look(look));
     }
-    let closed = tokio::time::timeout(Duration::from_millis(1500), until(&mut stage, |s| !s.open)).await;
+    let closed = tokio::time::timeout(Duration::from_millis(1500), until(&mut stage, |s| s.open.is_none())).await;
     assert!(closed.is_err(), "it is open all the while");
     tv.close();
-    until(&mut stage, |s| !s.open).await;
+    until(&mut stage, |s| s.open.is_none()).await;
 }
 
 #[tokio::test]
@@ -857,11 +857,11 @@ async fn that_silo_was_closed_is_known_without_a_list_from_the_server_too() {
     let (silo, ui, mut stage) = shown_with(&fake, std::slice::from_ref(&tv), &[]).await;
     let _on = boxes(&fake, &silo, Some(&tv), vec![a_box("Apple TV", "127.0.0.1", true)]);
     ui.send(UiIntent::Look(true));
-    until(&mut stage, |s| s.open).await;
+    until(&mut stage, |s| s.open.is_some()).await;
     tv.close();
-    until(&mut stage, |s| !s.open).await;
+    until(&mut stage, |s| s.open.is_none()).await;
     tv.open();
-    until(&mut stage, |s| s.open).await;
+    until(&mut stage, |s| s.open.is_some()).await;
 }
 
 #[tokio::test]

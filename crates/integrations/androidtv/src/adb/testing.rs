@@ -2,9 +2,10 @@
 //! user about one it does not know, and answers the few commands this client sends, in the words of Android 11.
 
 use super::key::{signed_by, Key, TOKEN};
-use super::on::{On, Songs};
+use super::on::On;
 use super::{helper, shell};
 use super::wire::{read, write, Connection, Kind, Message, Refusal, AUTH_PUBLIC_KEY, AUTH_SIGNATURE, AUTH_TOKEN};
+use lookup::Songs;
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -58,8 +59,8 @@ impl Look {
         let (mut on, mut songs) = (On::now(None, session), Songs::default());
         let said = self.full(on.package()).await?;
         on.told(helper::read(&said, on.package(), on.described()));
-        songs.ask(&on, lookup::at_spotify);
-        if songs.is_asking() {
+        if let Some(song) = on.song_at_spotify() {
+            songs.ask(&song.track, &song.by, lookup::at_spotify);
             songs.answered().await;
         }
         let media = on.media(&songs, false);

@@ -7,5 +7,6 @@ description = "Pictures by name from public pages that ask for no account: the i
 
 [dependencies]
 serde_json.workspace = true
+tokio.workspace = true
 tracing.workspace = true
 ureq = { version = "2", default-features = false, features = ["tls"] }

@@ -16,6 +16,7 @@ const UNABLE: Duration = Duration::from_secs(300);
 const LOOK_EVERY: Duration = Duration::from_secs(5);
 /// A position told is some seconds old, so one this close to where the title should be by now is no jump.
 const DRIFT: f64 = 2.5;
+const SAME_USE: Duration = Duration::from_secs(1);
 
 /// How the last answer went.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -99,11 +100,14 @@ impl Follower {
 }
 
 /// Keeps the clock of a title that simply runs on: a server may say the same position for many seconds, and each one it
-/// says is a little old.
+/// says is a little old. So is when an app was last used, which is the same time by another count.
 fn settled(old: Option<&[Player]>, new: Vec<Player>) -> Vec<Player> {
-    let before = |p: &Player| old?.iter().find(|o| o.id == p.id)?.playing.as_ref();
     let keep = |mut p: Player| {
-        if let (Some(o), Some(n)) = (before(&p).cloned(), &mut p.playing) {
+        let before = old.and_then(|old| old.iter().find(|o| o.id == p.id));
+        if let Some((o, n)) = before.and_then(|o| o.used).zip(p.used).filter(|(o, n)| *n.max(o) - *n.min(o) < SAME_USE) {
+            p.used = Some(o.min(n));
+        }
+        if let (Some(o), Some(n)) = (before.and_then(|o| o.playing.clone()), &mut p.playing) {
             let same = o.title.id == n.title.id && o.paused == n.paused;
             if same && !n.paused && (o.told == n.told || (o.position_at(n.at) - n.position).abs() < DRIFT) {
                 (n.position, n.at) = (o.position, o.at);
@@ -217,6 +221,10 @@ mod tests {
         let paused = settled(Some(&far), told(303.0, t + Duration::from_secs(15), true));
         assert_eq!(at(&paused, 60), 303.0);
         assert_eq!(settled(None, told(5.0, t, false)), told(5.0, t, false));
+        let used = |ms: u64| vec![Player { id: "tv".into(), used: Some(t + Duration::from_millis(ms)), ..Default::default() }];
+        for (then, now, is) in [(5000, 5300, 5000), (5000, 4800, 4800), (5000, 6000, 6000)] {
+            assert_eq!(settled(Some(&used(then)), used(now)), used(is), "{now} after {then}");
+        }
     }
 
     #[test]

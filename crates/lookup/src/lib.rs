@@ -2,6 +2,10 @@
 //! it, and the cover of a song that came without one. Nothing is sent but that name, or the number Spotify has for the song.
 //! Each of these waits for the net, so they are called off the async threads, and give the address of the picture.
 
+mod songs;
+
+pub use songs::Songs;
+
 use serde_json::Value;
 use std::io::Read;
 use std::time::Duration;
@@ -9,8 +13,12 @@ use std::time::Duration;
 const GOOGLE_PLAY: &str = "https://play.google.com/store/apps/details";
 const APP_STORE: &str = "https://itunes.apple.com/lookup";
 const DEEZER: &str = "https://api.deezer.com/search";
+/// Apple's list of what it sells, for music videos, and the albums songs are on: https://performance-partners.apple.com/search-api
+const APPLE: &str = "https://itunes.apple.com/search";
 /// What Spotify has other pages show of its songs: https://developer.spotify.com/documentation/embeds/reference/oembed
 const SPOTIFY: &str = "https://open.spotify.com/oembed";
+/// The page of a song there, which says whose it is for whoever shows a link to it.
+const SPOTIFYS_SONG: &str = "https://open.spotify.com/track";
 const TIMEOUT: Duration = Duration::from_secs(8);
 /// A page of Google Play is over a megabyte, and names its picture near the end.
 const MAX_BODY: u64 = 6 << 20;
@@ -27,6 +35,8 @@ pub struct Cover {
     pub address: String,
     /// It is surely this song's: by whose the song is, or how long. Otherwise it goes by the name alone.
     pub is_sure: bool,
+    /// Whose song it is, where that was found out with it.
+    pub artist: Option<String>,
 }
 
 /// What Spotify says of a song.
@@ -68,34 +78,77 @@ pub fn cover(title: &str, artist: &str, album: &str, length: Duration) -> Result
         let answer = read(&place("R3CUI_DEEZER", DEEZER), &[("q", &words), ("limit", "25")])?;
         let found = answer.map_or(Ok(None), |answer| cover_among(&answer, &title, &artist, album))?;
         if let Some(address) = found {
-            return Ok(Some(Cover { address, is_sure: true }));
+            return Ok(Some(Cover { address, is_sure: true, artist: None }));
         }
     }
     let title = without_video(title);
     if !by_whom(artist).is_empty() || plain(&title).is_empty() {
         return Ok(None);
     }
-    let answer = read(&place("R3CUI_DEEZER", DEEZER), &[("q", &bare(&title)), ("limit", "100")])?;
-    answer.map_or(Ok(None), |answer| cover_by_name(&answer, &title, length))
+    let Some(songs) = read(&place("R3CUI_DEEZER", DEEZER), &[("q", &bare(&title)), ("limit", "100")])? else { return Ok(None) };
+    // It may be the song's video, which is as long as that is and not as the song.
+    let videos = if length.is_zero() { Ok(None) } else { read(&place("R3CUI_APPLE", APPLE), &[("term", &bare(&title)), ("entity", "musicVideo"), ("limit", "200")]) };
+    let by = videos.as_ref().ok().and_then(Option::as_ref).map(|videos| makers_of_videos(videos, &title, length)).unwrap_or_default();
+    let found = cover_by_name(&songs, &title, length, &by.all)?;
+    if let Some(artist) = found.as_ref().and_then(|cover| cover.artist.as_deref()).or(by.only_one()) {
+        // Deezer has the best known first, which may be on a collection of many artists.
+        let words = format!("{artist} {}", bare(&title));
+        let albums = read(&place("R3CUI_APPLE", APPLE), &[("term", &words), ("entity", "song"), ("limit", "25")]).ok().flatten();
+        if let Some(address) = albums.and_then(|albums| cover_of_own_album(&albums, &title, artist)) {
+            return Ok(Some(Cover { address, is_sure: true, artist: Some(artist.into()) }));
+        }
+    }
+    // Apple may have been the one to say.
+    if found.is_none() && videos.is_err() { Err(NoAnswer) } else { Ok(found) }
+}
+
+/// The cover, in Apple's answer, of the album a song came out on, before any collection it is on as well.
+fn cover_of_own_album(answer: &str, title: &str, artist: &str) -> Option<String> {
+    const COLLECTIONS: [&str; 7] = ["hits", "best of", "greatest", "collection", "live", "remixes", "karaoke"];
+    let answer: Value = serde_json::from_str(answer).ok()?;
+    let is_it = |song: &&Value| {
+        let of = |name: &str| song[name].as_str().unwrap_or_default();
+        // Named only where the album is by others than the song.
+        let is_theirs = of("collectionArtistName").is_empty() || is_by(of("collectionArtistName"), artist);
+        plain(of("trackName")) == plain(title) && is_by(of("artistName"), artist) && is_theirs && is_web(of("artworkUrl100"))
+    };
+    let is_collection = |song: &Value| {
+        let album = song["collectionName"].as_str().unwrap_or_default().to_lowercase();
+        COLLECTIONS.iter().any(|words| album.contains(words))
+    };
+    // Of equals the first.
+    let song = answer["results"].as_array()?.iter().filter(is_it).min_by_key(|song| is_collection(song))?;
+    Some(song["artworkUrl100"].as_str()?.replace("/100x100bb", "/600x600bb"))
 }
 
 /// A song by what Spotify itself calls it and its artist, `spotify:track:...` and `spotify:artist:...`, either of which may be
-/// missing. So a song's video has the cover of the song, though the app has only a still of the video.
+/// missing. So a song's video has the cover of the song, though the app has only a still of the video. Without the artist, the
+/// song's own page tells whose it is.
 pub fn at_spotify(song: &str, artist: &str) -> Result<AtSpotify, NoAnswer> {
+    fn number<'a>(of: &'a str, kind: &str) -> Option<&'a str> {
+        of.strip_prefix("spotify:")?.strip_prefix(kind)?.strip_prefix(':').filter(|number| !number.is_empty() && number.chars().all(|c| c.is_ascii_alphanumeric()))
+    }
     let says = |of: &str, kind: &str, what: &str| {
-        let is_one = of.strip_prefix("spotify:").and_then(|rest| rest.strip_prefix(kind)?.strip_prefix(':')).is_some_and(|number| !number.is_empty() && number.chars().all(|c| c.is_ascii_alphanumeric()));
-        let answer = if is_one { read(&place("R3CUI_SPOTIFY", SPOTIFY), &[("url", of)])? } else { None };
+        let answer = if number(of, kind).is_some() { read(&place("R3CUI_SPOTIFY", SPOTIFY), &[("url", of)])? } else { None };
         Ok(answer.and_then(|answer| said_by_spotify(&answer, what)))
+    };
+    let by = || match number(song, "track").filter(|_| artist.is_empty()) {
+        Some(song) => Ok(read(&format!("{}/{song}", place("R3CUI_SPOTIFYS_SONG", SPOTIFYS_SONG)), &[])?.and_then(|page| artist_on_page(&page))),
+        None => says(artist, "artist", "title"),
     };
     // Each is a question of its own, and somebody looks at the screen.
     let (cover, artist) = std::thread::scope(|both| {
-        let artist = both.spawn(|| says(artist, "artist", "title"));
+        let artist = both.spawn(by);
         (says(song, "track", "thumbnail_url"), artist.join().unwrap_or(Err(NoAnswer)))
     });
     match (cover, artist) {
         (Err(NoAnswer), Err(NoAnswer)) => Err(NoAnswer),
         (cover, artist) => Ok(AtSpotify { cover: cover.ok().flatten().filter(|a| is_web(a)).map(|a| large_at_spotify(&a)), artist: artist.ok().flatten() }),
     }
+}
+
+fn artist_on_page(page: &str) -> Option<String> {
+    in_plain(said_on_page(page, "music:musician_description")?)
 }
 
 fn said_by_spotify(answer: &str, what: &str) -> Option<String> {
@@ -204,8 +257,9 @@ fn read(url: &str, query: &[(&str, &str)]) -> Result<Option<String>, NoAnswer> {
 
 /// What a page says of itself under this name.
 fn said_on_page<'a>(page: &'a str, name: &str) -> Option<&'a str> {
-    let named = format!(r#"<meta property="{name}" content=""#);
-    page[page.find(&named)? + named.len()..].split('"').next()
+    let named = |kind: &str| format!(r#"<meta {kind}="{name}" content=""#);
+    let from = |named: String| page.find(&named).map(|at| at + named.len());
+    page[from(named("property")).or_else(|| from(named("name")))?..].split('"').next()
 }
 
 /// What a page of Google Play names as its picture, at the size the remote shows it.
@@ -216,9 +270,13 @@ fn icon_on_page(page: &str) -> Option<String> {
 }
 
 fn title_on_page(page: &str) -> Option<String> {
-    let title = said_on_page(page, "og:title")?.trim_end_matches(" - Apps on Google Play");
+    in_plain(said_on_page(page, "og:title")?.trim_end_matches(" - Apps on Google Play"))
+}
+
+/// What a page says, without its codes; nothing where that is empty.
+fn in_plain(said: &str) -> Option<String> {
     // The `&` last, or what it begins would be read twice.
-    let plain = [("&#39;", "'"), ("&quot;", "\""), ("&lt;", "<"), ("&gt;", ">"), ("&amp;", "&")].iter().fold(title.to_string(), |t, (coded, is)| t.replace(coded, is));
+    let plain = [("&#39;", "'"), ("&#x27;", "'"), ("&quot;", "\""), ("&lt;", "<"), ("&gt;", ">"), ("&amp;", "&")].iter().fold(said.to_string(), |t, (coded, is)| t.replace(coded, is));
     Some(plain.trim().to_string()).filter(|t| !t.is_empty())
 }
 
@@ -276,9 +334,49 @@ const AS_LONG: std::ops::RangeInclusive<f64> = -1.1..=0.7;
 /// Less than this says nothing of how well known a song is.
 const HARDLY_KNOWN: u64 = 200_000;
 
-/// The cover of the song that goes by this name, when it can only be that one: it is as long and well known, which is sure, or
-/// it is by far the best known of all that are called so. Several share many a name, and rather none than a wrong one.
-fn cover_by_name(answer: &str, title: &str, length: Duration) -> Result<Option<Cover>, NoAnswer> {
+/// By how many seconds the length Apple has for a music video, to the thousandth of one, may be off from that in Spotify. Eleven
+/// of eleven were found by it in December 2026, the farthest off by 0.11, and twenty of twenty with names that many share. Where
+/// a length is told in whole seconds it says less.
+const AS_LONG_A_VIDEO: f64 = 0.15;
+const AS_LONG_A_VIDEO_IN_SECONDS: f64 = 0.6;
+
+/// Among more videos of one name than this, a stranger's may well be as long by chance.
+const FEW: usize = 12;
+
+/// Whose the music videos are that are called like a song and as long as it.
+#[derive(Debug, Default)]
+struct Makers {
+    all: Vec<String>,
+    /// How many are called so, however long.
+    called_so: usize,
+}
+
+impl Makers {
+    /// The one whose it must be, though nothing else is known of them.
+    fn only_one(&self) -> Option<&str> {
+        let first = self.all.first()?;
+        (self.called_so <= FEW && self.all.iter().all(|maker| is_by(maker, first))).then_some(first)
+    }
+}
+
+/// Those in Apple's answer.
+fn makers_of_videos(answer: &str, title: &str, length: Duration) -> Makers {
+    let answer: Value = serde_json::from_str(answer).unwrap_or_default();
+    let within = if length.subsec_millis() == 0 { AS_LONG_A_VIDEO_IN_SECONDS } else { AS_LONG_A_VIDEO };
+    let called_so = answer["results"].as_array().into_iter().flatten().filter(|video| video["trackName"].as_str().is_some_and(|name| plain(name) == plain(title)));
+    let mut makers = Makers::default();
+    for video in called_so {
+        makers.called_so += 1;
+        let is_as_long = video["trackTimeMillis"].as_f64().is_some_and(|long| (long / 1000.0 - length.as_secs_f64()).abs() <= within);
+        makers.all.extend(video["artistName"].as_str().filter(|_| is_as_long).map(str::to_string));
+    }
+    makers
+}
+
+/// The cover of the song that goes by this name, when it can only be that one. It is sure when it is by one of those whose video
+/// is as long, `makers`, or when it is as long itself and well known. Else it is by far the best known of all that are called so.
+/// Several share many a name, and rather none than a wrong one.
+fn cover_by_name(answer: &str, title: &str, length: Duration, makers: &[String]) -> Result<Option<Cover>, NoAnswer> {
     let called = |song: &Value| song["title"].as_str().unwrap_or_default().trim().to_string();
     let same: Vec<Value> = songs_in(answer)?.into_iter().filter(|song| plain(&called(song)) == plain(title)).collect();
     // A remix or a live one says so, and is meant only if the title says it as well.
@@ -289,10 +387,16 @@ fn cover_by_name(answer: &str, title: &str, length: Duration) -> Result<Option<C
         let as_long = !length.is_zero() && song["duration"].as_f64().is_some_and(|d| AS_LONG.contains(&(d - length.as_secs_f64())));
         as_long && rank(song) >= half_as_known.max(HARDLY_KNOWN)
     };
-    let sure = own.iter().filter(is_it).max_by_key(|song| rank(song)).copied();
+    let whose = |song: &Value| song["artist"]["name"].as_str().unwrap_or_default().to_string();
+    let of_the_video = own.iter().chain(&versions).filter(|song| makers.iter().any(|maker| is_by(&whose(song), maker))).max_by_key(|song| rank(song)).copied();
+    let sure = match (of_the_video, own.iter().filter(is_it).max_by_key(|song| rank(song)).copied()) {
+        // A length to the hundredth of a second says more than one to the second, but not that hardly anybody is meant.
+        (Some(video), Some(song)) if rank(song) > rank(video) * 2 => Some(song),
+        (video, song) => video.or(song),
+    };
     let its_letters = || own.iter().filter(|song| called(song) == title.trim()).copied().collect::<Vec<_>>();
     let found = sure.or_else(|| best_known(if own.is_empty() { &versions } else { &own })).or_else(|| best_known(&its_letters()));
-    Ok(found.and_then(picture).map(|address| Cover { address, is_sure: sure.is_some() }))
+    Ok(found.and_then(|song| Some(Cover { address: picture(song)?, is_sure: sure.is_some(), artist: sure.map(whose).filter(|name| !name.is_empty()) })))
 }
 
 /// How well known a song is, up to a million.
@@ -406,6 +510,52 @@ mod tests {
         assert_eq!(of("\u{0130}stanbul Official Video", "Santana"), song("\u{0130}stanbul Official Video", "Santana"));
     }
 
+    /// Music videos as Apple lists them.
+    fn videos(all: &[(&str, &str, u64)]) -> String {
+        json!({ "results": all.iter().map(|(title, artist, millis)| json!({ "trackName": title, "artistName": artist, "trackTimeMillis": millis })).collect::<Vec<_>>() }).to_string()
+    }
+
+    #[test]
+    fn a_video_is_known_by_its_name_and_how_long_it_is() {
+        // As Apple had them in December 2026, with the lengths Spotify's app told for them.
+        let secret = videos(&[("Dirty Little Secret", "The All-American Rejects", 193_432), ("dirty little secret", "Artemas", 183_142), ("Dirty Little Secret", "The All-American Rejects", 197_102), ("DIRTY LITTLE SECRET (Lyric Video)", "Nessa Barrett", 216_892), ("Another", "Somebody", 193_422)]);
+        let by = |answer: &str, title: &str, millis: u64| makers_of_videos(answer, title, Duration::from_millis(millis)).all;
+        assert_eq!(by(&secret, "Dirty Little Secret", 193_422), ["The All-American Rejects"]);
+        assert_eq!(makers_of_videos(&secret, "Dirty Little Secret", Duration::from_millis(193_422)).called_so, 4);
+        assert_eq!((by(&secret, "Dirty Little Secret", 193_700), by(&secret, "Dirty Little Secret", 194_000)), (vec![], vec!["The All-American Rejects".to_string()]), "in whole seconds it may be off by more");
+        assert_eq!((by("<html>", "Another", 193_422), by("{}", "Another", 193_422)), (Vec::<String>::new(), Vec::new()));
+        // Only of a name that few have can it be said by that alone.
+        let of = |n: usize| Makers { all: vec!["Somebody".into(), "Somebody & Another".into()], called_so: n };
+        assert_eq!((of(3).only_one(), of(FEW + 1).only_one(), Makers::default().only_one()), (Some("Somebody"), None, None));
+        assert_eq!(Makers { all: vec!["Somebody".into(), "Another".into()], called_so: 2 }.only_one(), None);
+    }
+
+    #[test]
+    fn a_video_has_the_cover_of_the_song_by_whom_it_is() {
+        let song = |(at, (artist, rank, long)): (usize, &(&str, u64, u64))| json!({ "title": "Stay", "artist": { "name": artist }, "rank": rank, "duration": long, "album": { "title": "", "cover_big": format!("https://c.example/{at}.jpg") } });
+        let answer = |all: &[(&str, u64, u64)]| json!({ "data": all.iter().enumerate().map(song).collect::<Vec<_>>() }).to_string();
+        let stay = answer(&[("Rihanna", 922_000, 241), ("The Kid LAROI", 905_000, 142), ("Zedd", 688_000, 210), ("Hardly Anybody", 50_000, 249)]);
+        let found = |seconds: f64, makers: &[&str]| {
+            let makers: Vec<String> = makers.iter().map(|m| m.to_string()).collect();
+            cover_by_name(&stay, "Stay", Duration::from_secs_f64(seconds), &makers).unwrap().map(|c| (c.artist, c.is_sure))
+        };
+        let sure = |artist: &str| Some((Some(artist.to_string()), true));
+        assert_eq!((found(249.3, &[]), found(249.3, &["Rihanna & Mikky Ekko"])), (None, sure("Rihanna")));
+        assert_eq!((found(210.4, &["Hardly Anybody"]), found(210.4, &[])), (sure("Zedd"), sure("Zedd")), "the song itself, and somebody's video that happens to be as long");
+        assert_eq!((found(142.3, &["Rihanna"]), found(249.3, &["Nobody There"])), (sure("Rihanna"), None));
+    }
+
+    #[test]
+    fn a_song_has_the_cover_of_its_own_album_before_that_of_a_collection() {
+        let song = |(at, (title, artist, album, by)): (usize, &(&str, &str, &str, &str))| json!({ "trackName": title, "artistName": artist, "collectionName": album, "collectionArtistName": by, "artworkUrl100": format!("https://a.example/{at}/100x100bb.jpg") });
+        let of = |all: &[(&str, &str, &str, &str)]| cover_of_own_album(&json!({ "results": all.iter().enumerate().map(song).collect::<Vec<_>>() }).to_string(), "Oye Como Va", "Santana");
+        let many = ("Oye Como Va", "Santana", "Summer", "Various Artists");
+        let (hits, own) = (("Oye Como Va", "Santana", "Santana's Greatest Hits", ""), ("Oye Como Va (Remastered)", "Santana", "Abraxas", ""));
+        assert_eq!(of(&[many, hits, ("Oye Como Va", "Tito Puente", "El Rey", ""), own]).as_deref(), Some("https://a.example/3/600x600bb.jpg"));
+        assert_eq!((of(&[many, hits]).as_deref(), of(&[many]), of(&[])), (Some("https://a.example/1/600x600bb.jpg"), None, None));
+        assert_eq!(cover_of_own_album("<html>", "Oye Como Va", "Santana"), None);
+    }
+
     #[test]
     fn spotify_says_whose_a_song_is_and_where_its_cover_is() {
         // As it answered for a video and for its artist in December 2026.
@@ -415,6 +565,9 @@ mod tests {
         assert_eq!(large_at_spotify(&cover), "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273ddd5c55e72df037e1c5abf4a");
         assert_eq!(said_by_spotify(r#"{"type":"rich","title":" Santana "}"#, "title").as_deref(), Some("Santana"));
         assert_eq!((said_by_spotify("<html>", "title"), said_by_spotify(r#"{"title":""}"#, "title"), said_by_spotify("{}", "title")), (None, None, None));
+        let page = |by: &str| format!(r#"<meta property="og:title" content="Song"/><meta name="music:musician" content="https://open.spotify.com/artist/7m"/><meta name="music:musician_description" content="{by}"/>"#);
+        assert_eq!((artist_on_page(&page("Guns N&#x27; Roses")).as_deref(), artist_on_page(&page("Simon &amp; Garfunkel")).as_deref()), (Some("Guns N' Roses"), Some("Simon & Garfunkel")));
+        assert_eq!((artist_on_page(&page("")), artist_on_page("<html></html>")), (None, None));
         let still = "https://image-cdn.spotifycdn.com/image/ab6742d3000053b7b8ab0f1debc64206dc89bdf9";
         assert_eq!((is_cover_at_spotify(still), large_at_spotify(still).as_str()), (false, still), "a still of a video");
         assert!(!is_cover_at_spotify("content://image/ab67616d00001e02") && !is_cover_at_spotify(""));
@@ -435,7 +588,7 @@ mod tests {
     fn by_name(all: &[(&str, &str, u64, u64)], title: &str, seconds: f64) -> Option<(usize, bool)> {
         let song = |(at, (title, artist, rank, long)): (usize, &(&str, &str, u64, u64))| json!({ "title": title, "artist": { "name": artist }, "rank": rank, "duration": long, "album": { "title": "", "cover_big": format!("https://c.example/{at}.jpg") } });
         let answer = json!({ "data": all.iter().enumerate().map(song).collect::<Vec<_>>() }).to_string();
-        let found = cover_by_name(&answer, title, Duration::from_secs_f64(seconds)).unwrap();
+        let found = cover_by_name(&answer, title, Duration::from_secs_f64(seconds), &[]).unwrap();
         found.map(|c| (c.address.trim_start_matches("https://c.example/").trim_end_matches(".jpg").parse().unwrap(), c.is_sure))
     }
 
@@ -454,6 +607,6 @@ mod tests {
         let stay = [("Stay", "Rihanna", 922_000, 241), ("STAY", "The Kid LAROI", 905_000, 140), ("Stay", "Zedd", 688_000, 210)];
         assert_eq!((by_name(&stay, "STAY", 0.0), by_name(&stay, "Stay", 0.0), by_name(&stay, "stay", 0.0)), (Some((1, false)), Some((0, false)), None), "by the way it is written");
         assert_eq!((by_name(&[("Mundo", "Somebody", 100, 0)], "Mundo", 0.0), by_name(&[], "Mundo", 0.0)), (Some((0, false)), None), "there is no other");
-        assert_eq!(cover_by_name(r#"{"error":{"code":4}}"#, "Mundo", Duration::ZERO), Err(NoAnswer));
+        assert_eq!(cover_by_name(r#"{"error":{"code":4}}"#, "Mundo", Duration::ZERO, &[]), Err(NoAnswer));
     }
 }

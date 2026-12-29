@@ -519,7 +519,7 @@ impl Host {
         }
         if let Some(on) = self.box_of(input).filter(|_| key == RemoteKey::Home) {
             self.opening.take_if(|o| o.on == on);
-            self.fronts.goes_home(&on);
+            self.fronts.goes_home(&on, Instant::now());
         }
         let remote = input.and_then(|i| self.running.get(i.remote.as_deref()?)?.driver.remote());
         remote.is_some_and(|r| r.send(key).is_ok())
@@ -597,9 +597,9 @@ impl Host {
         if driver.spec().provides.names_front {
             return (its.clone(), its);
         }
-        let is_open = |r: &Running| r.driver.ui().is_some_and(|ui| ui.view.borrow().open);
-        let open = self.libraries().filter(|(_, r)| is_open(r)).map(|(id, _)| id.clone()).collect();
-        (self.fronts.hear(on, Word { app, its: its.clone(), plays }, open).map(String::from), its)
+        let used = |r: &Running| r.driver.ui().and_then(|ui| ui.view.borrow().open);
+        let open = self.libraries().filter_map(|(id, r)| Some((id.clone(), used(r)?))).collect();
+        (self.fronts.hear(on, Word { app, its: its.clone(), plays }, open, Instant::now()).map(String::from), its)
     }
 
     /// Has it found out which of the apps with a library is open on the box `on`, while that does not always say so.
@@ -722,7 +722,7 @@ impl Host {
         self.launches += 1;
         let library = TargetKind::App.name_in(target).and_then(|app| self.library_of(app)).cloned();
         self.launch = Some(Launch::new((id, target), library.clone(), name, self.launches, opening, self.changed.clone()));
-        self.fronts.told(id, library.clone());
+        self.fronts.told(id, library.clone(), Instant::now());
         self.opening = library.map(|driver| Opening::new(id, &driver));
         if self.opening.is_some() {
             self.leads = Some(Page::Library);

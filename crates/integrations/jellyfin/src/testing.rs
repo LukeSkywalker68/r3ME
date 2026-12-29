@@ -296,8 +296,10 @@ fn answer(flavour: Flavour, s: &mut State, mut asked: Asked, pictures: Option<&s
         }
         ("GET", _, ["Sessions"]) => {
             let within = asked.number("activeWithinSeconds").unwrap_or(usize::MAX);
+            // The time as the server has it: seconds into the last day of 2026.
+            let at = |idle: usize| format!("2026-12-31T{:02}:{:02}:{:02}.1234567Z", (86_399 - idle) / 3600, (86_399 - idle) / 60 % 60, (86_399 - idle) % 60);
             let tvs = s.tvs.iter().filter(|tv| tv.idle <= within && (s.admin || tv.user == USER)).map(|tv| {
-                let mut it = json!({ "Id": tv.id, "UserId": id_of(&tv.user), "UserName": tv.user, "AdditionalUsers": [], "DeviceName": tv.name, "DeviceId": tv.id, "Client": tv.client, "RemoteEndPoint": tv.address, "SupportsRemoteControl": tv.remote_control, "PlayableMediaTypes": ["Audio", "Video"], "PlayState": {} });
+                let mut it = json!({ "Id": tv.id, "UserId": id_of(&tv.user), "UserName": tv.user, "AdditionalUsers": [], "DeviceName": tv.name, "DeviceId": tv.id, "Client": tv.client, "LastActivityDate": at(tv.idle), "RemoteEndPoint": tv.address, "SupportsRemoteControl": tv.remote_control, "PlayableMediaTypes": ["Audio", "Video"], "PlayState": {} });
                 if let Some(p) = &tv.playing {
                     let mut now = item(s, &p.item).unwrap_or_default();
                     now["MediaStreams"] = streams();
@@ -307,7 +309,7 @@ fn answer(flavour: Flavour, s: &mut State, mut asked: Asked, pictures: Option<&s
                 it
             });
             // The remote itself is there too.
-            let me = json!({ "Id": "me", "UserId": USER_ID, "UserName": USER, "DeviceName": "Unfolded Circle Remote", "DeviceId": who.split("DeviceId=\"").nth(1).and_then(|d| d.split('"').next()), "Client": "r3ME", "PlayState": {} });
+            let me = json!({ "Id": "me", "UserId": USER_ID, "UserName": USER, "DeviceName": "Unfolded Circle Remote", "DeviceId": who.split("DeviceId=\"").nth(1).and_then(|d| d.split('"').next()), "Client": "r3ME", "LastActivityDate": at(0), "PlayState": {} });
             Answer::json(&json!(tvs.chain([me]).collect::<Vec<_>>()))
         }
         ("POST", _, ["Sessions", id, rest @ ..]) => {

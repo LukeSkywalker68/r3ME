@@ -100,7 +100,7 @@ async fn the_power_state_arrives_and_follows_the_tv() {
 }
 
 fn episode() -> FakePlaying {
-    FakePlaying { title: "Severance".into(), app: "com.apple.TVWatchList".into(), total_seconds: 3000.0, position_seconds: 600.0, paused: false, artwork: Some(vec![0xFF, 0xD8, 0xFF, 1, 2, 3]) }
+    FakePlaying { title: "Severance".into(), app: "com.apple.TVWatchList".into(), total_seconds: 3000.0, position_seconds: 600.0, paused: false, artwork: Some(vec![0xFF, 0xD8, 0xFF, 1, 2, 3]), ..Default::default() }
 }
 
 #[tokio::test]

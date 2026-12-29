@@ -81,7 +81,7 @@ export component Stage inherits Rectangle {
         }
         playing: Lib.playing;
         playing-title: Playback.title;
-        playing-sub: Playback.sub == "" || Playback.time-left == "" ? Playback.sub + Playback.time-left : Playback.sub + " · " + Playback.time-left;
+        playing-sub: Playback.under == "" || Playback.time-left == "" ? Playback.under + Playback.time-left : Playback.under + " · " + Playback.time-left;
         playing-poster: Playback.poster;
         playing-progress: Playback.progress;
         playing-paused: Playback.paused;

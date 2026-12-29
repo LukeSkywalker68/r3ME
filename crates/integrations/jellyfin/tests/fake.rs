@@ -217,6 +217,36 @@ async fn on_an_apple_tv_the_app_goes_by_its_name_there() {
 }
 
 #[tokio::test]
+async fn its_app_is_open_on_a_tv_only_while_it_is_used_there() {
+    for (flavour, own) in [(Flavour::Jellyfin, "Swiftfin tvOS"), (Flavour::Emby, "Emby for Apple TV")] {
+        let fake = FakeJellyfin::start(flavour).await;
+        fake.tv("Apple TV", "192.0.2.40");
+        let set = |client: &str, idle: usize| {
+            let tv = &mut fake.state().tvs[0];
+            (tv.client, tv.idle) = (client.into(), idle);
+        };
+        // Left some while ago, and listed all the same.
+        set(own, 600);
+        let mut on = on(&fake).await;
+        on.shield.set(vec![LinkBox { id: "appletv".into(), name: "Apple TV".into(), address: "192.0.2.40".into(), watched: true, ..Default::default() }]);
+        on.ui.send(UiIntent::Look(true));
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(on.stage.borrow().open, None, "{flavour:?}");
+        // Another app that signs in to the same server.
+        set("Infuse-Direct", 1);
+        on.ui.send(UiIntent::Look(false));
+        on.ui.send(UiIntent::Look(true));
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(on.stage.borrow().open, None, "{flavour:?}");
+        set(own, 60);
+        on.ui.send(UiIntent::Look(false));
+        on.ui.send(UiIntent::Look(true));
+        let used = until(&mut on.stage, |s| s.open.is_some()).await.open.unwrap();
+        assert!((55..75).contains(&used.elapsed().as_secs()), "{flavour:?}: by the server's clock, which is another day here");
+    }
+}
+
+#[tokio::test]
 async fn a_password_gives_a_token_that_is_kept_and_a_wrong_one_is_told() {
     for flavour in BOTH {
         let fake = FakeJellyfin::start(flavour).await;

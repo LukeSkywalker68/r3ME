@@ -54,11 +54,13 @@ impl Default for FakeOptions {
 }
 
 /// What the fake TV is asked to play.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct FakePlaying {
     pub title: String,
-    /// The bundle identifier of the app playing it.
+    /// The bundle identifier of the app playing it; empty for one that does not name itself, as Spotify.
     pub app: String,
+    /// What that app calls it.
+    pub identifier: Option<String>,
     pub total_seconds: f64,
     pub position_seconds: f64,
     pub paused: bool,
@@ -82,7 +84,7 @@ impl FakePlaying {
     fn archive(&self) -> Vec<u8> {
         let (state, rate) = state_of(self.paused);
         let metadata = (self.title.as_str(), self.app.as_str(), self.total_seconds, self.position_seconds, apple_time(std::time::SystemTime::now()));
-        archive(state, rate, Some(metadata), self.artwork.as_deref())
+        archive(state, rate, Some(metadata), self.identifier.as_deref(), self.artwork.as_deref())
     }
 }
 
@@ -198,12 +200,12 @@ impl FakeAppleTv {
             item.paused = paused;
         }
         let (state, rate) = state_of(paused);
-        let _ = self.shared.push.send(Push::Playing(Arc::new(archive(state, rate, None, None))));
+        let _ = self.shared.push.send(Push::Playing(Arc::new(archive(state, rate, None, None, None))));
     }
 
     pub fn stop(&self) {
         *self.shared.playing.lock().unwrap() = None;
-        let _ = self.shared.push.send(Push::Playing(Arc::new(archive(Some(STATE_STOPPED), Some(0.0), None, None))));
+        let _ = self.shared.push.send(Push::Playing(Arc::new(archive(Some(STATE_STOPPED), Some(0.0), None, None, None))));
     }
 
     /// Connections that got past pair-verify.

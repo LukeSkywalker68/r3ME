@@ -336,6 +336,9 @@ impl Session<'_> {
 
     fn set_playing(&mut self, archive: Option<&[u8]>) {
         let Some(archive) = archive else { return };
+        if tracing::enabled!(tracing::Level::TRACE) {
+            tracing::trace!("appletv: what is playing, as the TV says it:\n  {}", crate::playing::told(archive).join("\n  "));
+        }
         match self.now_playing.apply(archive, Instant::now(), SystemTime::now()) {
             Ok(()) => {
                 let playing = self.now_playing.playing();

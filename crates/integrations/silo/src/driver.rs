@@ -79,6 +79,8 @@ const PART_AGAIN: Duration = Duration::from_secs(3);
 const RETRY: [u64; 5] = [2, 5, 10, 30, 60];
 /// What a TV offers when it asks whether anybody is still there: nothing to skip.
 const KEEP_WATCHING: &str = "keep_watching";
+/// How often a TV on which Silo is open is told of once more: somebody may have gone home there, and back to it.
+const THERE_STILL: Duration = Duration::from_secs(30);
 /// How long keys keep the devices followed when the screen is another driver's.
 const KEYS_FOLLOW: Duration = Duration::from_secs(60);
 /// The TVs at home are let go as the remote falls asleep. For so long after it has woken, what played then is taken to
@@ -458,7 +460,8 @@ impl Brain {
         let seek = self.seek.as_ref().map(|s| s.due.unwrap_or(s.until));
         let notice = self.notice.as_ref().and_then(|n| n.until);
         let keys = self.keys_until.as_ref().map(|(t, _)| *t);
-        [seek, notice, keys, self.waking_until, self.finding_until].into_iter().flatten().min().unwrap_or(far)
+        let there = self.stage.borrow().open.filter(|_| self.looks).map(|at| at + THERE_STILL).filter(|at| *at > Instant::now());
+        [seek, notice, keys, there, self.waking_until, self.finding_until].into_iter().flatten().min().unwrap_or(far)
     }
 
     fn roster(&self) -> Option<Roster> {
@@ -1013,7 +1016,14 @@ impl Brain {
         let is_there = roster.is_some_and(|r| self.is_open_there(r));
         self.finding_until.take_if(|t| is_there || *t <= now);
         let before = self.stage.borrow().open;
-        let open = if self.looks { is_there || before && self.finding_until.is_some() } else { before };
+        let open = if !self.looks {
+            before
+        } else if is_there {
+            // It is there right now, which is said again from time to time.
+            Some(before.filter(|at| now.saturating_duration_since(*at) < THERE_STILL).unwrap_or(now))
+        } else {
+            before.filter(|_| self.finding_until.is_some())
+        };
         let next = Stage { media, library, open, left: self.left, ..Stage::default() };
         self.stage.send_if_modified(|s| {
             let changed = *s != next;

@@ -10,6 +10,10 @@ use tokio::task::JoinHandle;
 /// As long as an app may take to be in front once it was opened from here.
 const OPENS_WITHIN: Duration = Duration::from_secs(15);
 
+/// An app may have a last word with its server as it is left. So long after another one came, or the home screen, it is not
+/// back for that.
+const FAREWELL: Duration = Duration::from_secs(20);
+
 /// Where the user is, or is led to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -135,9 +139,11 @@ impl Launch {
 pub(crate) struct Fronts {
     /// The box it is about.
     on: String,
-    /// The app that box last said is in front, and the drivers whose app was open there then, by their servers.
+    /// The app that box last said is in front, and when it came or the box went home.
     word: Option<String>,
-    open: Vec<String>,
+    since: Option<Instant>,
+    /// The drivers whose app was open there then, by their servers, and when each was last used.
+    open: Vec<(String, Instant)>,
     /// The driver whose app is in front, and whether that is by the box's word.
     now: Option<String>,
     by_word: bool,
@@ -156,9 +162,9 @@ pub(crate) struct Word {
 }
 
 impl Fronts {
-    /// Takes in what is known now: the `word` of the box `on`, and the drivers whose app is `open` there. Tells the one
-    /// whose app is in front.
-    pub(crate) fn hear(&mut self, on: &str, word: Word, open: Vec<String>) -> Option<&str> {
+    /// Takes in what is known `now`: the word of the box `on`, and the drivers whose app is `open` there, with when it was
+    /// last used. Tells the one whose app is in front.
+    pub(crate) fn hear(&mut self, on: &str, word: Word, open: Vec<(String, Instant)>, now: Instant) -> Option<&str> {
         if self.on != on {
             *self = Self { on: on.into(), ..Self::default() };
         }
@@ -166,34 +172,41 @@ impl Fronts {
         let is_there = word.plays && word.its.is_some();
         if word.app.is_none() && self.word.is_some() {
             (self.word, self.before) = (None, None);
-            self.goes_home(on);
+            self.goes_home(on, now);
         } else if self.word != word.app || is_there {
             // One without a library is in front of whatever else is open.
+            if self.word != word.app {
+                self.since = Some(now);
+            }
             (self.word, self.now, self.by_word, self.before) = (word.app, word.its, true, None);
         }
-        // A server may list an app for a while after it was left: over one that plays that is no news.
-        if let Some(new) = open.iter().find(|id| !is_there && !self.open.contains(id)) {
+        // A server may list an app for a while after it was left. So one is only news that was used since the box said what it
+        // does now, and never over one that plays there.
+        let is_news = |(id, used): &&(String, Instant)| match self.open.iter().find(|(known, _)| known == id) {
+            Some((_, before)) => used > before && self.since.is_none_or(|since| *used > since + FAREWELL),
+            None => self.since.is_none_or(|since| *used > since),
+        };
+        if let Some((new, _)) = open.iter().filter(|_| !is_there).filter(is_news).max_by_key(|(_, used)| *used) {
             (self.now, self.by_word, self.before) = (Some(new.clone()), false, None);
         } else if !self.by_word {
-            self.now.take_if(|now| !open.contains(now));
+            self.now.take_if(|now| !open.iter().any(|(id, _)| id == now));
         }
         self.open = open;
         self.now.as_deref()
     }
 
-    /// The box `on` shows its home screen, or was sent there from here. An app that its server lists may be gone back to
-    /// without any news of that, so its library stays until it is listed no more.
-    pub(crate) fn goes_home(&mut self, on: &str) {
+    /// The box `on` shows its home screen, or was sent there from here. No library is there until an app is used again.
+    pub(crate) fn goes_home(&mut self, on: &str, now: Instant) {
         if self.on == on {
-            self.by_word = !self.now.as_ref().is_some_and(|now| self.open.contains(now));
-            self.now.take_if(|_| self.by_word);
+            (self.now, self.by_word, self.since) = (None, true, Some(now));
         }
     }
 
     /// The box `on` was told from here to have an app in front, with `its` library. It may have said the same before, and
     /// so say nothing new.
-    pub(crate) fn told(&mut self, on: &str, its: Option<String>) {
+    pub(crate) fn told(&mut self, on: &str, its: Option<String>, now: Instant) {
         if self.on == on {
+            self.since = Some(now);
             self.before = Some((std::mem::replace(&mut self.now, its), std::mem::replace(&mut self.by_word, true)));
         }
     }
@@ -558,71 +571,117 @@ mod tests {
         assert!(!opening.goes_on(Some("shield"), None, now + OPENS_WITHIN));
     }
 
-    /// What the box "tv" says, and the servers: `app` with `its` library, which plays or not, and the ones `open` there.
-    fn hear(f: &mut Fronts, on: &str, (app, its, plays): (&str, &str, bool), open: &[&str]) -> String {
-        let some = |s: &str| Some(s.to_string()).filter(|s| !s.is_empty());
-        f.hear(on, Word { app: some(app), its: some(its), plays }, open.iter().map(|s| s.to_string()).collect()).unwrap_or_default().to_string()
+    /// What is told of the app in front, second by second.
+    struct Told {
+        f: Fronts,
+        start: Instant,
+    }
+
+    impl Told {
+        fn new() -> Self {
+            Self { f: Fronts::default(), start: Instant::now() }
+        }
+
+        fn at(&self, second: u64) -> Instant {
+            self.start + Duration::from_secs(second)
+        }
+
+        /// What the box "tv" says at this `second`, and the servers: `app` with `its` library, which plays or not, and the
+        /// ones `open` there, with the second each was last used in.
+        fn hear(&mut self, second: u64, word: (&str, &str, bool), open: &[(&str, u64)]) -> String {
+            self.hear_on("tv", second, word, open)
+        }
+
+        fn hear_on(&mut self, on: &str, second: u64, (app, its, plays): (&str, &str, bool), open: &[(&str, u64)]) -> String {
+            let some = |s: &str| Some(s.to_string()).filter(|s| !s.is_empty());
+            let (open, now) = (open.iter().map(|(id, used)| (id.to_string(), self.at(*used))).collect(), self.at(second));
+            self.f.hear(on, Word { app: some(app), its: some(its), plays }, open, now).unwrap_or_default().to_string()
+        }
     }
 
     const PLEX: (&str, &str, bool) = ("com.plexapp.plex", "plex", false);
+    const NETFLIX: (&str, &str, bool) = ("com.netflix.Netflix", "", false);
+    const MUSIC: (&str, &str, bool) = ("com.spotify.client", "", true);
     const NOTHING: (&str, &str, bool) = ("", "", false);
 
     #[test]
     fn whichever_word_came_last_tells_the_app_in_front() {
-        let f = &mut Fronts::default();
-        assert_eq!(hear(f, "tv", NOTHING, &[]), "", "nothing is known");
-        assert_eq!(hear(f, "tv", NOTHING, &["silo"]), "silo", "its server says so");
-        assert_eq!(hear(f, "tv", NOTHING, &["emby", "silo"]), "emby", "opened after it");
-        assert_eq!(hear(f, "tv", NOTHING, &["silo"]), "", "closed again: what is there now is not known");
-        assert_eq!(hear(f, "tv", PLEX, &["silo"]), "plex", "opened from here, or it plays");
-        assert_eq!(hear(f, "tv", PLEX, &[]), "plex", "a server need not list it");
-        assert_eq!(hear(f, "tv", PLEX, &["silo"]), "silo", "opened on the TV since");
-        assert_eq!(hear(f, "tv", ("com.netflix.Netflix", "", false), &["silo"]), "", "a server may be late to see it go");
-        assert_eq!(hear(f, "tv", NOTHING, &["silo"]), "", "the home screen");
-        assert_eq!(hear(f, "other", NOTHING, &["silo"]), "silo", "another box");
+        let mut t = Told::new();
+        assert_eq!(t.hear(0, NOTHING, &[]), "", "nothing is known");
+        assert_eq!(t.hear(1, NOTHING, &[("silo", 1)]), "silo", "its server says so");
+        assert_eq!(t.hear(2, NOTHING, &[("emby", 2), ("silo", 1)]), "emby", "opened after it");
+        assert_eq!(t.hear(3, NOTHING, &[("silo", 1)]), "", "closed again: what is there now is not known");
+        assert_eq!(t.hear(4, PLEX, &[("silo", 1)]), "plex", "opened from here, or it plays");
+        assert_eq!(t.hear(5, PLEX, &[]), "plex", "a server need not list it");
+        assert_eq!(t.hear(6, PLEX, &[("silo", 6)]), "silo", "opened on the TV since");
+        assert_eq!(t.hear(7, NETFLIX, &[("silo", 6)]), "", "a server may be late to see it go");
+        assert_eq!(t.hear(8, NOTHING, &[("silo", 6)]), "", "the home screen");
+        assert_eq!(t.hear_on("other", 9, NOTHING, &[("silo", 6)]), "silo", "another box");
+    }
+
+    #[test]
+    fn of_several_that_are_listed_it_is_the_one_used_last() {
+        let mut t = Told::new();
+        assert_eq!(t.hear(300, NOTHING, &[("emby", 10), ("jellyfin", 290), ("plex", 200)]), "jellyfin");
+        assert_eq!(t.hear(310, NOTHING, &[("emby", 309), ("jellyfin", 290), ("plex", 200)]), "emby", "somebody has gone back to it");
+    }
+
+    #[test]
+    fn an_app_that_is_only_still_listed_is_not_in_front() {
+        // Music plays, and Emby was used some minutes before it: nobody has it open.
+        let mut t = Told::new();
+        assert_eq!(t.hear(300, MUSIC, &[("emby", 100)]), "");
+        assert_eq!(t.hear(310, MUSIC, &[("emby", 100)]), "");
+        assert_eq!(t.hear(400, MUSIC, &[("emby", 399)]), "emby", "now somebody does, and the music goes on");
+        assert_eq!(t.hear(500, NETFLIX, &[("emby", 399)]), "");
+        assert_eq!(t.hear(505, NETFLIX, &[("emby", 502)]), "", "its last word as it was left");
+        assert_eq!(t.hear(540, NETFLIX, &[("emby", 539)]), "emby");
     }
 
     #[test]
     fn an_app_that_plays_is_in_front_whatever_a_server_still_lists() {
-        let f = &mut Fronts::default();
+        let mut t = Told::new();
         let plays = ("com.plexapp.plex", "plex", true);
-        assert_eq!(hear(f, "tv", plays, &[]), "plex");
-        assert_eq!(hear(f, "tv", plays, &["jellyfin"]), "plex", "it was left some minutes ago");
-        assert_eq!(hear(f, "tv", PLEX, &["jellyfin"]), "plex", "paused");
-        assert_eq!(hear(f, "tv", PLEX, &["jellyfin", "silo"]), "silo", "opened meanwhile");
-        assert_eq!(hear(f, "tv", plays, &["jellyfin", "silo"]), "plex", "it plays again");
-        assert_eq!(hear(f, "tv", PLEX, &[]), "plex");
-        let music = ("com.spotify.client", "", true);
-        assert_eq!((hear(f, "tv", music, &[]), hear(f, "tv", music, &["silo"])), (String::new(), "silo".into()), "music plays on behind it");
+        assert_eq!(t.hear(300, plays, &[]), "plex");
+        assert_eq!(t.hear(301, plays, &[("jellyfin", 100)]), "plex", "it was left some minutes ago");
+        assert_eq!(t.hear(302, PLEX, &[("jellyfin", 100)]), "plex", "paused");
+        assert_eq!(t.hear(303, PLEX, &[("jellyfin", 100), ("silo", 303)]), "silo", "opened meanwhile");
+        assert_eq!(t.hear(304, plays, &[("jellyfin", 100), ("silo", 303)]), "plex", "it plays again");
+        assert_eq!(t.hear(305, PLEX, &[]), "plex");
+        assert_eq!((t.hear(306, MUSIC, &[]), t.hear(307, MUSIC, &[("silo", 307)])), (String::new(), "silo".into()), "music plays on behind it");
     }
 
     #[test]
     fn what_the_box_was_told_from_here_counts_though_it_says_the_same_as_before() {
-        let f = &mut Fronts::default();
-        assert_eq!(hear(f, "tv", PLEX, &["jellyfin"]), "jellyfin", "opened on the TV since");
-        f.told("tv", Some("plex".into()));
-        assert_eq!(hear(f, "tv", PLEX, &["jellyfin"]), "plex", "opened from here again");
-        f.goes_home("tv");
-        assert_eq!(hear(f, "tv", PLEX, &["jellyfin"]), "", "its server does not say that it is open");
-        f.told("elsewhere", Some("silo".into()));
-        assert_eq!(hear(f, "tv", PLEX, &["jellyfin", "emby"]), "emby");
-        f.told("tv", Some("silo".into()));
-        f.told_in_vain("tv");
-        assert_eq!(hear(f, "tv", PLEX, &["jellyfin", "emby"]), "emby", "Silo is not installed there");
+        let mut t = Told::new();
+        assert_eq!(t.hear(0, PLEX, &[]), "plex");
+        assert_eq!(t.hear(10, PLEX, &[("jellyfin", 9)]), "jellyfin", "opened on the TV since");
+        t.f.told("tv", Some("plex".into()), t.at(11));
+        assert_eq!(t.hear(12, PLEX, &[("jellyfin", 9)]), "plex", "opened from here again");
+        t.f.goes_home("tv", t.at(13));
+        assert_eq!(t.hear(14, PLEX, &[("jellyfin", 9)]), "");
+        t.f.told("elsewhere", Some("silo".into()), t.at(15));
+        assert_eq!(t.hear(16, PLEX, &[("jellyfin", 9), ("emby", 16)]), "emby");
+        t.f.told("tv", Some("silo".into()), t.at(17));
+        t.f.told_in_vain("tv");
+        assert_eq!(t.hear(18, PLEX, &[("jellyfin", 9), ("emby", 16)]), "emby", "Silo is not installed there");
     }
 
     #[test]
-    fn an_app_that_its_server_lists_may_be_gone_back_to_from_the_home_screen() {
-        let f = &mut Fronts::default();
+    fn no_library_is_there_on_the_home_screen_though_a_server_still_lists_its_app() {
         for by_the_box in [false, true] {
-            assert_eq!(hear(f, "tv", NOTHING, &["jellyfin"]), "jellyfin");
+            let mut t = Told::new();
+            assert_eq!(t.hear(0, NOTHING, &[("emby", 0)]), "emby");
             if by_the_box {
-                assert_eq!(hear(f, "tv", ("org.jellyfin.swiftfin", "jellyfin", false), &["jellyfin"]), "jellyfin");
-                assert_eq!(hear(f, "tv", NOTHING, &["jellyfin"]), "jellyfin", "the box knows that it went home");
+                assert_eq!(t.hear(1, ("emby.media.emby-tvos", "emby", false), &[("emby", 0)]), "emby");
+                assert_eq!(t.hear(2, NOTHING, &[("emby", 0)]), "", "the box knows that it went home");
+            } else {
+                t.f.goes_home("tv", t.at(2));
             }
-            f.goes_home("tv");
-            assert_eq!(hear(f, "tv", NOTHING, &["jellyfin"]), "jellyfin");
-            assert_eq!(hear(f, "tv", NOTHING, &[]), "", "until its server lists it no more");
+            assert_eq!(t.hear(5, NOTHING, &[("emby", 4)]), "", "that was as it was left");
+            assert_eq!(t.hear(200, NOTHING, &[("emby", 4)]), "");
+            assert_eq!(t.hear(210, NOTHING, &[("emby", 208)]), "emby", "somebody has gone back to it");
+            assert_eq!(t.hear(600, NOTHING, &[]), "", "nobody has used it for long");
         }
     }
 
@@ -675,7 +734,7 @@ mod tests {
         assert!(films.ui_intents().is_empty(), "that box says it by itself");
         assert_eq!(show(&telly, true), None);
         assert_eq!((films.ui_intents(), series.ui_intents()), (vec![UiIntent::Look(true)], vec![UiIntent::Look(true)]));
-        series.set_stage(Stage { open: true, ..Stage::default() });
+        series.set_stage(Stage { open: Some(Instant::now()), ..Stage::default() });
         assert_eq!(show(&telly, true).as_deref(), Some(FAKE_APP_TOO.id));
         assert_eq!(series.ui_intents(), [UiIntent::Browse(true), UiIntent::Shown(true)]);
         assert_eq!(show(&telly, false).as_deref(), Some(FAKE_APP_TOO.id), "it is still there when the remote wakes");

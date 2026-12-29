@@ -161,9 +161,10 @@ pub struct Stage {
     /// The app in front, by its id, as far as it is known and where it is not `app`: music plays on behind it, a
     /// screensaver lies over it, or the box does not always say, and this was opened there last.
     pub front: Option<String>,
-    /// Of a driver with a library: its app is open on the box the user watches, so far as its server knows. As it was when
-    /// that was last to be found out (`UiIntent::Look`).
-    pub open: bool,
+    /// Of a driver with a library: when its app was last used on the box the user watches, while it is open there so far as
+    /// its server knows. Where that knows only that it is open, since when. As it was when that was last to be found out
+    /// (`UiIntent::Look`).
+    pub open: Option<Instant>,
     /// How many titles were started from the library while that was beside the screen of a box (`UiIntent::Browse`): with
     /// each of them the user goes on to what plays.
     pub left: u32,
