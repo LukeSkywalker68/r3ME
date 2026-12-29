@@ -26,8 +26,12 @@
 </p>
 
 <p align="center">
+  <img alt="A Remote 3 in front of a TV, in motion: a film with its poster and the time left, the library, a tap that plays a film, the apps, a song with its cover, who is watching, and an activity that starts" src="docs/images/r3me.webp" width="100%">
+</p>
+
+<p align="center">
   <img alt="Four remotes: a series on a Shield with its poster, a song from Spotify on an Apple TV and one on an Eversolo with their covers, and an activity that is starting" src="docs/images/remote.jpg" width="100%"><br>
-  <sub>Real screens of a Remote 3, in a drawing of it. On this page only the sign-in to Silo and the activity that stopped are made up.<br>Posters, covers and logos belong to their owners.</sub>
+  <sub>Real screens of a Remote 3, in a drawing of it; the movements above are animated. On this page only the sign-in to Silo and the activity that stopped are made up.<br>Posters, covers and logos belong to their owners.</sub>
 </p>
 
 This is a modified version of [r3cui](https://github.com/jackhric/r3cui) by Jack Hric, changed from December 2026 on. On the remote
