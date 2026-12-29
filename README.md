@@ -27,7 +27,7 @@
 
 <p align="center">
   <img alt="Four remotes: a series on a Shield with its poster, a song from Spotify on an Apple TV and one on an Eversolo with their covers, and an activity that is starting" src="docs/images/remote.jpg" width="100%"><br>
-  <sub>Real screens of a Remote 3, in a drawing of it. Posters and covers belong to their owners.</sub>
+  <sub>Real screens of a Remote 3, in a drawing of it. On this page only those with names of people, a sign-in or a fault are made up.<br>Posters, covers and logos belong to their owners.</sub>
 </p>
 
 This is a modified version of [r3cui](https://github.com/jackhric/r3cui) by Jack Hric, changed from December 2026 on. On the remote
@@ -51,7 +51,7 @@ voice, and updating on the remote itself. R3ME makes a media remote of it, for w
       <sub>What the TV has on: poster, time left, skipping, audio and subtitles. Netflix, YouTube and others too</sub>
     </td>
     <td width="25%" valign="top">
-      <img alt="A song with its cover, its artist and its quality" src="docs/images/showcase/music.jpg" width="100%"><br>
+      <img alt="A song with its cover and its artist" src="docs/images/showcase/music.jpg" width="100%"><br>
       <b><a href="#eversolo">Music with its cover</a></b><br>
       <sub>From an Eversolo, and from Spotify or TIDAL on the TV, music videos included</sub>
     </td>
@@ -121,9 +121,9 @@ What changed here, version by version, is in the [changelog](CHANGELOG.md).
 | **Home Assistant** | Volume, inputs, power, voice, scripts and scenes | An access token |
 
 <p align="center">
-  <img alt="Adding an integration: every device the remote works with" src="docs/images/devices/integrations.png" width="23%">
+  <img alt="The integrations on a remote, and how each of them is, with the addresses blurred" src="docs/images/devices/integrations.png" width="23%">
   <img alt="Learning a key: press it on the other remote" src="docs/images/devices/learn.png" width="23%">
-  <img alt="The keys of a TV, and which of them were learned" src="docs/images/devices/keys.png" width="23%">
+  <img alt="The keys of a device, to be learned one by one" src="docs/images/devices/keys.png" width="23%">
 </p>
 
 Everything is added the same way: hold **Menu**, then **Integrations**, **Manage integrations**, **Add integration**. After
@@ -144,7 +144,7 @@ on Eversolo" the track with its cover. Under **Integrations**, **Inputs**, **Scr
 <p align="center">
   <img alt="A film on the Shield, with its poster, the time left and its tracks" src="docs/images/now-playing/film.png" width="23%">
   <img alt="Netflix on the Shield: its logo, and how far it is" src="docs/images/now-playing/netflix.png" width="23%">
-  <img alt="YouTube on an Apple TV, with the picture of the video" src="docs/images/now-playing/youtube.png" width="23%">
+  <img alt="A song from Spotify on an Apple TV, with its cover" src="docs/images/now-playing/apple-tv.png" width="23%">
   <img alt="Music on an Eversolo, with the whole cover" src="docs/images/now-playing/music.png" width="23%">
 </p>
 
@@ -416,7 +416,7 @@ Inputs and activities can wear any logo you like.
 
 <p align="center">
   <img alt="Uploading a logo: how it will look on the remote, before it goes there" src="docs/images/devices/logo-upload.png" width="42%">
-  <img alt="An activity starting, with its own logo" src="docs/images/devices/logo-starting.png" width="23%">
+  <img alt="Holding Home on an input that has a logo of its own" src="docs/images/devices/logo-starting.png" width="23%">
   <img alt="The icons to pick from on the remote: your own logos come first" src="docs/images/devices/logo-picker.png" width="23%">
 </p>
 
@@ -581,9 +581,9 @@ On the remote, hold Menu, open System, tap Uninstall, then hold OK. This removes
 restarts into the original UI
 
 <p align="center">
-  <img alt="The menu, with System selected" src="docs/images/guide/s-menu-system.webp" width="24%">
-  <img alt="System, with Uninstall at the bottom" src="docs/images/guide/s-system.webp" width="24%">
-  <img alt="Uninstall r3cui: hold OK to uninstall" src="docs/images/guide/s-uninstall.webp" width="24%">
+  <img alt="The menu, with System selected" src="docs/images/guide/menu-system.png" width="24%">
+  <img alt="System, with Uninstall at the bottom" src="docs/images/guide/system.png" width="24%">
+  <img alt="Uninstall r3cui: hold OK to uninstall" src="docs/images/guide/uninstall.png" width="24%">
 </p>
 
 If r3cui fails to start many times in a row, the remote goes back to the original UI by itself
