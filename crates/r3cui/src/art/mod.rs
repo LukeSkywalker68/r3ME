@@ -124,6 +124,8 @@ pub(crate) enum Cut {
     Card,
     /// Big, over the cards.
     Scene,
+    /// Whole, on a tile: the logo of a channel.
+    Logo,
 }
 
 impl Cut {
@@ -134,9 +136,27 @@ impl Cut {
             Self::Wall => fill(WALL_POSTER_SIZE),
             Self::Card => whole_on_card(img, fill(CARD_SIZE)),
             Self::Scene => fill(SCENE_SIZE),
+            Self::Logo => logo_on_tile(img),
         };
         slint::SharedPixelBuffer::clone_from_slice(cut.as_raw(), cut.width(), cut.height())
     }
+}
+
+/// The tile a channel's logo stands on, and how far from its edge.
+const LOGO_TILE: (u32, u32) = (168, 126);
+const LOGO_EDGE: u32 = 14;
+
+/// The tile is dark, as the screen is, or light under a logo that would not be seen on that.
+fn logo_on_tile(img: &image::DynamicImage) -> image::RgbImage {
+    let (w, h) = LOGO_TILE;
+    let bare = bare_logo(img);
+    let logo = bare.as_ref().unwrap_or(img).resize(w - 2 * LOGO_EDGE, h - 2 * LOGO_EDGE, image::imageops::FilterType::Triangle).to_rgba8();
+    let seen: Vec<_> = logo.pixels().filter(|p| p.0[3] > 127).collect();
+    let light = |p: &image::Rgba<u8>| p.0[..3].iter().copied().max().unwrap_or_default();
+    let is_dark = bare.is_some() && seen.iter().filter(|p| light(p) < 90).count() * 2 > seen.len();
+    let mut tile = image::RgbaImage::from_pixel(w, h, image::Rgba(if is_dark { [0xE4, 0xE6, 0xE8, 255] } else { [0x1C, 0x1D, 0x20, 255] }));
+    image::imageops::overlay(&mut tile, &logo, ((w - logo.width()) / 2).into(), ((h - logo.height()) / 2).into());
+    image::DynamicImage::from(tile).to_rgb8()
 }
 
 /// How much narrower or wider than a card a picture may be to simply fill it: what that cuts off does not show.
@@ -311,6 +331,17 @@ mod tests {
             (p.r, p.g, p.b)
         };
         let (left, middle, right) = ((3, 59), (105, 59), (206, 59));
+        // A channel's logo is whole on its tile, on a light one where it would not be seen on the dark.
+        let logo = |light: u8| {
+            let mut img = image::RgbaImage::new(400, 100);
+            (0..400).for_each(|x| (30..70).for_each(|y| img.put_pixel(x, y, image::Rgba([light, light, light, 255]))));
+            let tile = Cut::Logo.pixels(&img.into());
+            let at = |x: usize, y: usize| tile.as_slice()[y * tile.width() as usize + x].r;
+            assert_eq!((tile.width(), tile.height()), LOGO_TILE);
+            (at(2, 2), at(84, 63), at(18, 63))
+        };
+        assert_eq!(logo(250), (0x1C, 250, 250));
+        assert_eq!(logo(10), (0xE4, 10, 10));
         let wide = Cut::Card.pixels(&edged(1920, 1080));
         assert_eq!((wide.width(), wide.height()), CARD_SIZE);
         assert_eq!([left, middle, right].map(|(x, y)| at(&wide, x, y)), [(0, 0, 255), (255, 0, 0), (0, 0, 255)], "it fills the card, with its edges");

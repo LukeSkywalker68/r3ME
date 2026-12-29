@@ -218,6 +218,12 @@ You can also say whom it is about, under **Integrations**, **Manage integrations
 A profile can be any of your account in Silo, anybody in your Plex Home, or any user of a Jellyfin or Emby server that you are an
 administrator of.
 
+## Home screen
+
+Hold **Home** and there is a tile for each input or activity, with a green dot on the one that is on. Over them is what plays, with
+its picture, or the time while nothing does; a tap there leads back to Now Playing. **Menu > Home screen** changes to large
+cards instead, one under the other.
+
 ## The library and your apps, a swipe away
 
 The input of a Shield, another Android TV or an Apple TV has more than one page. Swipe to the left to turn them; the dots at the
@@ -500,6 +506,47 @@ reads what the apps say of what they play, tells the remote, and ends. It change
 and you can [read what it does](crates/integrations/androidtv/helper/R3cuiSays.java). It needs Android 10 or later. To remove it, switch
 **Developer access** off in the remote and run `adb shell rm "/data/local/tmp/r3cui-says-*"` from a computer, or leave it there:
 nothing else starts it.
+
+## Live TV
+
+Your channels on the remote, next to the TV app that plays them. R3ME reads the same list as the app, so it knows each channel's
+number, its logo and what is on.
+
+1. Add **Live TV** under Integrations. **Address** takes one of these:
+   - your [Dispatcharr](https://github.com/Dispatcharr/Dispatcharr), its address alone is enough;
+   - a playlist (M3U). Its guide is found by itself where the list names one, or goes into **Guide address**;
+   - a server with a login (Xtream), with **Username** and **Password**.
+2. Pick the **Group** that you keep open in the app. The numbers count within it, from 1, as they do there.
+3. Open the app on the TV. The channels are a swipe away from Now Playing, and OK or a tap goes to one. The channel keys work on
+   both pages.
+
+Now Playing shows what is on, how far it is, and the number and name of the channel.
+
+- It knows **iMPlayer** on a Shield, an Android TV or an Apple TV, and **TiviMate** and **IPTVX**. Changing channels was tried with
+  iMPlayer on both boxes and with TiviMate on a Shield.
+- On a Shield or Android TV the number is typed. That box needs [Developer access](#nvidia-shield) for the remote to know which
+  channel is on.
+- An Apple TV has no digits, so the remote goes through the app's list, a press for each channel. The app needs up to ten
+  seconds to say where it is, and then the remote puts the list away with one more OK.
+
+## Local TV
+
+For a box with an aerial, or any other that only knows its own remote: a list of its channels, and its keys learned over
+[infrared](#infrared). Add **Local TV**, and learn the digits first.
+
+**Channels** are written as a name and a number each: `TV5 5.01, RPTV 5.02, GMA 7.01`. It is easier to type on the
+[remote's web page](#your-own-logos). Then open the activity or input the box is on, and pick Local TV for **Screen** and for **Remote**.
+
+The box says nothing back, so the channel that is marked is the one you last picked here. **Menu** opens the box's own menu, and
+the arrows are for that until you leave it with **Back**.
+
+## Aircon
+
+An air conditioner that is in [Home Assistant](https://www.home-assistant.io) has a tile on the [home screen](#home-screen), with
+the temperature it is set to. Pick it under Integrations, Home Assistant, **Aircon**: any `climate` entity will do.
+
+The tile opens its page: temperature, how it runs, the fan and the swing, as far as the device has them. **Up** and **Down** are
+warmer and cooler, **Left** and **Right** change how it runs, and **OK** turns it on and off. Several presses go out as one.
 
 ## Infrared
 

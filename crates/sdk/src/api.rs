@@ -117,6 +117,42 @@ pub enum VoiceIntent {
     Cancel { session: u32 },
 }
 
+/// An air conditioner. The words for how it runs, blows and swings are its own.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Climate {
+    pub name: String,
+    /// It answers.
+    pub there: bool,
+    pub on: bool,
+    /// Empty while it is off.
+    pub mode: String,
+    /// Without "off".
+    pub modes: Vec<String>,
+    /// What it is set to, for one that takes a temperature in this mode.
+    pub target: Option<f32>,
+    pub least: f32,
+    pub most: f32,
+    pub step: f32,
+    /// How warm it is there.
+    pub now: Option<f32>,
+    /// In percent.
+    pub humidity: Option<f32>,
+    pub fan: String,
+    pub fans: Vec<String>,
+    pub swing: String,
+    pub swings: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ClimateIntent {
+    On(bool),
+    Mode(String),
+    Target(f32),
+    Fan(String),
+    Swing(String),
+}
+
+pub type ClimatePort = Port<Option<Climate>, ClimateIntent>;
 pub type VolumePort = Port<Option<Volume>, VolumeIntent>;
 pub type SourcePort = Port<Option<Sources>, SourceIntent>;
 pub type PowerPort = Port<Option<Power>, PowerIntent>;
@@ -302,6 +338,8 @@ pub enum Look {
     Posters,
     /// For a list of lists: wide cards, under a big picture that goes through the highlighted one's scenes.
     Cards,
+    /// Channels: a row each, with its number (`rating`), its logo, what is on (`meta`) and what comes then (`detail`).
+    Channels,
 }
 
 impl Look {
@@ -310,6 +348,7 @@ impl Look {
         match self {
             Self::Posters => 3,
             Self::Cards => 2,
+            Self::Channels => 1,
         }
     }
 }
@@ -337,6 +376,8 @@ pub struct LibraryItem {
     pub wide: bool,
     /// A card whose picture does not say what it is, so its name is written on it.
     pub named: bool,
+    /// It is what plays now.
+    pub on: bool,
     /// What the big picture over a list of cards goes through while this one is highlighted.
     pub scenes: Vec<Scene>,
 }
@@ -461,12 +502,16 @@ pub enum TargetKind {
     Script,
     Button,
     Scene,
+    /// An air conditioner.
+    Climate,
     /// Whose library and history a media server shows.
     Profile,
     /// Whose playback Now Playing is about: one of those who use a media server.
     Viewer,
     /// Which of an account's media servers.
     Server,
+    /// Which part of a list of channels.
+    Group,
     /// A program on a box that runs them.
     App,
     /// Anything else a device can be told: an output, a sound mode, a key it was taught.
@@ -528,13 +573,17 @@ pub struct Provides {
     /// It has a library to be looked at beside the screen of a box that has one of its `Spec::apps` in front, whose titles
     /// start there (`UiIntent::Browse`).
     pub library: bool,
+    /// Such a box takes digits, so that a TV app goes to a channel by its number. Without them it is led through the app's list.
+    pub digits: bool,
+    /// Its library is of channels: the keys for one up and one down go to it, also from the screen of the box.
+    pub channels: bool,
     /// What it lists that a key can be set to run when held. A target's id begins with its kind's `domain`.
     pub actions: &'static [TargetKind],
 }
 
 impl Provides {
     /// To name only what a driver does provide.
-    pub const NOTHING: Self = Self { global: false, remote: false, ui: false, volume: false, source: false, power: false, voice: false, own_keys: false, links: false, names_front: false, library: false, actions: &[] };
+    pub const NOTHING: Self = Self { global: false, remote: false, ui: false, volume: false, source: false, power: false, voice: false, own_keys: false, links: false, names_front: false, library: false, digits: false, channels: false, actions: &[] };
 }
 
 impl TargetKind {
@@ -711,6 +760,16 @@ pub type Picture = Pin<Box<dyn Future<Output = Result<Option<String>, NoAnswer>>
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NoAnswer;
 
+/// A channel to go to in the TV app that is in front on a box. How it gets there is the box's: some take digits, others
+/// have none and are led through the app's own list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Tune {
+    /// Its number in the group that is open in the app, from 1.
+    pub number: u32,
+    /// How far down the app's list it is from the one that is on; up when negative. `None` while that one is not known.
+    pub steps: Option<i32>,
+}
+
 /// A box that opens links in its apps.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LinkBox {
@@ -725,6 +784,8 @@ pub struct LinkBox {
     pub viewer: Option<String>,
     /// The library of the app in front is there beside this box's own screen: its titles go here, whatever its setup says.
     pub here: bool,
+    /// `Provides::digits`.
+    pub digits: bool,
 }
 
 impl LinkBox {
@@ -759,6 +820,11 @@ pub trait Links: Send + Sync {
     fn press(&self, _id: &str, _key: RemoteKey) -> bool {
         false
     }
+    /// Goes to a channel in the TV app in front on the box `id`, or gives the reason why not. `None` when that box is gone,
+    /// or knows no way.
+    fn tune(&self, _id: &str, _to: Tune) -> Option<Answer<()>> {
+        None
+    }
 }
 
 /// A running driver.
@@ -775,6 +841,10 @@ pub trait Driver: Send + Sync {
         None
     }
     fn voice(&self, _target: &str) -> Option<VoicePort> {
+        None
+    }
+    /// The air conditioner its setup names.
+    fn climate(&self) -> Option<ClimatePort> {
         None
     }
     /// `target` is a script, button or scene from `targets`.
@@ -818,6 +888,11 @@ pub trait Driver: Send + Sync {
     /// Opens an app out of `targets`, by its id there, waking the box up first, or gives the reason why not, in words for
     /// the user. `None` while the box is not set up, or when it opens none.
     fn open_app(&self, _target: &str) -> Option<Answer<()>> {
+        None
+    }
+    /// Goes to a channel in the TV app in front, for a box with keys for that. It ends once they are pressed: that the app
+    /// went there is seen by what it then plays.
+    fn tune(&self, _to: Tune) -> Option<Answer<()>> {
         None
     }
     /// The boxes that open links, for a driver whose own app runs on one.

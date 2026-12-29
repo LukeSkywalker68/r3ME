@@ -1,0 +1,21 @@
+[package]
+name = "livetv"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Live TV for r3cui: the channels of a playlist or a server, what is on them, and going to one in the TV app that is in front."
+
+[dependencies]
+r3cui-sdk = { path = "../../sdk" }
+shelf = { path = "../../shelf" }
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+# Guides come packed (.xml.gz).
+flate2 = "1"
+base64 = "0.22"
+
+[dev-dependencies]
+r3cui-sdk = { path = "../../sdk", features = ["testing"] }
+tokio = { workspace = true, features = ["test-util", "io-util"] }

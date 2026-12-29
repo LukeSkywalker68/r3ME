@@ -119,6 +119,16 @@ impl Http {
         self.bytes(request).await.map(drop)
     }
 
+    /// For an answer that is long, or no JSON: `take` reads it as it comes, on a thread that may wait.
+    pub async fn read<T: Send + 'static>(&self, request: Request, take: impl FnOnce(&mut dyn Read) -> std::io::Result<T> + Send + 'static) -> Result<T> {
+        let agent = self.0.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let done = tokio::task::spawn_blocking(move || {
+            let answer = call(&agent, request)?;
+            take(&mut answer.into_reader()).map_err(|e| Error::Unreachable(e.to_string()))
+        });
+        done.await.map_err(|e| Error::Unreachable(e.to_string()))?
+    }
+
     async fn bytes(&self, request: Request) -> Result<Vec<u8>> {
         let agent = self.0.read().unwrap_or_else(|e| e.into_inner()).clone();
         tokio::task::spawn_blocking(move || exchange(&agent, request)).await.map_err(|e| Error::Unreachable(e.to_string()))?
@@ -126,6 +136,13 @@ impl Http {
 }
 
 fn exchange(agent: &ureq::Agent, request: Request) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    call(agent, request)?.into_reader().take(MAX_BODY).read_to_end(&mut bytes).map_err(|e| Error::Unreachable(e.to_string()))?;
+    // An empty answer (204) reads as "nothing" for any type that has a default.
+    Ok(if bytes.is_empty() { b"{}".to_vec() } else { bytes })
+}
+
+fn call(agent: &ureq::Agent, request: Request) -> Result<ureq::Response> {
     let mut call = agent.request(request.method, &request.url).timeout(request.within);
     for (name, value) in &request.headers {
         call = call.set(name, value);
@@ -137,12 +154,7 @@ fn exchange(agent: &ureq::Agent, request: Request) -> Result<Vec<u8>> {
         (None, _) => call.call(),
     };
     match answer {
-        Ok(r) => {
-            let mut bytes = Vec::new();
-            r.into_reader().take(MAX_BODY).read_to_end(&mut bytes).map_err(|e| Error::Unreachable(e.to_string()))?;
-            // An empty answer (204) reads as "nothing" for any type that has a default.
-            Ok(if bytes.is_empty() { b"{}".to_vec() } else { bytes })
-        }
+        Ok(r) => Ok(r),
         Err(ureq::Error::Status(401, _)) => Err(Error::SignedOut),
         Err(ureq::Error::Status(status, r)) => {
             let mut said = String::new();

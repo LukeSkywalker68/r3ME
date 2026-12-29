@@ -358,7 +358,7 @@ fn automatic() -> &'static str {
 /// What a field left empty does: a driver finds its own profile and player, and goes without anything else.
 fn unset(kind: FieldKind) -> &'static str {
     match kind {
-        FieldKind::Target(TargetKind::Profile | TargetKind::Viewer | TargetKind::Server | TargetKind::MediaPlayer | TargetKind::Emitter) => automatic(),
+        FieldKind::Target(TargetKind::Profile | TargetKind::Viewer | TargetKind::Server | TargetKind::MediaPlayer | TargetKind::Emitter | TargetKind::Group) => automatic(),
         _ => i18n::tr("None"),
     }
 }

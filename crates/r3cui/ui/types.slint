@@ -26,6 +26,7 @@ export enum MenuItem {
     integrations,
     hardware,
     now-playing,
+    home-screen,
     backgrounds,
     language,
     system,
@@ -35,6 +36,7 @@ export enum MenuItem {
 export enum PageId {
     home,
     inputs,
+    aircon,
     menu,
     hardware,
     display,
@@ -334,6 +336,16 @@ export struct Owner {
     trouble: string,
 }
 
+// What holding Home opens: a tile for each input under what plays, or the time; or a large card for each.
+export enum HomeLook { tiles, cards }
+
+// A way an air conditioner can run, or blow: its name, a stroked glyph, and the colour of the ring with it.
+export struct AirChoice {
+    name: string,
+    glyph: string,
+    tint: color,
+}
+
 // How Now Playing shares the screen between the picture and the rest: the picture from edge to edge with the buttons over its
 // lower part, the whole picture with everything under it, or the picture alone, with the buttons once it is touched.
 export enum NowLook { edge, whole, picture }
@@ -469,6 +481,8 @@ export struct LibItem {
     wide: bool,
     // A card whose picture does not say what it is.
     named: bool,
+    // It is what plays now.
+    on: bool,
 }
 
 // What a hold on a key is of: the ring that fills while it lasts is the same for the hold overlay and the tour.

@@ -4,6 +4,7 @@ import { Theme, Layout, Motion, Type } from "../theme.slint";
 import { Glyph, Icons, Marks } from "../marks/icons.slint";
 import { Tap } from "../widgets/tap.slint";
 import { CardWall } from "cards.slint";
+import { ChannelWall } from "channels.slint";
 
 import { Behind, Haptic, LibItem, LibMode, WallStyle } from "../types.slint";
 import { BehindPage } from "../widgets/behind-page.slint";
@@ -377,6 +378,8 @@ export component Library inherits Rectangle {
     in property <WallStyle> wall-style: WallStyle.fade;
     // Cards under a big picture, in place of the wall of posters.
     in property <bool> cards;
+    // Channels, a row each, in place of it.
+    in property <bool> channels;
     in property <image> scene-under;
     in property <image> scene-over;
     in property <bool> scene-over-shown;
@@ -495,7 +498,7 @@ export component Library inherits Rectangle {
 
     // The wall: posters with the highlight lifted out of it, and what the highlighted title is
     // about along the bottom, as `wall-style` says.
-    if root.mode == LibMode.wall && !root.cards: grid := Rectangle {
+    if root.mode == LibMode.wall && !root.cards && !root.channels: grid := Rectangle {
         clip: true;
         property <int> focus-row: floor(root.at / 3);
         // Follows the row the highlight is going to, not its animated position, so the wall starts moving
@@ -637,6 +640,21 @@ export component Library inherits Rectangle {
         Rectangle { y: root.height - 40px; height: 40px; background: @linear-gradient(180deg, #00000000 0%, #000000 100%); visible: root.wall-style == WallStyle.inline; }
     }
 
+    if root.mode == LibMode.wall && root.channels: ChannelWall {
+        items: root.items;
+        first: root.first;
+        total: root.total;
+        at: root.at;
+        entrance: root.entrance;
+        accent: root.accent;
+        // Clear of the dots, as the last row may be cut anywhere.
+        foot: root.foot + root.dots;
+        touch-title(i) => { root.touch-title(i); }
+        touch-open => { root.touch-open(); }
+        aside(by) => { root.aside(by); }
+        let-go(by) => { root.let-go(by); }
+    }
+
     // The same for a list of lists, as cards.
     if root.mode == LibMode.wall && root.cards: CardWall {
         items: root.items;
@@ -707,7 +725,7 @@ export component Library inherits Rectangle {
         }
         if root.notice != "": Rectangle {
             // A long one takes more lines: upwards, away from the words, or on the sheet into the room under the posters.
-            y: root.height - root.foot - (root.wall-style == WallStyle.sheet && !root.cards ? 520px : (root.cards || root.wall-style == WallStyle.inline ? 36px : 252px) + self.height);
+            y: root.height - root.foot - (root.wall-style == WallStyle.sheet && !root.cards && !root.channels ? 520px : (root.cards || root.channels || root.wall-style == WallStyle.inline ? 36px : 252px) + self.height);
             width: min(root.width - 48px, notice-text.preferred-width + 40px);
             x: (root.width - self.width) / 2;
             height: max(48px, notice-text.preferred-height + 26px);

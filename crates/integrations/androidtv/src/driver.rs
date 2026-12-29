@@ -48,7 +48,7 @@ pub static SPEC: Spec = Spec {
     // A television outline on a stand.
     icon: "M18.4395 5.5586c-.675 1.1664-1.352 2.3318-2.0274 3.498-.0366-.0155-.0742-.0286-.1113-.043-1.8249-.6957-3.484-.8-4.42-.787-1.8551.0185-3.3544.4643-4.2597.8203-.084-.1494-1.7526-3.021-2.0215-3.4864a1.1451 1.1451 0 0 0-.1406-.1914c-.3312-.364-.9054-.4859-1.379-.203-.475.282-.7136.9361-.3886 1.5019 1.9466 3.3696-.0966-.2158 1.9473 3.3593.0172.031-.4946.2642-1.3926 1.0177C2.8987 12.176.452 14.772 0 18.9902h24c-.119-1.1108-.3686-2.099-.7461-3.0683-.7438-1.9118-1.8435-3.2928-2.7402-4.1836a12.1048 12.1048 0 0 0-2.1309-1.6875c.6594-1.122 1.312-2.2559 1.9649-3.3848.2077-.3615.1886-.7956-.0079-1.1191a1.1001 1.1001 0 0 0-.8515-.5332c-.5225-.0536-.9392.3128-1.0488.5449zm-.0391 8.461c.3944.5926.324 1.3306-.1563 1.6503-.4799.3197-1.188.0985-1.582-.4941-.3944-.5927-.324-1.3307.1563-1.6504.4727-.315 1.1812-.1086 1.582.4941zM7.207 13.5273c.4803.3197.5506 1.0577.1563 1.6504-.394.5926-1.1038.8138-1.584.4941-.48-.3197-.5503-1.0577-.1563-1.6504.4008-.6021 1.1087-.8106 1.584-.4941z",
     fields: FIELDS,
-    provides: Provides { remote: true, ui: true, power: true, links: true, names_front: true, actions: &[TargetKind::App], ..Provides::NOTHING },
+    provides: Provides { remote: true, ui: true, power: true, links: true, names_front: true, digits: true, actions: &[TargetKind::App], ..Provides::NOTHING },
     address: Some(field::HOST),
     pairing: Some(r3cui_sdk::api::Pairing::Typed { code_len: CODE_LEN }),
     many: false,
@@ -64,7 +64,7 @@ pub static SHIELD: Spec = Spec {
     // Simple Icons (CC0); the mark is Nvidia's.
     icon: "M8.948 8.798v-1.43a6.7 6.7 0 0 1 .424-.018c3.922-.124 6.493 3.374 6.493 3.374s-2.774 3.851-5.75 3.851c-.398 0-.787-.062-1.158-.185v-4.346c1.528.185 1.837.857 2.747 2.385l2.04-1.714s-1.492-1.952-4-1.952a6.016 6.016 0 0 0-.796.035m0-4.735v2.138l.424-.027c5.45-.185 9.01 4.47 9.01 4.47s-4.08 4.964-8.33 4.964c-.37 0-.733-.035-1.095-.097v1.325c.3.035.61.062.91.062 3.957 0 6.82-2.023 9.593-4.408.459.371 2.34 1.263 2.73 1.652-2.633 2.208-8.772 3.984-12.253 3.984-.335 0-.653-.018-.971-.053v1.864H24V4.063zm0 10.326v1.131c-3.657-.654-4.673-4.46-4.673-4.46s1.758-1.944 4.673-2.262v1.237H8.94c-1.528-.186-2.73 1.245-2.73 1.245s.68 2.412 2.739 3.11M2.456 10.9s2.164-3.197 6.5-3.533V6.201C4.153 6.59 0 10.653 0 10.653s2.35 6.802 8.948 7.42v-1.237c-4.84-.6-6.492-5.936-6.492-5.936z",
     fields: FIELDS,
-    provides: Provides { remote: true, ui: true, power: true, links: true, names_front: true, actions: &[TargetKind::App, TargetKind::Command], ..Provides::NOTHING },
+    provides: Provides { remote: true, ui: true, power: true, links: true, names_front: true, digits: true, actions: &[TargetKind::App, TargetKind::Command], ..Provides::NOTHING },
     address: Some(field::HOST),
     pairing: Some(r3cui_sdk::api::Pairing::Typed { code_len: CODE_LEN }),
     many: false,
@@ -108,6 +108,8 @@ const WAKE_WITHIN: Duration = Duration::from_millis(if cfg!(test) { 1500 } else 
 const WAKE_SETTLE: Duration = Duration::from_millis(1200);
 /// How long all of it may take, with the box asleep and the way to it lost.
 const OPEN_WITHIN: Duration = Duration::from_secs(30);
+/// Between the digits of a channel's number: an app waits for the next one, and then goes.
+const BETWEEN_DIGITS: Duration = Duration::from_millis(150);
 /// How often a box that is not connected is tried meanwhile.
 const HURRY: Duration = Duration::from_secs(1);
 /// One that has said nothing for so long after a link was sent has not got it: it pings every five seconds.
@@ -428,6 +430,23 @@ impl Driver for AndroidTv {
                 tracing::warn!("androidtv {link}: not opened");
                 format!("{name} does not answer")
             })
+        }))
+    }
+
+    /// The number is typed, as on a remote with digits: the apps go there by themselves after the last one.
+    fn tune(&self, to: Tune) -> Option<Answer<()>> {
+        let (tv, name) = (self.reached.clone()?.tv, self.spec.name);
+        Some(Box::pin(async move {
+            for (n, digit) in to.number.to_string().chars().filter_map(|c| KeyCode::digit(c.to_digit(10)?)).enumerate() {
+                if n > 0 {
+                    tokio::time::sleep(BETWEEN_DIGITS).await;
+                }
+                tv.press(digit).map_err(|e| {
+                    tracing::warn!("androidtv channel {}: {e}", to.number);
+                    format!("{name} does not answer")
+                })?;
+            }
+            Ok(())
         }))
     }
 
@@ -863,6 +882,15 @@ mod tests {
         let nowhere = AndroidTv::at(&SPEC, None, None, true);
         assert!(nowhere.activate("app.com.netflix.ninja").is_none());
         assert!(!nowhere.targets(TargetKind::App).await.is_empty(), "a key can be set before the box is there");
+    }
+
+    #[tokio::test]
+    async fn a_channel_is_typed_digit_by_digit() {
+        let (tv, credentials) = paired().await;
+        let d = driver(&tv, &credentials).await;
+        assert_eq!(d.tune(Tune { number: 120, steps: None }).unwrap().await, Ok(()));
+        keys_reach(&tv, &[(KeyCode::Num1, Direction::Short), (KeyCode::Num2, Direction::Short), (KeyCode::Num0, Direction::Short)]).await;
+        assert!(AndroidTv::at(&SPEC, None, None, false).tune(Tune { number: 1, steps: None }).is_none(), "there is no box yet");
     }
 
     #[tokio::test]

@@ -116,9 +116,9 @@ enum Way {
 }
 
 /// One key pressed, and when.
-struct Press {
-    key: String,
-    at: Instant,
+pub(crate) struct Press {
+    pub(crate) key: String,
+    pub(crate) at: Instant,
 }
 
 struct Inner {
@@ -138,10 +138,10 @@ pub struct Infrared {
     volume: VolumePort,
     source: SourcePort,
     power: PowerPort,
-    presses: mpsc::UnboundedSender<Press>,
+    pub(crate) presses: mpsc::UnboundedSender<Press>,
 }
 
-fn id_of(key: RemoteKey) -> &'static str {
+pub(crate) fn id_of(key: RemoteKey) -> &'static str {
     match key {
         RemoteKey::Up => key::UP,
         RemoteKey::Down => key::DOWN,
@@ -168,7 +168,7 @@ fn name_of(id: &str) -> String {
         key::POWER_OFF => "Power off".into(),
         _ => {
             let own = id.strip_prefix(TAUGHT_INPUT).or_else(|| id.strip_prefix(TAUGHT_KEY));
-            own.or_else(|| KEYS.iter().find(|k| k.id == id).map(|k| k.label)).unwrap_or(id).to_string()
+            own.or_else(|| KEYS.iter().find(|k| k.id == id).map(|k| k.label)).or_else(|| crate::local::label(id)).unwrap_or(id).to_string()
         }
     }
 }

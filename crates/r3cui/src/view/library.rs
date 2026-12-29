@@ -77,7 +77,7 @@ impl Wall {
             g.set_notice(notice.into());
             g.set_can_go_back(back);
             match list.look {
-                Look::Posters => scenes::off(&app),
+                Look::Posters | Look::Channels => scenes::off(&app),
                 Look::Cards => scenes::highlight(&app, &list, at, &pictures),
             }
             match of {
@@ -119,6 +119,7 @@ fn cut(look: Look) -> Cut {
     match look {
         Look::Posters => Cut::Wall,
         Look::Cards => Cut::Card,
+        Look::Channels => Cut::Logo,
     }
 }
 
@@ -178,11 +179,12 @@ fn put(app: &AppWindow, list: &LibraryList, window: Range<usize>, pictures: &Pic
         g.set_wall_style(crate::app::settings::wall_style(crate::app::settings::get().wall_style));
         g.set_heading(list.heading.as_str().into());
         g.set_count(list.count.as_str().into());
-        if g.get_cards() != (list.look == Look::Cards) {
+        if (g.get_cards(), g.get_channels()) != (list.look == Look::Cards, list.look == Look::Channels) {
             // What a finger is on goes, and is not told when that is let go.
             app.global::<Pages>().set_carried(false);
         }
         g.set_cards(list.look == Look::Cards);
+        g.set_channels(list.look == Look::Channels);
         // A different list while the wall is up comes in the same way.
         if g.get_mode() == LibMode::Wall {
             reveal_library(app, Duration::ZERO);
@@ -204,6 +206,7 @@ pub(crate) fn item(e: &LibraryItem, poster: slint::Image) -> LibItem {
         awaited: false,
         wide: e.wide,
         named: e.named,
+        on: e.on,
     }
 }
 
@@ -445,6 +448,53 @@ pub(super) mod tests {
         app.show().unwrap();
         app.global::<crate::Sys>().set_awake(true);
         app
+    }
+
+    #[test]
+    fn a_tap_goes_to_a_channel_and_a_drag_moves_through_them() {
+        use std::cell::RefCell;
+        use std::rc::Rc;
+        let app = a_window();
+        let lib = app.global::<Lib>();
+        let channel = |i: usize| LibItem { title: format!("{i}").into(), rating: format!("{}", i + 1).into(), on: i == 2, ..Default::default() };
+        lib.set_items(Rc::new(VecModel::from((0..20).map(channel).collect::<Vec<_>>())).into());
+        lib.set_total(20);
+        lib.set_channels(true);
+        lib.set_mode(LibMode::Wall);
+        let done: Rc<RefCell<Vec<String>>> = Rc::default();
+        lib.on_touch_title({
+            let (done, weak) = (done.clone(), app.as_weak());
+            move |i| {
+                weak.unwrap().global::<Lib>().set_focus(i);
+                done.borrow_mut().push(format!("to {i}"));
+            }
+        });
+        lib.on_touch_open({
+            let done = done.clone();
+            move || done.borrow_mut().push("go".into())
+        });
+        let did = || std::mem::take(&mut *done.borrow_mut());
+        let tap = |y: f32| {
+            finger(&app, (240.0, y), 60, (240.0, y));
+            did()
+        };
+        // The first row is at 106, and each is 88 under the one before.
+        assert_eq!(tap(150.0), ["go"], "the highlighted one");
+        assert_eq!(tap(240.0), ["to 1", "go"]);
+        assert_eq!(tap(80.0), Vec::<String>::new(), "the heading is no channel");
+        assert_eq!(tap(590.0), ["to 5", "go"]);
+        // Two rows are left to be seen over the highlighted one.
+        assert_eq!(tap(150.0), ["to 3", "go"]);
+        finger(&app, (240.0, 500.0), 700, (240.0, 500.0));
+        assert_eq!(did(), ["to 5"], "held, it is only highlighted");
+        finger(&app, (240.0, 500.0), 60, (240.0, 412.0));
+        assert_eq!(did(), ["to 7"], "a drag goes on");
+        // What plays is marked among them, and takes no room at the foot.
+        lib.set_focus(0);
+        lib.set_playing(true);
+        // The list has come to rest.
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(400));
+        assert_eq!(tap(765.0), ["to 7", "go"]);
     }
 
     #[test]

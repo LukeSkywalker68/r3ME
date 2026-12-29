@@ -1,0 +1,183 @@
+import { Fx } from "../globals/fx.slint";
+import { Theme, Layout, Motion } from "../theme.slint";
+import { Haptic, LibItem } from "../types.slint";
+
+// The channels of a TV: a row each, with its logo, its number, what is on, how far that is and what comes then.
+export component ChannelWall inherits Rectangle {
+    // As the wall of posters has them: the ones from `first` on out of `total`.
+    in property <[LibItem]> items;
+    in property <int> first;
+    in property <int> total;
+    in property <int> at;
+    in property <float> entrance;
+    in property <color> accent;
+    // What the line of what plays and the dots take at the foot.
+    in property <length> foot;
+    callback touch-title(int);
+    callback touch-open();
+    callback aside(length);
+    callback let-go(length);
+
+    property <length> top: 106px;
+    property <length> tall: 88px;
+    property <int> fit: max(1, floor((root.height - root.top - root.foot) / root.tall));
+    // The highlight stays in the upper half, with a few rows to be seen before it.
+    property <int> lead: clamp(root.at - min(2, root.fit - 1), 0, max(0, root.total - root.fit));
+    property <float> scroll: root.lead;
+    animate scroll { duration: 320ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+
+    Rectangle {
+        y: root.top;
+        height: root.height - root.top - root.foot;
+        clip: true;
+        for it[n] in root.items: channel := Rectangle {
+            property <int> i: root.first + n;
+            property <bool> on: self.i == root.at;
+            property <float> t: clamp((root.entrance * Motion.library-in - 60ms - max(0, self.i - root.lead) * 45ms) / 380ms, 0, 1);
+            property <float> e: 1 - pow(1 - self.t, 3);
+            x: 12px;
+            y: (self.i - root.scroll) * root.tall;
+            width: root.width - 24px;
+            height: root.tall - 4px;
+            visible: self.y > -root.tall && self.y < parent.height;
+            opacity: self.e;
+            border-radius: Layout.card-radius;
+            background: it.on ? Theme.raised-hi : #00000000;
+            border-width: self.on ? 2px : 0px;
+            border-color: root.accent;
+            // With neither a logo nor a guide its number is on the tile, and its name alone beside that.
+            property <bool> plain: it.poster.width == 0 && it.meta == "";
+            // Its logo, or its number where it has none.
+            Rectangle {
+                x: 10px;
+                y: (parent.height - self.height) / 2;
+                width: 84px;
+                height: 63px;
+                border-radius: 12px;
+                clip: true;
+                background: #1C1D20;
+                if it.poster.width == 0: Text {
+                    x: 6px;
+                    width: parent.width - 12px;
+                    height: 100%;
+                    text: it.rating;
+                    font-size: it.rating.character-count > 4 ? 20px : 24px;
+                    font-weight: 300;
+                    color: it.on ? root.accent : Theme.text;
+                    overflow: elide;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                Image {
+                    width: 100%;
+                    height: 100%;
+                    image-fit: cover;
+                    source: it.poster;
+                    opacity: it.poster.width > 0 ? 1 : 0;
+                    animate opacity { duration: 220ms; }
+                }
+            }
+            // What is on comes first; a channel without a guide has its name there.
+            Text {
+                x: 108px;
+                y: channel.plain ? (parent.height - self.height) / 2 : 9px;
+                width: parent.width - self.x - 14px;
+                height: 26px;
+                text: it.meta != "" ? it.meta : it.title;
+                font-size: 19px;
+                font-weight: 500;
+                color: Theme.text;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            if !channel.plain: Text {
+                x: 108px;
+                y: 34px;
+                width: parent.width - self.x - 14px;
+                height: 20px;
+                text: it.meta != "" ? it.rating + " · " + it.title : it.rating;
+                font-size: 15px;
+                color: it.on ? root.accent : Theme.t2;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            if it.meta != "": Rectangle {
+                x: 108px;
+                y: 64px;
+                width: it.detail != "" ? 88px : parent.width - self.x - 14px;
+                height: 4px;
+                border-radius: 2px;
+                background: Theme.track;
+                Rectangle { x: 0; width: parent.width * it.progress; border-radius: 2px; background: it.on ? root.accent : Theme.t2; }
+            }
+            if it.meta != "" && it.detail != "": Text {
+                x: 208px;
+                y: 56px;
+                width: parent.width - self.x - 14px;
+                height: 20px;
+                text: it.detail;
+                font-size: 14px;
+                color: Theme.t2;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    // A finger: a tap goes to a channel, a longer touch only highlights it, and a drag moves through them.
+    touch := TouchArea {
+        property <int> from;
+        property <bool> dragged;
+        property <bool> held;
+        property <bool> sideways;
+        // Measured on the screen: a page goes along with the finger.
+        property <length> began;
+        property <length> aside-by: self.absolute-position.x + self.mouse-x - self.began;
+        pure function row-at(y: length) -> int {
+            if (y < root.top || y >= root.height - root.foot) { return -1; }
+            return floor((y - root.top) / root.tall + root.scroll);
+        }
+        mouse-cursor: Theme.cursor;
+        enabled: root.total > 0;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                self.from = root.at;
+                self.dragged = false;
+                self.held = false;
+                self.sideways = false;
+                self.began = self.absolute-position.x + self.mouse-x;
+            } else if (self.sideways && (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel)) {
+                root.let-go(e.kind == PointerEventKind.up ? self.aside-by : 0px);
+            }
+        }
+        moved => {
+            if (!self.dragged && !self.held && Motion.is-aside(self.aside-by, self.mouse-y - self.pressed-y)) { self.sideways = true; }
+            if (self.sideways) { root.aside(self.aside-by); }
+            let rows = self.sideways ? 0 : round((self.pressed-y - self.mouse-y) / 44px);
+            if (rows != 0) { self.dragged = true; }
+            if (self.dragged) {
+                let to = clamp(self.from + rows, 0, root.total - 1);
+                if (to != root.at) { root.touch-title(to); }
+            }
+        }
+        clicked => {
+            let to = self.row-at(self.mouse-y);
+            if (!self.dragged && !self.held && !self.sideways && to >= 0 && to < root.total) {
+                if (to != root.at) { root.touch-title(to); }
+                root.touch-open();
+            }
+        }
+    }
+    Timer {
+        interval: Motion.touch-hold;
+        running: touch.pressed && !touch.dragged && !touch.held && !touch.sideways;
+        triggered => {
+            let to = touch.row-at(touch.pressed-y);
+            if (to >= 0 && to < root.total) {
+                touch.held = true;
+                Fx.haptic(Haptic.select);
+                if (to != root.at) { root.touch-title(to); }
+            }
+        }
+    }
+}

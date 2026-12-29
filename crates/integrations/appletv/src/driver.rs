@@ -53,6 +53,8 @@ const WAKE_WITHIN: Duration = Duration::from_secs(8);
 const WAKE_SETTLE: Duration = Duration::from_millis(1200);
 /// How long all of it may take, with the box asleep and the way to it lost.
 const OPEN_WITHIN: Duration = Duration::from_secs(30);
+/// Between two presses that lead through an app's list of channels: iMPlayer kept up with three in a row at this.
+const BETWEEN_STEPS: Duration = Duration::from_millis(350);
 /// How often a box that is not connected is tried meanwhile.
 const HURRY: Duration = Duration::from_secs(1);
 /// A connection that has died shows it this soon after a link was sent over it.
@@ -174,6 +176,23 @@ impl Driver for AppleTv {
                     Err("Apple TV does not answer".into())
                 }
             }
+        }))
+    }
+
+    /// It has no digits. The TV apps have their list of channels under the arrows, and each press goes one further.
+    fn tune(&self, to: Tune) -> Option<Answer<()>> {
+        let tv = self.tv.clone()?;
+        Some(Box::pin(async move {
+            let steps = to.steps.ok_or("Which channel is on now is not known yet")?;
+            let arrow = if steps < 0 { HidCommand::Up } else { HidCommand::Down };
+            for key in std::iter::repeat_n(arrow, steps.unsigned_abs() as usize).chain([HidCommand::Select]) {
+                tv.press(key).map_err(|e| {
+                    tracing::warn!("appletv channel {}: {e}", to.number);
+                    "Apple TV does not answer".to_string()
+                })?;
+                tokio::time::sleep(BETWEEN_STEPS).await;
+            }
+            Ok(())
         }))
     }
 
@@ -818,6 +837,19 @@ mod tests {
         ui.send(UiIntent::Seek(-15));
         ui.send(UiIntent::Shown(true));
         eventually("the screen's commands", || tv.presses() == [HidCommand::PlayPause] && tv.skips() == [-15.0]).await;
+    }
+
+    #[tokio::test]
+    async fn a_channel_is_gone_to_step_by_step() {
+        let (tv, credentials) = paired().await;
+        let d = driver(&tv, &credentials).await;
+        assert_eq!(d.tune(Tune { number: 5, steps: Some(2) }).unwrap().await, Ok(()));
+        assert_eq!(d.tune(Tune { number: 4, steps: Some(-1) }).unwrap().await, Ok(()));
+        use HidCommand::{Down, Select, Up};
+        eventually("the presses", || tv.presses() == [Down, Down, Select, Up, Select]).await;
+        assert!(d.tune(Tune { number: 5, steps: None }).unwrap().await.is_err(), "there is no way to count from");
+        assert_eq!(tv.presses().len(), 5);
+        assert!(AppleTv::at(None, None).tune(Tune { number: 5, steps: Some(2) }).is_none(), "there is no box yet");
     }
 
     #[tokio::test]

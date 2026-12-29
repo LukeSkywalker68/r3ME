@@ -1,0 +1,231 @@
+import { Air } from "../globals/air.slint";
+import { Fx } from "../globals/fx.slint";
+import { Nav } from "../globals/nav.slint";
+import { Icons } from "../marks/icons.slint";
+import { Theme, Layout, Type } from "../theme.slint";
+import { AirChoice, Haptic, PageId } from "../types.slint";
+import { Layer } from "../widgets/layer.slint";
+import { PageHeader } from "../widgets/page-header.slint";
+
+component Stroke inherits Path {
+    in property <color> ink: Theme.text;
+    width: 28px;
+    height: 28px;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    stroke: root.ink;
+    stroke-width: 1.8px;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+}
+
+component AirKey inherits Rectangle {
+    in property <string> commands;
+    in property <bool> lit;
+    callback tapped();
+    border-radius: self.width / 2;
+    background: root.lit ? Theme.text : touch.pressed ? Theme.raised-on : Theme.raised-hi;
+    Stroke { commands: root.commands; ink: root.lit ? #0B0C0D : Theme.text; }
+    touch := TouchArea {
+        mouse-cursor: Theme.cursor;
+        clicked => {
+            Fx.haptic(Haptic.select);
+            root.tapped();
+        }
+    }
+}
+
+component Option inherits Rectangle {
+    in property <AirChoice> choice;
+    in property <bool> chosen;
+    callback tapped();
+    border-radius: 18px;
+    background: root.chosen ? Theme.text : touch.pressed ? Theme.raised-on : Theme.raised-hi;
+    property <bool> pictured: root.choice.glyph != "";
+    if root.pictured: Stroke {
+        y: 14px;
+        commands: root.choice.glyph;
+        ink: root.chosen ? #0B0C0D : Theme.text;
+    }
+    Text {
+        y: root.pictured ? parent.height - self.height - 11px : (parent.height - self.height) / 2;
+        width: parent.width - 6px;
+        horizontal-alignment: center;
+        overflow: elide;
+        text: root.choice.name;
+        font-size: 16px;
+        color: root.chosen ? #0B0C0D : Theme.text;
+    }
+    touch := TouchArea {
+        mouse-cursor: Theme.cursor;
+        clicked => {
+            Fx.haptic(Haptic.select);
+            root.tapped();
+        }
+    }
+}
+
+// The ring: three quarters of a circle, open at the foot.
+component Dial inherits Rectangle {
+    in property <float> part;
+    in property <color> ink;
+    property <float> shown: root.part;
+    animate shown { duration: 240ms; easing: ease-out; }
+    property <float> r: 112;
+    property <float> c: 128;
+    property <angle> end: 135deg + 270deg * clamp(root.shown, 0, 1);
+    Path {
+        viewbox-width: 256;
+        viewbox-height: 256;
+        width: 100%;
+        height: 100%;
+        stroke: Theme.raised-hi;
+        stroke-width: 13px;
+        stroke-line-cap: round;
+        MoveTo { x: root.c + root.r * cos(135deg); y: root.c + root.r * sin(135deg); }
+        ArcTo { radius-x: root.r; radius-y: root.r; large-arc: true; sweep: true; x: root.c + root.r * cos(45deg); y: root.c + root.r * sin(45deg); }
+    }
+    if root.shown > 0.005: Path {
+        viewbox-width: 256;
+        viewbox-height: 256;
+        width: 100%;
+        height: 100%;
+        stroke: root.ink;
+        stroke-width: 13px;
+        stroke-line-cap: round;
+        MoveTo { x: root.c + root.r * cos(135deg); y: root.c + root.r * sin(135deg); }
+        ArcTo { radius-x: root.r; radius-y: root.r; large-arc: root.shown > 0.6667; sweep: true; x: root.c + root.r * cos(root.end); y: root.c + root.r * sin(root.end); }
+    }
+}
+
+export component AirconPage inherits Layer {
+    page: PageId.aircon;
+    property <color> ink: Air.mode >= 0 && Air.mode < Air.modes.length ? Air.modes[Air.mode].tint : Theme.t3;
+    PageHeader {
+        title: Air.name == "" ? @tr("Aircon") : Air.name;
+        back => { Nav.back(); }
+    }
+    property <length> top: Layout.header-y + Layout.header-h + 8px;
+
+    if !Air.there: Text {
+        x: Layout.margin;
+        width: Layout.content-w;
+        height: Layout.screen-h;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+        text: @tr("Home Assistant does not reach it");
+        font-size: Type.body;
+        color: Theme.t2;
+    }
+    if Air.there: Rectangle {
+        y: root.top;
+        height: Layout.screen-h - root.top;
+        Dial {
+            x: 112px;
+            y: 0;
+            width: 256px;
+            height: 256px;
+            part: Air.on ? Air.part : 0;
+            ink: root.ink;
+        }
+        Text {
+            y: 62px;
+            width: parent.width;
+            horizontal-alignment: center;
+            text: Air.on ? Air.target : @tr("Off");
+            font-size: 76px;
+            font-weight: 200;
+            letter-spacing: -2px;
+            color: Theme.text;
+        }
+        Text {
+            y: 158px;
+            width: parent.width;
+            horizontal-alignment: center;
+            text: Air.now;
+            font-size: 16px;
+            color: Theme.text-dim;
+        }
+        AirKey {
+            x: 24px;
+            y: 88px;
+            width: 72px;
+            height: 72px;
+            commands: Icons.minus;
+            tapped => { Air.step(-1); }
+        }
+        AirKey {
+            x: parent.width - 96px;
+            y: 88px;
+            width: 72px;
+            height: 72px;
+            commands: Icons.plus;
+            tapped => { Air.step(1); }
+        }
+        AirKey {
+            x: (parent.width - self.width) / 2;
+            y: 202px;
+            width: 60px;
+            height: 60px;
+            commands: Icons.power;
+            lit: !Air.on;
+            tapped => { Air.switch(); }
+        }
+        property <length> modes-y: 286px;
+        for mode[i] in Air.modes: Option {
+            property <length> across: (parent.width - 48px + 10px) / max(1, Air.modes.length);
+            x: 24px + i * self.across;
+            y: parent.modes-y;
+            width: self.across - 10px;
+            height: 84px;
+            choice: mode;
+            chosen: Air.on && i == Air.mode;
+            tapped => { Air.set-mode(i); }
+        }
+        if Air.fans.length > 0: Text {
+            x: 28px;
+            y: parent.modes-y + 102px;
+            text: @tr("Fan");
+            font-size: 16px;
+            color: Theme.t2;
+        }
+        for fan[i] in Air.fans: Option {
+            property <length> across: (parent.width - 48px + 8px) / max(1, Air.fans.length);
+            x: 24px + i * self.across;
+            y: parent.modes-y + 130px;
+            width: self.across - 8px;
+            height: 54px;
+            choice: fan;
+            chosen: i == Air.fan;
+            tapped => { Air.set-fan(i); }
+        }
+        if Air.has-swing: Rectangle {
+            y: parent.modes-y + (Air.fans.length > 0 ? 200px : 102px);
+            height: 62px;
+            Text {
+                x: 28px;
+                height: 100%;
+                vertical-alignment: center;
+                text: @tr("Swing");
+                font-size: 19px;
+                color: Theme.text;
+            }
+            Text {
+                x: parent.width - self.width - 28px;
+                height: 100%;
+                vertical-alignment: center;
+                text: Air.swing;
+                font-size: 17px;
+                color: Theme.text-dim;
+            }
+            TouchArea {
+                mouse-cursor: Theme.cursor;
+                clicked => {
+                    Fx.haptic(Haptic.select);
+                    Air.next-swing();
+                }
+            }
+        }
+    }
+}

@@ -2,7 +2,7 @@
 //! for a driver whose app says nothing of itself.
 
 use crate::inputs::Input;
-use r3cui_sdk::api::{App, Driver, Health, LinkBox, Links, RemoteKey, Showing};
+use r3cui_sdk::api::{App, Driver, Health, LinkBox, Links, RemoteKey, Showing, Tune};
 use r3cui_sdk::infrared::Answer;
 use r3cui_sdk::spot::is_called_after;
 use std::collections::BTreeMap;
@@ -132,6 +132,10 @@ impl Links for Boxes {
 
     fn press(&self, id: &str, key: RemoteKey) -> bool {
         self.driver(id).and_then(|d| d.remote()).is_some_and(|keys| keys.send(key).is_ok())
+    }
+
+    fn tune(&self, id: &str, to: Tune) -> Option<Answer<()>> {
+        self.driver(id)?.tune(to)
     }
 }
 

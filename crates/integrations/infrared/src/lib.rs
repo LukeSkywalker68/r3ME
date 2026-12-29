@@ -8,5 +8,6 @@
 pub mod blaster;
 pub mod burst;
 pub mod driver;
+pub mod local;
 #[cfg(feature = "testing")]
 pub mod testing;

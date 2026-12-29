@@ -1,8 +1,14 @@
+import { Air } from "../globals/air.slint";
 import { Backgrounds } from "../globals/backgrounds.slint";
+import { Clock } from "../globals/clock.slint";
 import { Control } from "../globals/control.slint";
 import { Nav } from "../globals/nav.slint";
+import { Playback } from "../globals/playback.slint";
+import { Prefs } from "../globals/prefs.slint";
+import { Theme } from "../theme.slint";
 import { Icons } from "../marks/icons.slint";
 import { BackgroundOf, PageId } from "../types.slint";
+import { HomeTiles } from "../widgets/home-tiles.slint";
 import { InputCards } from "../widgets/input-cards.slint";
 import { Layer } from "../widgets/layer.slint";
 import { NoticeView } from "../widgets/notice.slint";
@@ -13,7 +19,29 @@ export component InputsPage inherits Layer {
     page: PageId.inputs;
     property <bool> empty: Control.inputs.length == 0;
 
-    if !root.empty: InputCards {
+    if !root.empty && Prefs.tiled: HomeTiles {
+        rows: Control.input-choices;
+        has-air: Air.has;
+        air-on: Air.on;
+        air: Air.on ? Air.target : Air.there ? @tr("Off") : "";
+        focused-row: Nav.focus;
+        time: Clock.time;
+        date: Clock.date;
+        title: Playback.staged ? Playback.title : "";
+        sub: Playback.under;
+        picture: Playback.poster;
+        progress: Playback.progress;
+        left: Playback.time-left;
+        has-length: Playback.has-length;
+        paused: Playback.paused;
+        accent: Playback.poster-tinted ? Playback.poster-accent : Theme.accent;
+        behind: Backgrounds.of(BackgroundOf.inputs);
+        pick(i) => { Nav.activate(i); }
+        open-playing => { Nav.back(); }
+        play-pause => { Control.play-pause(); }
+    }
+
+    if !root.empty && !Prefs.tiled: InputCards {
         title: Control.activities ? @tr("Activities") : @tr("Inputs");
         rows: Control.input-choices;
         focused-row: Nav.focus;

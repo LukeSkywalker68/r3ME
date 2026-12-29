@@ -1,6 +1,7 @@
 //! Putting the model on screen, and the screen-side helpers the session and the demo share.
 
 pub(crate) mod activity;
+pub(crate) mod air;
 pub(crate) mod aurora;
 pub(crate) mod backgrounds;
 pub(crate) mod clock;

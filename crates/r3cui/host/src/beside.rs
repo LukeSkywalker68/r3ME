@@ -223,7 +223,7 @@ impl Fronts {
 mod tests {
     use super::*;
     use crate::config::Modules;
-    use crate::testing::{FakeDriver, Fakes, FAKE_APP, FAKE_APP_TOO, FAKE_BOX, FAKE_PAIRABLE, FAKE_WAKER};
+    use crate::testing::{FakeDriver, Fakes, FAKE_APP, FAKE_APP_TOO, FAKE_BOX, FAKE_PAIRABLE, FAKE_TV, FAKE_WAKER};
     use crate::{Host, Input};
     use r3cui_sdk::api::{App, Library, LibraryList, Look, Media, PowerIntent, RemoteKey, SourceIntent, Stage, UiIntent};
     use std::sync::Arc;
@@ -312,6 +312,34 @@ mod tests {
         assert_eq!(on.host.stage(on.watch.as_ref()).media.unwrap().title, "A song");
         on.host.follow_library(on.den.as_ref(), true);
         assert!(on.host.library(on.den.as_ref()).is_none() && !on.is_here(), "there is no box");
+    }
+
+    #[tokio::test]
+    async fn the_channels_have_the_channel_keys_on_every_page_and_speak_for_an_app_nobody_names() {
+        let fakes = Fakes::default();
+        let mut m = Modules::default();
+        [&FAKE_TV, &FAKE_BOX].iter().for_each(|spec| drop(m.add_driver(spec.id, Default::default())));
+        let watch = m.add_input("Watch Telly", None, None).unwrap();
+        let mut host = Host::new(fakes.registry_of(&[&FAKE_TV, &FAKE_BOX]), m);
+        let input = host.current(&watch);
+        let (tv, telly) = (fakes.get(FAKE_TV.id), fakes.get(FAKE_BOX.id));
+        let key = |host: &mut Host, key: RemoteKey| {
+            host.follow_library(input.as_ref(), true);
+            host.show(input.as_ref(), true);
+            host.key(input.as_ref(), key);
+            (tv.keys(), telly.keys())
+        };
+        assert_eq!(key(&mut host, RemoteKey::ChannelUp), (vec![], vec![RemoteKey::ChannelUp]), "no TV app is open");
+        telly.set_stage(Stage { media: Some(Media::titled("US: One")), app: app("org.example.tv"), ..Stage::default() });
+        assert_eq!(key(&mut host, RemoteKey::ChannelUp), (vec![RemoteKey::ChannelUp], vec![]));
+        assert_eq!(key(&mut host, RemoteKey::Up), (vec![], vec![RemoteKey::Up]), "the rest is the box's");
+
+        // The box says what plays and not in which app, as an Apple TV does of iMPlayer. That it is one of the channels is known.
+        telly.set_stage(Stage { media: Some(Media::titled("US: Two")), ..Stage::default() });
+        let on = Some(r3cui_sdk::spot::Spot::new("", "Telly"));
+        tv.set_stage(Stage { media: Some(Media { subtitle: "2 · US: Two".into(), on, ..Media::titled("Rain Man") }), open: Some(Instant::now() + Duration::from_secs(60)), ..library(false) });
+        assert_eq!(key(&mut host, RemoteKey::ChannelDown), (vec![RemoteKey::ChannelDown], vec![]));
+        assert_eq!(host.stage(input.as_ref()).media.unwrap().subtitle, "2 · US: Two", "with its number on Now Playing");
     }
 
     #[tokio::test]

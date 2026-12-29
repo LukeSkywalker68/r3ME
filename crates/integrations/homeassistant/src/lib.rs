@@ -13,6 +13,7 @@
 pub mod driver;
 pub mod assist;
 mod client;
+mod climate;
 pub mod config;
 pub mod engine;
 pub mod error;

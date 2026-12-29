@@ -29,6 +29,7 @@ homeassistant = { path = "../integrations/homeassistant" }
 denon = { path = "../integrations/denon" }
 eversolo = { path = "../integrations/eversolo" }
 infrared = { path = "../integrations/infrared" }
+livetv = { path = "../integrations/livetv" }
 silo = { path = "../integrations/silo" }
 plex = { path = "../integrations/plex" }
 jellyfin = { path = "../integrations/jellyfin" }

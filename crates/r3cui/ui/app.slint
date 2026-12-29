@@ -4,6 +4,7 @@ import "assets/fonts/Inter-400.ttf";
 import "assets/fonts/Inter-500.ttf";
 import "assets/fonts/JetBrainsMono-500.ttf";
 import { Activity } from "globals/activity.slint";
+import { Air } from "globals/air.slint";
 import { Backgrounds } from "globals/backgrounds.slint";
 import { Cfg } from "globals/cfg.slint";
 import { Control } from "globals/control.slint";
@@ -56,6 +57,7 @@ import { WebConfigPage } from "pages/system/web-config.slint";
 import { SoundPage } from "pages/sound.slint";
 import { TracksPage } from "pages/tracks.slint";
 import { LanguagePage } from "pages/language.slint";
+import { AirconPage } from "pages/aircon.slint";
 import { LookPage } from "pages/look.slint";
 import { BackgroundPage, BackgroundsPage } from "pages/backgrounds.slint";
 import { StatisticsPage } from "pages/statistics.slint";
@@ -80,6 +82,7 @@ export { Logos } from "marks/logos.slint";
 export { Codecs } from "marks/codecs.slint";
 export { KeyChars } from "globals/keys.slint";
 export { Activity } from "globals/activity.slint";
+export { Air } from "globals/air.slint";
 export { Backgrounds } from "globals/backgrounds.slint";
 export { Cfg } from "globals/cfg.slint";
 export { Control } from "globals/control.slint";
@@ -200,6 +203,18 @@ export component AppWindow inherits Window {
                 Power.pick(Power.focus);
             } else if (text == Key.Escape || text == Key.Backspace || text == Key.LeftArrow) {
                 Power.close();
+            }
+            return;
+        }
+        // Up and down are warmer and cooler, to the sides is how it runs, and OK turns it on and off.
+        if (Nav.page == PageId.aircon && (text == Key.UpArrow || text == Key.DownArrow || text == Key.LeftArrow || text == Key.RightArrow || text == Key.Return)) {
+            if (text == Key.UpArrow || text == Key.DownArrow) {
+                Air.step(text == Key.UpArrow ? 1 : -1);
+            } else if (!repeat && text == Key.Return) {
+                Fx.haptic(Haptic.select);
+                Air.switch();
+            } else if (!repeat) {
+                Air.next-mode(text == Key.LeftArrow ? -1 : 1);
             }
             return;
         }
@@ -429,6 +444,7 @@ export component AppWindow inherits Window {
                 TracksPage { }
                 LanguagePage { }
                 LookPage { }
+                AirconPage { }
                 BackgroundsPage { }
                 BackgroundPage { }
                 StatisticsPage { }

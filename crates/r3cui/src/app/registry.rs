@@ -19,6 +19,8 @@ const CARRIED: &[Integration] = &[
     denon::driver::INTEGRATION,
     eversolo::driver::INTEGRATION,
     infrared::driver::INTEGRATION,
+    infrared::local::INTEGRATION,
+    livetv::driver::INTEGRATION,
     #[cfg(feature = "demo")]
     crate::app::demo::integration::INTEGRATION,
 ];
@@ -46,9 +48,10 @@ mod tests {
     #[test]
     fn every_app_has_one_integration_that_knows_its_titles() {
         let speakers: Vec<_> = CARRIED.iter().map(|i| i.spec).filter(|s| !s.apps.is_empty()).collect();
-        assert_eq!(speakers.len(), 6);
+        assert_eq!(speakers.len(), 7);
         for spec in &speakers {
-            assert!(marks::app(spec.name).is_some(), "{}", spec.name);
+            // Live TV is what several apps are for, and none of them.
+            assert!(spec.provides.channels || marks::app(spec.name).is_some(), "{}", spec.name);
             for app in spec.apps {
                 assert_eq!(speakers.iter().filter(|s| s.speaks_for(app)).count(), 1, "{app}");
             }

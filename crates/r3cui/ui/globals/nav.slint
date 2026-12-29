@@ -1,4 +1,5 @@
 import { Capture, Dest, Haptic, InputKind, JoinState, KbPurpose, MenuItem, NavKey, PageId, PowerSetting, ShareState, UpdateState } from "../types.slint";
+import { Air } from "air.slint";
 import { Backgrounds } from "backgrounds.slint";
 import { Cfg } from "cfg.slint";
 import { Clock } from "clock.slint";
@@ -36,7 +37,7 @@ export global Nav {
     out property <bool> holds-in-settings: false;
     // The stage's pages are not Settings; the menu and everything under it are.
     pure function in-settings() -> bool {
-        Nav.page != PageId.home && Nav.page != PageId.inputs && Nav.page != PageId.tracks
+        Nav.page != PageId.home && Nav.page != PageId.inputs && Nav.page != PageId.aircon && Nav.page != PageId.tracks
     }
     pure public function holds-run() -> bool {
         Nav.holds-in-settings || !Nav.in-settings()
@@ -98,6 +99,9 @@ export global Nav {
     }
 
     pure function back-to(p: PageId) -> Dest {
+        if (p == PageId.aircon) {
+            return { page: PageId.inputs, focus: Control.inputs.length };
+        }
         if (p == PageId.hardware) {
             return { page: PageId.menu, focus: Menu.row(MenuItem.hardware) };
         }
@@ -223,8 +227,12 @@ export global Nav {
         }
     }
 
+    // The tiles on the home screen after the inputs: the air conditioner.
+    pure function home-more() -> int {
+        Prefs.tiled && Air.has ? 1 : 0
+    }
     pure function rows() -> int {
-        Nav.page == PageId.inputs ? max(Control.inputs.length, 1)
+        Nav.page == PageId.inputs ? max(Control.inputs.length + Nav.home-more(), 1)
             : Nav.page == PageId.integrations ? (Nav.in-grid() ? Cfg.tiles.length : Cfg.rows.length)
             : Nav.page == PageId.menu ? Menu.rows.length
             : Nav.page == PageId.hardware ? Hardware.rows.length
@@ -257,11 +265,12 @@ export global Nav {
     // A page that opens with a grid of tiles: how many of its first items are tiles, and in how many columns.
     pure function tiles() -> int {
         Nav.page == PageId.system ? Software.system-tiles : Nav.page == PageId.look ? Prefs.looks.length
-            : Nav.page == PageId.backgrounds ? Backgrounds.for-all : Nav.page == PageId.background ? Backgrounds.tiles : 0
+            : Nav.page == PageId.backgrounds ? Backgrounds.for-all : Nav.page == PageId.background ? Backgrounds.tiles
+            : Nav.page == PageId.inputs && Prefs.tiled ? Control.inputs.length + Nav.home-more() : 0
     }
     pure function columns() -> int {
         Nav.page == PageId.system ? Software.system-columns : Nav.page == PageId.look ? Prefs.looks.length
-            : Nav.page == PageId.backgrounds || Nav.page == PageId.background ? 3 : 1
+            : Nav.page == PageId.backgrounds || Nav.page == PageId.background || (Nav.page == PageId.inputs && Prefs.tiled) ? 3 : 1
     }
 
     // A picker of tiles, which says itself where each key goes from a tile.
@@ -330,6 +339,9 @@ export global Nav {
         } else if (i == Menu.row(MenuItem.now-playing)) {
             Prefs.looks-from-stage = false;
             Nav.go(PageId.look, Prefs.look-row);
+        } else if (i == Menu.row(MenuItem.home-screen)) {
+            Fx.haptic(Haptic.select);
+            Prefs.next-home();
         } else if (i == Menu.row(MenuItem.backgrounds)) {
             Nav.go(PageId.backgrounds, 0);
         } else if (i == Menu.row(MenuItem.language)) {
@@ -484,6 +496,8 @@ export global Nav {
         Nav.focus = i;
         if (Wifi.join-state == JoinState.joining) {
             Nav.cancel-join();
+        } else if (Nav.page == PageId.inputs && Control.inputs.length > 0 && i >= Control.inputs.length) {
+            Nav.go(PageId.aircon, 0);
         } else if (Nav.page == PageId.inputs && Control.inputs.length == 0) {
             Cfg.open-for-inputs();
         } else if (Nav.page == PageId.inputs) {

@@ -7,7 +7,7 @@ msgstr ""
 "Language: fi_FI\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: ui/globals/backgrounds.slint
+#: ui/globals/backgrounds.slint ui/globals/menu.slint ui/overlays/hold.slint
 msgid "Home screen"
 msgstr "Aloitusnäyttö"
 
@@ -108,6 +108,14 @@ msgid "Wake on pick-up"
 msgstr "Herätys nostettaessa"
 
 #: ui/globals/prefs.slint
+msgid "Tiles"
+msgstr ""
+
+#: ui/globals/prefs.slint
+msgid "Cards"
+msgstr ""
+
+#: ui/globals/prefs.slint
 msgid "Edge to edge"
 msgstr "Reunasta reunaan"
 
@@ -167,7 +175,7 @@ msgstr "Peruuta"
 msgid "{}% Charged"
 msgstr "{} % ladattu"
 
-#: ui/overlays/hold.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint ui/stage/off.slint src/app/integrations.rs src/app/session.rs src/app/teaching.rs src/remote/power_saving.rs src/view/clock.rs src/view/mod.rs
+#: ui/overlays/hold.slint ui/pages/aircon.slint ui/pages/inputs.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint ui/stage/off.slint src/app/integrations.rs src/app/session.rs src/app/teaching.rs src/remote/power_saving.rs src/view/clock.rs src/view/mod.rs
 msgid "Off"
 msgstr "Pois"
 
@@ -198,6 +206,22 @@ msgstr "Sammuta"
 #: ui/overlays/voice-screen.slint
 msgid "“{}”"
 msgstr "”{}”"
+
+#: ui/pages/aircon.slint ui/widgets/home-tiles.slint
+msgid "Aircon"
+msgstr ""
+
+#: ui/pages/aircon.slint
+msgid "Home Assistant does not reach it"
+msgstr ""
+
+#: ui/pages/aircon.slint src/view/air.rs
+msgid "Fan"
+msgstr ""
+
+#: ui/pages/aircon.slint
+msgid "Swing"
+msgstr ""
 
 #: ui/pages/backgrounds.slint
 msgid "One for all pages"
@@ -1722,6 +1746,26 @@ msgstr "Käynnistyy"
 #: src/view/activity.rs
 msgid "Turning off"
 msgstr "Sammuu"
+
+#: src/view/air.rs
+msgid "Cool"
+msgstr ""
+
+#: src/view/air.rs
+msgid "Dry"
+msgstr ""
+
+#: src/view/air.rs
+msgid "Heat"
+msgstr ""
+
+#: src/view/air.rs
+msgid "Auto"
+msgstr ""
+
+#: src/view/air.rs
+msgid "{0} now"
+msgstr ""
 
 #: src/view/clock.rs
 msgid "Set by hand"

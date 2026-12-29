@@ -160,6 +160,18 @@ impl Shared {
 
     fn call_service(&self, name: &str, service: &str, data: &Value, target: &Value, to: &Broadcaster<Push>) {
         self.calls.lock().unwrap().push((name.to_owned(), service.to_owned(), data.clone()));
+        if name == domain::CLIMATE {
+            let Some(id) = target.get(field::ENTITY_ID).and_then(Value::as_str) else { return };
+            let set = data.as_object().cloned().unwrap_or_default();
+            return self.update(id, false, |e| {
+                for (what, value) in set {
+                    match value.as_str().filter(|_| what == attribute::HVAC_MODE) {
+                        Some(mode) => e.state = mode.into(),
+                        None => drop(e.attributes.insert(what, value)),
+                    }
+                }
+            }, to);
+        }
         if name != domain::MEDIA_PLAYER {
             return;
         }

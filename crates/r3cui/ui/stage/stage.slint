@@ -79,7 +79,8 @@ export component Stage inherits Rectangle {
                 Lib.touch-back();
             }
         }
-        playing: Lib.playing;
+        // Among channels the one that plays is marked in the list.
+        playing: Lib.playing && !Lib.channels;
         playing-title: Playback.title;
         playing-sub: Playback.under == "" || Playback.time-left == "" ? Playback.under + Playback.time-left : Playback.under + " · " + Playback.time-left;
         playing-poster: Playback.poster;
@@ -89,6 +90,7 @@ export component Stage inherits Rectangle {
         play-pause => { Control.play-pause(); }
         wall-style: Lib.wall-style;
         cards: Lib.cards;
+        channels: Lib.channels;
         behind: Backgrounds.of(BackgroundOf.library);
         scene-under: Lib.scene-under;
         scene-over: Lib.scene-over;

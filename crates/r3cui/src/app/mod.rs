@@ -62,6 +62,8 @@ pub(crate) enum UiAction {
     WifiCancel,
     Backlight(backlight::Light),
     Seek(i32),
+    /// A touch on the air conditioner's page.
+    Climate(r3cui_sdk::api::ClimateIntent),
     /// A touch on the library wall, for the input's UI slot.
     Library(r3cui_sdk::api::UiIntent),
     /// The user has come to this one of the input's pages.

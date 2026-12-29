@@ -1,4 +1,4 @@
-import { NowLook } from "../types.slint";
+import { HomeLook, NowLook } from "../types.slint";
 
 export global Prefs {
     // The Display & Lighting page's rows.
@@ -29,6 +29,16 @@ export global Prefs {
     in-out property <NowLook> look;
     out property <[NowLook]> looks: [NowLook.edge, NowLook.whole, NowLook.picture];
     out property <int> look-row: self.look == NowLook.edge ? 0 : self.look == NowLook.whole ? 1 : 2;
+    // What holding Home opens.
+    in-out property <HomeLook> home;
+    out property <bool> tiled: self.home == HomeLook.tiles;
+    pure public function home-name(look: HomeLook) -> string {
+        look == HomeLook.tiles ? @tr("Tiles") : @tr("Cards")
+    }
+    public function next-home() {
+        Prefs.home = Prefs.home == HomeLook.tiles ? HomeLook.cards : HomeLook.tiles;
+        Prefs.toggled();
+    }
     // The page with them was opened by a long touch on Now Playing, not from the menu.
     in-out property <bool> looks-from-stage;
     pure public function look-name(look: NowLook) -> string {

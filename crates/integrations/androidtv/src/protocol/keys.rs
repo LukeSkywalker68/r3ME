@@ -61,6 +61,13 @@ pub enum KeyCode {
     Wakeup = 224,
 }
 
+impl KeyCode {
+    /// The key of a digit of a decimal number.
+    pub fn digit(of: u32) -> Option<Self> {
+        Self::try_from(Self::Num0 as i32 + i32::try_from(of).ok().filter(|n| *n < 10)?).ok()
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Enumeration)]
 #[repr(i32)]
 pub enum Direction {

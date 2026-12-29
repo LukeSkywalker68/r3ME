@@ -393,6 +393,7 @@ impl Session<'_> {
         show_software(weak, self.front.software.view(Instant::now(), self.system.battery));
         crate::view::language::show(weak);
         crate::view::clock::show(weak);
+        crate::view::air::show(weak, self.front.host.climate());
         crate::remote::power_saving::show(weak, self.system.power_saving);
         render(weak, &m);
         // After the rest, so that what plays is there as the wall goes, and one gives way to the other.
@@ -1039,6 +1040,7 @@ pub(crate) async fn serve(
                     UiAction::Seek(by) => {
                         front.host.send_ui(front.current().as_ref(), UiIntent::Seek(by));
                     }
+                    UiAction::Climate(intent) => front.host.send_climate(intent),
                     UiAction::Library(intent) => {
                         front.host.send_ui(front.current().as_ref(), intent);
                     }

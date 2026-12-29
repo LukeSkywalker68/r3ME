@@ -3,7 +3,7 @@
 
 use r3cui_sdk::activities::Activities;
 use r3cui_sdk::infrared::Infrared;
-use r3cui_sdk::api::{Activate, Driver, KeyLight, Library, LinkBox, Picture, Power, PowerIntent, PowerPort, Progress, RemoteKey, SourceIntent, SourcePort, Sources, Stage, Status, Target, TargetKind, Targets, UiIntent, UiPort, Voice, VoiceIntent, VoicePort, Volume, VolumeIntent, VolumePort, VIEWER};
+use r3cui_sdk::api::{Activate, Climate, ClimateIntent, Driver, KeyLight, Library, LinkBox, Picture, Power, PowerIntent, PowerPort, Progress, RemoteKey, SourceIntent, SourcePort, Sources, Stage, Status, Target, TargetKind, Targets, UiIntent, UiPort, Voice, VoiceIntent, VoicePort, Volume, VolumeIntent, VolumePort, VIEWER};
 use r3cui_sdk::spot::{is_called_after, Spot};
 use crate::config::{Binding, DriverEntry, Modules, Role};
 use crate::inputs::{self, Input};
@@ -238,7 +238,7 @@ impl Host {
         self.key_light = self.running.values().find_map(|r| r.driver.key_light());
         let boxes = self.running.iter().filter(|(_, r)| r.driver.spec().provides.links);
         let viewer = |id: &String| self.modules.drivers.get(id).and_then(|e| e.text(VIEWER));
-        let told = |id: &String| LinkBox { id: id.clone(), name: self.name_of(id), address: self.address(id).unwrap_or_default(), watched: false, here: false, viewer: viewer(id) };
+        let told = |id: &String| LinkBox { id: id.clone(), name: self.name_of(id), address: self.address(id).unwrap_or_default(), watched: false, here: false, digits: self.running.get(id).is_some_and(|r| r.driver.spec().provides.digits), viewer: viewer(id) };
         self.boxes.set(boxes.map(|(id, r)| (told(id), r.driver.clone())).collect());
 
         let changed = self.changed.clone();
@@ -265,6 +265,9 @@ impl Host {
             }
             if let Some(renewed) = r.driver.renewed() {
                 watch_all.push(forward(renewed, changed.clone()));
+            }
+            if let Some(climate) = r.driver.climate() {
+                watch_all.push(forward(climate.view, changed.clone()));
             }
             if let Some(learned) = r.driver.learned() {
                 watch_all.push(forward(learned, changed.clone()));
@@ -372,6 +375,17 @@ impl Host {
 
     pub fn send_voice(&self, intent: VoiceIntent) -> bool {
         self.voice.as_ref().map(|b| b.port.send(intent)).is_some()
+    }
+
+    /// The air conditioner, where a driver has one set up. While that is not connected yet, one that does not answer.
+    pub fn climate(&self) -> Option<Climate> {
+        self.running.values().find_map(|r| r.driver.climate()).map(|port| port.get().unwrap_or_default())
+    }
+
+    pub fn send_climate(&self, intent: ClimateIntent) {
+        if let Some(port) = self.running.values().find_map(|r| r.driver.climate()) {
+            port.send(intent);
+        }
     }
 
     pub fn key_light(&self) -> Option<KeyLight> {
@@ -486,8 +500,13 @@ impl Host {
     fn guest_of(&self, id: &str) -> Option<&str> {
         let host = self.running.get(id).filter(|r| r.driver.spec().provides.links)?;
         let Stage { app, front, .. } = host.driver.ui()?.get();
-        let front = front.or(app.map(|app| app.id))?;
+        // Where the box names no app, the channels that are beside its screen are known by what plays.
+        let Some(front) = front.or(app.map(|app| app.id)) else { return self.beside.as_ref().map(|b| b.driver.as_str()).filter(|id| self.has_channels(id)) };
         self.running.iter().find(|(_, r)| r.driver.spec().speaks_for(&front)).map(|(id, _)| id.as_str())
+    }
+
+    fn has_channels(&self, id: &str) -> bool {
+        self.running.get(id).is_some_and(|r| r.driver.spec().provides.channels)
     }
 
     fn spot(&self, id: &str) -> Spot {
@@ -521,7 +540,10 @@ impl Host {
             self.opening.take_if(|o| o.on == on);
             self.fronts.goes_home(&on, Instant::now());
         }
-        let remote = input.and_then(|i| self.running.get(i.remote.as_deref()?)?.driver.remote());
+        // Not every box has keys for channels: what has them beside its screen knows a way on each.
+        let channels = self.beside_of(input).map(|b| b.driver.clone()).filter(|id| matches!(key, RemoteKey::ChannelUp | RemoteKey::ChannelDown) && self.has_channels(id));
+        let to = channels.or_else(|| input?.remote.clone());
+        let remote = to.and_then(|id| self.running.get(&id)?.driver.remote());
         remote.is_some_and(|r| r.send(key).is_ok())
     }
 

@@ -68,6 +68,9 @@ pub static FAKE_APP: Spec = Spec { id: "fake-app", name: "Films", trademark: Tra
 /// Another of these, with an app of its own.
 pub static FAKE_APP_TOO: Spec = Spec { id: "fake-app-too", name: "Series", apps: &["org.example.series"], ..FAKE_APP };
 
+/// The channels of a TV app.
+pub static FAKE_TV: Spec = Spec { id: "fake-tv", name: "Channels", provides: Provides { remote: true, ui: true, library: true, channels: true, ..Provides::NOTHING }, apps: &["org.example.tv"], ..FAKE_APP };
+
 /// A box that names only the app that plays.
 pub static FAKE_BOX: Spec = Spec { id: "fake-box", name: "Telly", trademark: Trademark::None, icon: "", fields: &[], address: None, provides: Provides { remote: true, ui: true, links: true, ..Provides::NOTHING }, pairing: None, many: false, taught: None, apps: &[] };
 

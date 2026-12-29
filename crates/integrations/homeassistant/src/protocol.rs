@@ -223,6 +223,7 @@ pub mod domain {
     pub const SCRIPT: &str = "script";
     pub const BUTTON: &str = "button";
     pub const SCENE: &str = "scene";
+    pub const CLIMATE: &str = "climate";
 }
 
 /// Services: the `media_player` domain's, and the ones that run a script (`turn_on`), press a button or activate a scene.
@@ -236,6 +237,11 @@ pub mod service {
     pub const TURN_OFF: &str = "turn_off";
     /// `button.press`, the one service the button domain has.
     pub const PRESS: &str = "press";
+    /// The `climate` domain's.
+    pub const SET_HVAC_MODE: &str = "set_hvac_mode";
+    pub const SET_TEMPERATURE: &str = "set_temperature";
+    pub const SET_FAN_MODE: &str = "set_fan_mode";
+    pub const SET_SWING_MODE: &str = "set_swing_mode";
 }
 
 pub mod state {
@@ -256,6 +262,19 @@ pub mod attribute {
     pub const SUPPORTED_FEATURES: &str = "supported_features";
     pub const BRIGHTNESS: &str = "brightness";
     pub const HS_COLOR: &str = "hs_color";
+    /// How it runs is an entity's state, and this what it is set with.
+    pub const HVAC_MODE: &str = "hvac_mode";
+    pub const HVAC_MODES: &str = "hvac_modes";
+    pub const TEMPERATURE: &str = "temperature";
+    pub const TARGET_TEMP_STEP: &str = "target_temp_step";
+    pub const MIN_TEMP: &str = "min_temp";
+    pub const MAX_TEMP: &str = "max_temp";
+    pub const CURRENT_TEMPERATURE: &str = "current_temperature";
+    pub const CURRENT_HUMIDITY: &str = "current_humidity";
+    pub const FAN_MODE: &str = "fan_mode";
+    pub const FAN_MODES: &str = "fan_modes";
+    pub const SWING_MODE: &str = "swing_mode";
+    pub const SWING_MODES: &str = "swing_modes";
 }
 
 #[cfg(test)]

@@ -1,0 +1,34 @@
+import { AirChoice } from "../types.slint";
+
+// The air conditioner. Rust fills it, and hears what is touched.
+export global Air {
+    // One is set up: it has a tile on the home screen.
+    in property <bool> has;
+    in property <string> name;
+    // It answers.
+    in property <bool> there;
+    in property <bool> on;
+    in property <string> target;
+    // How far the ring goes round, of 1.
+    in property <float> part;
+    // "27.5° now, 68 %", or that it is off.
+    in property <string> now;
+    in property <[AirChoice]> modes;
+    in property <int> mode: -1;
+    in property <[AirChoice]> fans;
+    in property <int> fan: -1;
+    in property <string> swing;
+    in property <bool> has-swing;
+    callback switch();
+    // Warmer or cooler by a step.
+    callback step(int);
+    callback set-mode(int);
+    callback set-fan(int);
+    callback next-swing();
+    // The next way to run, or the one before.
+    public function next-mode(d: int) {
+        if (Air.modes.length > 0) {
+            Air.set-mode(clamp(Air.mode + d, 0, Air.modes.length - 1));
+        }
+    }
+}

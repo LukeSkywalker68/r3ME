@@ -14,6 +14,7 @@ pub mod field {
     pub const URL: &str = "url";
     pub const TOKEN: &str = "token";
     pub const SELF_SIGNED: &str = "self_signed";
+    pub const AIRCON: &str = "aircon";
 }
 
 pub static SPEC: Spec = Spec {
@@ -25,6 +26,7 @@ pub static SPEC: Spec = Spec {
     fields: &[
         Field { key: field::URL, label: "Address", kind: FieldKind::Url, required: true, default: Some("http://homeassistant.local:8123") },
         Field { key: field::TOKEN, label: "Access token", kind: FieldKind::Secret, required: true, default: None },
+        Field { key: field::AIRCON, label: "Aircon", kind: FieldKind::Target(TargetKind::Climate), required: false, default: None },
         Field { key: field::SELF_SIGNED, label: "Allow self-signed certificate", kind: FieldKind::Toggle, required: false, default: None },
     ],
     provides: Provides { global: true, voice: true, actions: &[TargetKind::Script, TargetKind::Button, TargetKind::Scene], ..Provides::NOTHING },
@@ -50,17 +52,20 @@ pub struct HomeAssistant {
     status: watch::Receiver<Status>,
     /// Every entity some port reads, so one subscription covers them all.
     watched: Mutex<BTreeSet<EntityId>>,
+    climate: Option<ClimatePort>,
 }
 
 impl HomeAssistant {
     pub fn start(entry: &DriverEntry) -> Self {
-        let watched: BTreeSet<EntityId> = BTreeSet::new();
+        let aircon = entry.text(field::AIRCON).filter(|id| !id.is_empty()).map(EntityId::new);
+        let watched: BTreeSet<EntityId> = aircon.iter().cloned().collect();
         let cfg = HaConfig::new(entry.text(field::URL).unwrap_or_default(), entry.text(field::TOKEN).unwrap_or_default()).self_signed(entry.flag(field::SELF_SIGNED));
         let ha = HaService::start(cfg, watched.iter().cloned().collect());
 
         let (status_tx, status) = watch::channel(Status::new(Health::Connecting));
         follow(ha.state(), status_tx, |s: &HaState| status_of(&s.link));
-        Self { ha, status, watched: Mutex::new(watched) }
+        let climate = aircon.map(|id| crate::climate::start(&ha, id));
+        Self { ha, status, watched: Mutex::new(watched), climate }
     }
 
     fn watch(&self, id: &EntityId) {
@@ -82,10 +87,11 @@ fn domains(kind: TargetKind) -> &'static [&'static str] {
         // Pipelines are not entities: `targets` asks for them by name.
         TargetKind::Pipeline => &[],
         // Other devices'.
-        TargetKind::Profile | TargetKind::Viewer | TargetKind::Server | TargetKind::App | TargetKind::Command | TargetKind::Emitter => &[],
+        TargetKind::Profile | TargetKind::Viewer | TargetKind::Server | TargetKind::App | TargetKind::Command | TargetKind::Emitter | TargetKind::Group => &[],
         TargetKind::Script => &[SCRIPT],
         TargetKind::Button => &[BUTTON],
         TargetKind::Scene => &[SCENE],
+        TargetKind::Climate => &[CLIMATE],
     }
 }
 
@@ -272,6 +278,10 @@ impl Driver for HomeAssistant {
             }
         });
         Some(port)
+    }
+
+    fn climate(&self) -> Option<ClimatePort> {
+        self.climate.clone()
     }
 
     fn activate(&self, target: &str) -> Option<ActivatePort> {
