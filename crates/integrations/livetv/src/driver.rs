@@ -4,6 +4,7 @@
 use crate::guide::{Guide, Programme, Time};
 use crate::source::{Channels, Setup, Source};
 use crate::way::{Order, Tv, Way};
+use crate::xtream::WRONG;
 use crate::{same_name, Channel};
 use lookup::channels::{countries, search, Logo, Search};
 use r3cui_sdk::api::*;
@@ -57,6 +58,9 @@ pub const INTEGRATION: r3cui_sdk::Integration = r3cui_sdk::Integration { spec: &
 /// A list that did not come is asked for again, first after this long and then ever less often.
 const RETRY: Duration = Duration::from_secs(5);
 const RETRY_AT_MOST: Duration = Duration::from_secs(300);
+/// A login that is not taken now will not be in a moment either, and a server may count the attempts.
+const RETRY_LOGIN: Duration = Duration::from_secs(1800);
+const LOOKED_FOR: Duration = Duration::from_secs(60);
 /// Channels come and go: a list this old is read again once somebody looks.
 const LIST_OLD: Duration = Duration::from_secs(6 * 3600);
 /// A guide that knew nothing of a channel is not asked again before this.
@@ -215,10 +219,21 @@ fn ticket() -> u64 {
 
 fn status_of(e: &Error) -> Status {
     match e {
-        Error::Unreachable(_) => Status::new(Health::Down),
-        Error::SignedOut => Status::with(Health::NotSetUp, "Wrong name or password"),
+        Error::Unreachable(_) => e.why_unreachable().map_or_else(|| Status::new(Health::Down), |why| Status::with(Health::Down, why)),
+        Error::SignedOut => Status::with(Health::NotSetUp, WRONG),
         Error::Missing(why) => Status::with(Health::NotSetUp, why),
+        Error::Strange(_) => Status::with(Health::Down, "There are no channels at this address"),
+        Error::Refused { status: 403, .. } => Status::with(Health::Down, "The server does not let the remote in (403)"),
+        Error::Refused { status: 429, .. } => Status::with(Health::Down, "Too many attempts. It is tried again in a while"),
         e => Status::with(Health::Down, e.to_string()),
+    }
+}
+
+/// When to ask again after this, the `tries`th time in a row.
+fn again_in(e: &Error, tries: u32) -> Duration {
+    match e {
+        Error::SignedOut | Error::Missing(_) => RETRY_LOGIN,
+        _ => (RETRY * 2u32.pow(tries.min(6))).min(RETRY_AT_MOST),
     }
 }
 
@@ -298,13 +313,17 @@ impl Brain {
                 if self.list.is_none() {
                     self.status.send_replace(status_of(&e));
                 }
-                self.after((RETRY * 2u32.pow(self.tries.min(6))).min(RETRY_AT_MOST), Done::Again);
+                self.after(again_in(&e, self.tries), Done::Again);
                 self.tries += 1;
                 return;
             }
         };
         self.tries = 0;
-        self.status.send_replace(if list.channels.is_empty() { Status::with(Health::Up, "No channels in this group") } else { Status::new(Health::Up) });
+        self.status.send_replace(match (list.channels.is_empty(), list.without_login) {
+            (true, _) => Status::with(Health::Up, "No channels in this group"),
+            (_, true) => Status::with(Health::Up, "Connected, though not with this login"),
+            _ => Status::new(Health::Up),
+        });
         self.groups.send_replace(list.groups.clone());
         if self.list.as_deref() == Some(&list) {
             return;
@@ -333,7 +352,7 @@ impl Brain {
         let Some(list) = self.list.clone().filter(|_| self.shown) else { return };
         let is_old = |at: Option<&Instant>| at.is_none_or(|at| at.elapsed() > GUIDE_OLD);
         let now = now();
-        if !self.source.tells_each() {
+        if !list.one_by_one {
             if self.asking == 0 && !self.guide.knows(now) && is_old(self.guide_at.as_ref()) {
                 (self.guide_at, self.asking) = (Some(Instant::now()), 1);
                 let (source, done) = (self.source.clone(), self.done.clone());
@@ -506,7 +525,9 @@ impl Brain {
             UiIntent::Shown(yes) => {
                 if yes && !self.shown {
                     self.source.reconnect();
-                    if self.read_at.is_some_and(|at| at.elapsed() > LIST_OLD) {
+                    // Somebody looks for the channels that did not come: what was wrong may be put right by now.
+                    let old = if self.list.is_some() { LIST_OLD } else { LOOKED_FOR };
+                    if self.read_at.is_some_and(|at| at.elapsed() > old) {
                         self.read();
                     }
                 }
@@ -994,6 +1015,15 @@ mod tests {
         until(&mut ui.view.clone(), |s| poster(s) == Some(format!("{at}/united-states/quartz-us.png"))).await;
         let tv = LiveTv::start(&DriverEntry::new(SPEC.id));
         assert!(tv.targets(TargetKind::Country).await.contains(&Target { id: "Philippines".into(), name: "Philippines".into() }));
+    }
+
+    #[test]
+    fn what_is_wrong_is_said_and_a_refused_login_is_not_tried_again_soon() {
+        let said = |e: &Error| (status_of(e).health, status_of(e).detail);
+        assert_eq!(said(&Error::SignedOut), (Health::NotSetUp, "Wrong name or password".into()));
+        assert_eq!(said(&Error::Refused { status: 403, said: "x".into() }), (Health::Down, "The server does not let the remote in (403)".into()));
+        assert_eq!(said(&Error::Refused { status: 502, said: "The server answered 502".into() }).1, "The server answered 502");
+        assert_eq!((again_in(&Error::SignedOut, 0), again_in(&Error::Unreachable(String::new()), 0), again_in(&Error::Unreachable(String::new()), 9)), (RETRY_LOGIN, RETRY, RETRY_AT_MOST));
     }
 
     #[tokio::test]

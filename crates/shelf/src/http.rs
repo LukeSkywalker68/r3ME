@@ -31,7 +31,25 @@ pub enum Error {
     Missing(String),
 }
 
+/// What `Unreachable` says of a server whose certificate is not to be trusted.
+const CERTIFICATE: &str = "Certificate";
+
 impl Error {
+    /// Why it cannot be reached, in words for people, where there is more to say than that.
+    pub fn why_unreachable(&self) -> Option<&'static str> {
+        let Self::Unreachable(kind) = self else { return None };
+        let is = |of: ureq::ErrorKind| *kind == of.to_string();
+        if kind == CERTIFICATE {
+            Some("Its certificate is not trusted")
+        } else if is(ureq::ErrorKind::Dns) {
+            Some("There is no such address")
+        } else if is(ureq::ErrorKind::ConnectionFailed) {
+            Some("Nothing answers at this address")
+        } else {
+            None
+        }
+    }
+
     pub fn status(&self) -> Option<u16> {
         match self {
             Self::Refused { status, .. } => Some(*status),
@@ -162,7 +180,10 @@ fn call(agent: &ureq::Agent, request: Request) -> Result<ureq::Response> {
             Err(Error::Refused { status, said: plain(&said).unwrap_or_else(|| format!("The server answered {status}")) })
         }
         // The kind alone: the message can hold the address asked for, and that a token.
-        Err(ureq::Error::Transport(t)) => Err(Error::Unreachable(t.kind().to_string())),
+        Err(ureq::Error::Transport(t)) => {
+            let about_certificate = std::error::Error::source(&t).is_some_and(|e| e.to_string().contains("certificate"));
+            Err(Error::Unreachable(if about_certificate { CERTIFICATE.into() } else { t.kind().to_string() }))
+        }
     }
 }
 
@@ -172,19 +193,29 @@ fn plain(said: &str) -> Option<String> {
     (!said.is_empty() && said.len() < 160 && !said.starts_with(['<', '{', '['])).then(|| said.to_string())
 }
 
+/// The name and the port in an address, with or without what stands before and after them.
+pub fn name_and_port(address: &str) -> (&str, Option<u16>) {
+    let rest = address.trim().split_once("://").map_or(address.trim(), |(_, rest)| rest);
+    let host = rest.split(['/', '?']).next().unwrap_or_default();
+    match host.rsplit_once(':').and_then(|(name, port)| Some((name, port.parse().ok()?))) {
+        Some((name, port)) => (name, Some(port)),
+        None => (host, None),
+    }
+}
+
+/// Whether a server of this name, or number, is one at home.
+pub fn is_at_home(name: &str) -> bool {
+    name.parse::<IpAddr>().is_ok() || !name.contains('.') || [".local", ".lan", ".home", ".internal"].iter().any(|end| name.ends_with(end))
+}
+
 /// The server's address as typed, made a URL: `https` for a name on the internet, `http` for an address at home.
 pub fn base_url(typed: &str) -> String {
     let typed = typed.trim().trim_end_matches('/');
     if typed.contains("://") {
         return typed.to_string();
     }
-    let host = typed.split('/').next().unwrap_or_default();
-    let (name, port) = match host.rsplit_once(':') {
-        Some((name, port)) if port.parse::<u16>().is_ok() => (name, Some(port)),
-        _ => (host, None),
-    };
-    let at_home = name.parse::<IpAddr>().is_ok() || !name.contains('.') || [".local", ".lan", ".home", ".internal"].iter().any(|end| name.ends_with(end));
-    let plain = at_home || port.is_some_and(|p| p != "443");
+    let (name, port) = name_and_port(typed);
+    let plain = is_at_home(name) || port.is_some_and(|p| p != 443);
     format!("{}://{typed}", if plain { "http" } else { "https" })
 }
 

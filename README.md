@@ -513,12 +513,21 @@ Your channels on the remote, next to the TV app that plays them. R3ME reads the 
 number, its logo and what is on.
 
 1. Add **Live TV** under Integrations. **Address** takes one of these:
-   - your [Dispatcharr](https://github.com/Dispatcharr/Dispatcharr), its address alone is enough;
+   - your [Dispatcharr](https://github.com/Dispatcharr/Dispatcharr), its address alone is enough: leave **Username** and
+     **Password** empty at home;
    - a playlist (M3U). Its guide is found by itself where the list names one, or goes into **Guide address**;
    - a server with a login (Xtream), with **Username** and **Password**.
 2. Pick the **Group** that you keep open in the app. The numbers count within it, from 1, as they do there.
 3. Open the app on the TV. The channels are a swipe away from Now Playing, and OK or a tap goes to one. The channel keys work on
    both pages.
+
+If it does not connect, Integrations says why, under the name of Live TV:
+
+- **Wrong name or password:** Dispatcharr's login for apps is not the one of its web page. An administrator sets it there under
+  Users, the user, API & XC, **XC Password**. Without the login it works as well, as long as the remote is on the same network.
+- **Nothing answers at this address:** The port is missing or another one. Dispatcharr's is `9191`, as in `192.168.1.20:9191`, and
+  a provider's stands in the address it gave you.
+- **There are no channels at this address:** Something else is there, such as a web page.
 
 Now Playing shows what is on, how far it is, and the number and name of the channel.
 

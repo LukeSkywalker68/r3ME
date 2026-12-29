@@ -9,6 +9,11 @@ use tokio::sync::watch;
 
 /// Answers each request by what its path begins with, and keeps what was asked for.
 pub(crate) async fn server(answers: Vec<(&'static str, Vec<u8>)>) -> (String, Arc<Mutex<Vec<String>>>) {
+    server_saying(answers.into_iter().map(|(start, body)| (start, 200, body)).collect()).await
+}
+
+/// The same, with the number each answer goes out under.
+pub(crate) async fn server_saying(answers: Vec<(&'static str, u16, Vec<u8>)>) -> (String, Arc<Mutex<Vec<String>>>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let (at, asked) = (format!("http://{}", listener.local_addr().unwrap()), Arc::<Mutex<Vec<String>>>::default());
     let heard = asked.clone();
@@ -20,11 +25,9 @@ pub(crate) async fn server(answers: Vec<(&'static str, Vec<u8>)>) -> (String, Ar
                 head.push(to.read_u8().await.unwrap());
             }
             let path = String::from_utf8_lossy(&head).split(' ').nth(1).unwrap().to_string();
-            let body = answers.iter().find(|(start, _)| path.starts_with(start)).map(|(_, body)| body.clone());
+            let (status, body) = answers.iter().find(|(start, ..)| path.starts_with(start)).map_or((404, Vec::new()), |(_, status, body)| (*status, body.clone()));
             heard.lock().unwrap().push(path);
-            let status = if body.is_some() { "200 OK" } else { "404 Not Found" };
-            let body = body.unwrap_or_default();
-            let head = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let head = format!("HTTP/1.1 {status} Said\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
             to.write_all(&[head.as_bytes(), &body].concat()).await.unwrap();
         }
     });

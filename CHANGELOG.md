@@ -3,6 +3,22 @@
 R3ME, the Remote 3 Media Edition, began on 27 December 2026 as a fork of [r3cui](https://github.com/jackhric/r3cui) by jackhric, from its version 0.7.0. This is what changed since then.
 What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
+## 0.16.2 (30 December 2026)
+
+Live TV connects to more servers, and says what is wrong when it does not.
+
+### Changed
+
+- **Live TV:** The address may be typed without http, without the port of a Dispatcharr, or be the one of its web page. The remote tries what it can mean.
+- **Live TV:** A Dispatcharr that does not take the login still gives its channels at home, as it does without one. Its login for apps has a password of its own, the XC password.
+- **Live TV:** Where a server does not answer the usual questions of a login, the remote reads its playlist.
+- **Live TV:** Integrations says whether the address is wrong, the login is refused, the account has expired or the server keeps the remote out.
+
+### Fixed
+
+- **Live TV:** Servers whose answers look a little different are understood, such as those that send their groups or the login's word in another form, or every channel at once.
+- **Live TV:** A login that was refused is not tried over and over, which can make a server lock the remote out.
+
 ## 0.16.1 (30 December 2026)
 
 Channels have their logos, and the channel keys go where you want, however quickly you press them.
