@@ -27,7 +27,7 @@
 
 <p align="center">
   <img alt="Four remotes: a series on a Shield with its poster, a song from Spotify on an Apple TV and one on an Eversolo with their covers, and an activity that is starting" src="docs/images/remote.jpg" width="100%"><br>
-  <sub>Real screens of a Remote 3, in a drawing of it. On this page only those with names of people, a sign-in or a fault are made up.<br>Posters, covers and logos belong to their owners.</sub>
+  <sub>Real screens of a Remote 3, in a drawing of it. On this page only the sign-in to Silo and the activity that stopped are made up.<br>Posters, covers and logos belong to their owners.</sub>
 </p>
 
 This is a modified version of [r3cui](https://github.com/jackhric/r3cui) by Jack Hric, changed from December 2026 on. On the remote
