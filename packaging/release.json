@@ -2,7 +2,7 @@
   "name": {
     "en": "Custom Remote UI"
   },
-  "version": "0.20.0",
+  "version": "0.21.0",
   "description": {
     "en": "A home theater remote: receiver volume and inputs, your Silo, Plex, Jellyfin, Emby, Stremio or Nuvio library, streamers, TV boxes and infrared."
   },
