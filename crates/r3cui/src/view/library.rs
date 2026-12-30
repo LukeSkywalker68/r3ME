@@ -571,23 +571,38 @@ pub(crate) mod tests {
             finger(&app, (240.0, y), 60, (240.0, y));
             did()
         };
-        // The first row is at 106, and each is 88 under the one before.
-        assert_eq!(tap(150.0), ["go"], "the highlighted one");
-        assert_eq!(tap(240.0), ["to 1", "go"]);
+        let at_rest = || i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(400));
+        // The first row is at 106, and each is 102 under the one before, the highlighted one 66 more.
+        assert_eq!((tap(150.0), tap(265.0)), (vec!["go".to_string()], vec!["go".to_string()]), "the highlighted one");
+        assert_eq!(tap(285.0), ["to 1", "go"]);
+        at_rest();
+        assert_eq!((tap(200.0), tap(480.0)), (vec!["to 0".to_string(), "go".into()], vec!["to 3".to_string(), "go".into()]), "over it, and under it");
+        lib.set_focus(1);
+        at_rest();
         assert_eq!(tap(80.0), Vec::<String>::new(), "the heading is no channel");
-        assert_eq!(tap(590.0), ["to 5", "go"]);
+        assert_eq!(tap(700.0), ["to 5", "go"]);
+        at_rest();
         // Two rows are left to be seen over the highlighted one.
         assert_eq!(tap(150.0), ["to 3", "go"]);
-        finger(&app, (240.0, 500.0), 700, (240.0, 500.0));
+        at_rest();
+        finger(&app, (240.0, 620.0), 700, (240.0, 620.0));
         assert_eq!(did(), ["to 5"], "held, it is only highlighted");
-        finger(&app, (240.0, 500.0), 60, (240.0, 412.0));
+        at_rest();
+        finger(&app, (240.0, 500.0), 60, (240.0, 396.0));
         assert_eq!(did(), ["to 7"], "a drag goes on");
+        // While the large row is on its way, what is under the finger is what is seen there: a third of it is still at the top.
+        lib.set_focus(0);
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(1000));
+        did();
+        lib.set_focus(1);
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(40));
+        assert_eq!(tap(212.0), ["to 0", "go"]);
         // What plays is marked among them, and takes no room at the foot.
         lib.set_focus(0);
         lib.set_playing(true);
         // The list has come to rest.
         i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(400));
-        assert_eq!(tap(765.0), ["to 7", "go"]);
+        assert_eq!(tap(765.0), ["to 5", "go"]);
     }
 
     #[test]

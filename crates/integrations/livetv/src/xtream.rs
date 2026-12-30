@@ -114,6 +114,10 @@ impl Stream {
     pub fn is_of(&self, category: &str) -> bool {
         category.is_empty() || self.category_id.is_empty() || self.category_id == category
     }
+
+    pub fn category(&self) -> &str {
+        &self.category_id
+    }
 }
 
 impl From<Stream> for Channel {

@@ -3,9 +3,9 @@
 use crate::guide::{self, Guide, Time};
 use crate::playlist::{self, Playlist};
 use crate::xtream::{Category, Listings, Login, Many, Stream, WRONG};
-use crate::Channel;
+use crate::{plain, Channel};
 use shelf::http::{base_url, is_at_home, name_and_port, with_query, Error, Http, Request, Result};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::{Chain, Cursor, Read};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -13,6 +13,10 @@ use std::time::Duration;
 /// A provider's whole list, or its guide, takes a while to come.
 const LIST_WITHIN: Duration = Duration::from_secs(60);
 const GUIDE_WITHIN: Duration = Duration::from_secs(180);
+/// Nobody waits for the channels of all groups: those of one are there by then.
+const WHOLE_WITHIN: Duration = Duration::from_secs(180);
+/// The guide is kept for so many channels, twelve hours of each.
+const MOST_GUIDED: usize = 10_000;
 /// To see whether a server is there at all.
 const TRY_WITHIN: Duration = Duration::from_secs(10);
 const MAX_BYTES: u64 = 96 << 20;
@@ -31,21 +35,86 @@ pub struct Setup {
     pub login: Option<(String, String)>,
     /// Where the guide is, for a list that does not say so itself.
     pub guide: Option<String>,
+    /// The only group wanted, where one was picked.
     pub group: Option<String>,
+    /// The one to open first, where none was.
+    pub first: Option<String>,
 }
 
 /// The channels of the group, and what there is besides.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Channels {
     pub groups: Vec<String>,
-    /// The group these are of.
+    /// The group these are of, and its place among them.
     pub group: String,
+    pub at: usize,
     pub channels: Vec<Channel>,
+    /// Those of every group, in the order of `groups`; none where one was picked, or while they are still to be asked for.
+    all: Arc<Vec<Vec<Channel>>>,
+    /// What a server calls the groups, where it can be asked for those of all.
+    ids: Arc<Vec<String>>,
     guide: Option<String>,
     /// They are those anybody gets there: the login was not taken.
     pub without_login: bool,
     /// What is on is asked for one channel at a time.
     pub one_by_one: bool,
+}
+
+impl Channels {
+    /// The same list, open at the group in this place; `None` if there are no channels in that.
+    pub fn opened(&self, at: usize) -> Option<Self> {
+        let channels = self.all.get(at).filter(|all| !all.is_empty())?.clone();
+        Some(Self { group: self.groups[at].clone(), at, channels, ..self.clone() })
+    }
+
+    pub fn at_group(&self, group: &str) -> Option<Self> {
+        self.opened(self.groups.iter().position(|g| g == group)?)
+    }
+
+    pub fn has_all(&self) -> bool {
+        !self.all.is_empty()
+    }
+
+    /// The channels of the other groups are there to be asked for (`Source::whole`).
+    pub fn has_more(&self) -> bool {
+        !self.has_all() && !self.ids.is_empty()
+    }
+
+    /// The channels the guide is read for: those of all groups, so that going to another one takes no other guide. Of a very long
+    /// list only those of this group.
+    fn guided(&self) -> impl Iterator<Item = &Channel> {
+        let all = self.is_guided_whole().then(|| self.all.iter().flatten()).into_iter().flatten();
+        all.chain(self.channels.iter().filter(|_| !self.is_guided_whole()))
+    }
+
+    /// The guide for this group is that for all.
+    pub fn is_guided_whole(&self) -> bool {
+        self.one_by_one || self.has_all() && self.all.iter().map(Vec::len).sum::<usize>() <= MOST_GUIDED
+    }
+
+    /// The groups that have a channel called `name`, by their places, each with the places of those in it.
+    pub fn groups_with(&self, name: &str) -> Vec<(usize, Vec<usize>)> {
+        let name = plain(name);
+        if name.is_empty() {
+            return Vec::new();
+        }
+        let places = |all: &Vec<Channel>| all.iter().enumerate().filter(|(_, c)| plain(&c.name) == name).map(|(i, _)| i).collect::<Vec<_>>();
+        self.all.iter().map(places).enumerate().filter(|(_, places)| !places.is_empty()).collect()
+    }
+
+    /// Open at the group that was picked, or else at `first`, or else at the first with any channels.
+    fn open(self, picked: Option<&str>, first: Option<&str>, all: Vec<Vec<Channel>>) -> Self {
+        let called = |group: &str| self.groups.iter().position(|g| g == group);
+        let Some(picked) = picked else {
+            let is_open = |at: &usize| !all[*at].is_empty();
+            let at = first.and_then(called).filter(is_open).or_else(|| (0..all.len()).find(is_open)).unwrap_or(0);
+            let (group, channels) = (self.groups.get(at).cloned().unwrap_or_default(), all.get(at).cloned().unwrap_or_default());
+            return Self { group, at, channels, all: Arc::new(all), ..self };
+        };
+        let at = called(picked);
+        let channels = at.and_then(|at| all.get(at)).cloned().unwrap_or_default();
+        Self { group: picked.into(), at: at.unwrap_or(0), channels, ..self }
+    }
 }
 
 #[derive(Clone, Default)]
@@ -195,9 +264,11 @@ impl Source {
     async fn list(&self, url: String, guide: Option<String>) -> Result<Channels> {
         let group = self.setup.group.clone();
         let Playlist { guide: own, groups, channels } = self.http.read(Self::request(url).within(LIST_WITHIN), move |r| playlist::read(&mut *unpacked(r)?, group.as_deref())).await?;
-        let Some(first) = groups.first().cloned() else { return Err(Error::Strange("There are no channels at this address".into())) };
-        let group = self.setup.group.clone().unwrap_or(first);
-        Ok(Channels { groups, group, channels, guide: self.setup.guide.clone().or(own).or(guide), ..Default::default() })
+        if groups.is_empty() {
+            return Err(Error::Strange("There are no channels at this address".into()));
+        }
+        let guide = self.setup.guide.clone().or(own).or(guide);
+        Ok(Channels { groups, guide, ..Default::default() }.open(self.setup.group.as_deref(), self.setup.first.as_deref(), channels))
     }
 
     /// The channels of a server one signs in to. One that does not know the usual questions may still give its list.
@@ -227,28 +298,58 @@ impl Source {
 
     async fn of_server(&self, at: &str) -> Result<Channels> {
         let all: Vec<Category> = self.http.json::<Many<Category>>(self.asks(at, "get_live_categories", &[])).await?.0;
-        let groups = all.iter().map(|c| c.name.clone()).collect();
-        let wanted = self.setup.group.as_ref();
-        let of = match all.iter().find(|c| wanted.is_none_or(|g| *g == c.name)) {
-            Some(of) => of.clone(),
-            // Without any groups, there are only channels.
-            None if all.is_empty() => Category::default(),
-            None => return Ok(Channels { groups, group: wanted.cloned().unwrap_or_default(), ..Default::default() }),
+        // As they are kept in the setup, which has no room around a name.
+        let groups: Vec<String> = all.iter().map(|c| c.name.trim().to_string()).collect();
+        let called = |group: &String| groups.iter().position(|g| g == group.trim());
+        let place = match &self.setup.group {
+            Some(group) => called(group),
+            None => (!all.is_empty()).then(|| self.setup.first.as_ref().and_then(called).unwrap_or(0)),
         };
-        let more: &[(&str, &str)] = if of.id.is_empty() { &[] } else { &[("category_id", &of.id)] };
-        let id = of.id.clone();
+        // Without any groups, there are only channels.
+        if place.is_none() && !all.is_empty() {
+            return Ok(Channels { groups, group: self.setup.group.clone().unwrap_or_default(), ..Default::default() });
+        }
+        let of = place.map(|place| all[place].id.clone()).unwrap_or_default();
+        let channels = self.streams(at, Some(&of).filter(|id| !id.is_empty()), vec![of.clone()]).await?.swap_remove(0);
+        let ids = if self.setup.group.is_none() && all.len() > 1 { all.into_iter().map(|c| c.id).collect() } else { Vec::new() };
+        let place = place.unwrap_or(0);
+        Ok(Channels { group: groups.get(place).cloned().unwrap_or_default(), groups, at: place, channels, ids: Arc::new(ids), one_by_one: true, ..Default::default() })
+    }
+
+    /// The same list with the channels of all its groups, which a server is asked for apart: it may take long, or not do that.
+    pub async fn whole(&self, of: &Channels) -> Result<Channels> {
+        let at = self.found.lock().unwrap().clone().unwrap_or_else(|| base_url(&self.setup.address));
+        let all = self.streams(Self::server(&at), None, of.ids.to_vec()).await?;
+        if all.iter().all(Vec::is_empty) {
+            return Err(Error::Strange("no channel of any of its groups".into()));
+        }
+        Ok(of.clone().open(None, Some(&of.group), all))
+    }
+
+    /// The channels of each of these categories, by their ids: asked for all at once, or for `one`.
+    async fn streams(&self, at: &str, one: Option<&String>, ids: Vec<String>) -> Result<Vec<Vec<Channel>>> {
+        let more: Vec<(&str, &str)> = one.iter().map(|id| ("category_id", id.as_str())).collect();
         // All that a provider has may be far more than its answers are otherwise.
-        let streams = self.http.read(self.asks(at, "get_live_streams", more), move |r| {
+        let within = if one.is_none() && ids.len() > 1 { WHOLE_WITHIN } else { LIST_WITHIN };
+        let read = self.http.read(self.asks(at, "get_live_streams", &more).within(within), move |r| {
             let all: Many<Stream> = serde_json::from_reader(std::io::BufReader::new(r.take(MAX_BYTES))).map_err(std::io::Error::other)?;
-            Ok(all.0.into_iter().filter(|s| s.is_of(&id)).map(Channel::from).collect::<Vec<_>>())
+            let mut of: Vec<Vec<Channel>> = vec![Vec::new(); ids.len()];
+            let places: HashMap<&str, usize> = ids.iter().enumerate().rev().map(|(i, id)| (id.as_str(), i)).collect();
+            for stream in all.0 {
+                let place = if ids.len() == 1 { stream.is_of(&ids[0]).then_some(0) } else { places.get(stream.category()).copied() };
+                if let Some(place) = place {
+                    of[place].push(stream.into());
+                }
+            }
+            Ok(of)
         });
-        Ok(Channels { groups, group: of.name, channels: streams.await?, one_by_one: true, ..Default::default() })
+        read.await
     }
 
     /// What is on, and comes, on the channels a file tells of. `None` where they are asked for one by one (`programmes`).
     pub async fn guide(&self, of: &Channels, now: Time) -> Option<Result<Guide>> {
         let url = of.guide.clone()?;
-        let wanted: HashSet<String> = of.channels.iter().map(|c| c.guide.clone()).filter(|g| !g.is_empty()).collect();
+        let wanted: HashSet<String> = of.guided().map(|c| c.guide.clone()).filter(|g| !g.is_empty()).collect();
         Some(self.http.read(Self::request(url).within(GUIDE_WITHIN), move |r| guide::read(&mut *unpacked(r)?, &wanted, now)).await)
     }
 
@@ -296,12 +397,44 @@ mod tests {
             ("/player_api.php?username=me%20too&password=secret", br#"{"user_info":{"auth":1,"status":"Active"}}"#.to_vec()),
         ])
         .await;
-        let source = Source::new(Setup { address: format!("{at}/get.php?x=1"), login: Some(("me too".into(), "secret".into())), group: Some("Sport".into()), guide: None });
+        let source = Source::new(Setup { address: format!("{at}/get.php?x=1"), login: Some(("me too".into(), "secret".into())), group: Some("Sport".into()), ..Default::default() });
         let channels = source.channels().await.unwrap();
         assert_eq!((names(&channels), channels.groups.len()), (vec!["Two"], 2));
         assert!(source.guide(&channels, 0).await.is_none() && channels.one_by_one);
         assert_eq!(source.programmes("22").await.unwrap()[0].title, "Rowing");
         assert_eq!(asked.lock().unwrap().len(), 4);
+    }
+
+    #[tokio::test]
+    async fn a_server_gives_one_group_first_and_then_all() {
+        const LOGIN: &str = "/player_api.php?username=me&password=secret";
+        const GROUPS: &str = "/player_api.php?username=me&password=secret&action=get_live_categories";
+        const OF_ONE: &str = "/player_api.php?username=me&password=secret&action=get_live_streams&category_id=4";
+        const ALL: &str = "/player_api.php?username=me&password=secret&action=get_live_streams";
+        let groups = br#"[{"category_id":"4","category_name":" Films "},{"category_id":"3","category_name":"Empty"},{"category_id":5,"category_name":"Sport"}]"#;
+        let all = br#"[{"name":"One","stream_id":11,"category_id":"4"},{"name":"Rowing","stream_id":21,"category_id":5},{"name":"One","stream_id":22,"category_id":"5"},{"name":"Of none","stream_id":9,"category_id":"77"}]"#;
+        let me = || Some(("me".to_string(), "secret".to_string()));
+        let entrance = || (LOGIN, 200, br#"{"user_info":{"auth":1}}"#.to_vec());
+        let (at, asked) = server_saying(vec![(GROUPS, 200, groups.to_vec()), (OF_ONE, 200, br#"[{"name":"One","stream_id":11}]"#.to_vec()), (ALL, 200, all.to_vec()), entrance()]).await;
+        let source = Source::new(Setup { address: at.clone(), login: me(), ..Default::default() });
+        let first = source.channels().await.unwrap();
+        assert_eq!((first.group.as_str(), names(&first), first.has_more(), first.has_all()), ("Films", vec!["One"], true, false));
+        assert!(first.groups_with("One").is_empty() && first.opened(0).is_none(), "there is nowhere to go yet");
+        let list = source.whole(&first).await.unwrap();
+        assert_eq!((list.group.as_str(), names(&list), list.one_by_one, list.has_more(), list.is_guided_whole()), ("Films", vec!["One"], true, false, true));
+        let sport = list.at_group("Sport").unwrap();
+        assert_eq!((sport.group.as_str(), names(&sport), sport.channels[0].guide.as_str(), sport.one_by_one), ("Sport", vec!["Rowing", "One"], "21", true));
+        assert_eq!(list.groups_with(" one "), [(0, vec![0]), (2, vec![1])]);
+        assert!(list.at_group("Empty").is_none() && list.at_group("Gone").is_none() && list.groups_with("").is_empty());
+        assert_eq!(asked.lock().unwrap().len(), 4, "asked once for all of them");
+        let kept = Source::new(Setup { address: at, login: me(), first: Some("Sport".into()), ..Default::default() }).channels().await.unwrap();
+        assert_eq!((kept.group.as_str(), kept.at), ("Sport", 2), "it begins with the one kept");
+
+        // One that gives the channels only of a group, as its whole list is too long for it.
+        let (at, _) = server_saying(vec![(GROUPS, 200, groups.to_vec()), (OF_ONE, 200, br#"[{"name":"One","stream_id":11}]"#.to_vec()), (ALL, 500, Vec::new()), entrance()]).await;
+        let source = Source::new(Setup { address: at, login: me(), ..Default::default() });
+        let first = source.channels().await.unwrap();
+        assert!(source.whole(&first).await.is_err() && names(&first) == ["One"]);
     }
 
     #[tokio::test]
@@ -370,7 +503,7 @@ mod tests {
             ("/player_api.php", br#"{"user_info":{"username":"me","status":"ACTIVE"},"server_info":{}}"#.to_vec()),
         ])
         .await;
-        let channels = Source::new(Setup { address: at, login: me(), group: Some("Sport".into()), guide: None }).channels().await.unwrap();
+        let channels = Source::new(Setup { address: at, login: me(), group: Some("Sport".into()), ..Default::default() }).channels().await.unwrap();
         assert_eq!((names(&channels), channels.groups.clone()), (vec!["Two"], vec!["Films".to_string(), "Sport".into()]));
         // No groups at all.
         let (at, _) = server(vec![

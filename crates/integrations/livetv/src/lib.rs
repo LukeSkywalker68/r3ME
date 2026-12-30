@@ -25,8 +25,12 @@ pub struct Channel {
     pub guide: String,
 }
 
+/// A name as it is compared.
+pub(crate) fn plain(name: &str) -> String {
+    name.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+}
+
 /// Whether the name a TV app gives is this one: it is out of the same list, but may be trimmed.
 pub fn same_name(a: &str, b: &str) -> bool {
-    let plain = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
     !a.trim().is_empty() && plain(a) == plain(b)
 }

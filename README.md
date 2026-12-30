@@ -532,7 +532,9 @@ number, its logo and what is on.
      `https://tv.example.com`, with the username and XC password of a Dispatcharr user;
    - a playlist (M3U). Its guide is found by itself where the list names one, or goes into **Guide address**;
    - a server with a login (Xtream), with **Username** and **Password**.
-2. Pick the **Group** that you keep open in the app. The numbers count within it, from 1, as they do there.
+2. Leave **Group** on **Automatic**, and the list goes along with the app: it shows the group of the channel that plays. The app
+   says which channel that is, not which group you look through there, so the list changes once you play one. Pick a group to
+   stay with that.
 3. Open the app on the TV. The channels are a swipe away from Now Playing, and OK or a tap goes to one. The channel keys work on
    both pages.
 
@@ -557,6 +559,10 @@ remote fetches a country's overview and the logos it shows from GitHub. Your lis
 - On a Shield or Android TV the number is typed, and the app goes there after about three seconds. iMPlayer goes at once with the
   channel keys. That box needs [Developer access](#nvidia-shield) for the remote to know which channel is on.
 - Quick presses count together, and what you press while a channel is changing comes right after it.
+- The numbers count within a group, from 1, as they do in the app. So one of the list's own groups has to be open there, not the
+  app's favourites or all channels: from those a number leads elsewhere. The remote says so when that happens.
+- A channel that is in several groups may be shown in another one than you have open. On a Shield or Android TV, pick a channel
+  from the list, and the remote knows by its number which group it is.
 - An Apple TV has no digits, so the remote goes through the app's list, a press for each channel. The app needs up to ten
   seconds to say where it is, and then the remote puts the list away with one more OK.
 

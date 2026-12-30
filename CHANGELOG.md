@@ -3,6 +3,25 @@
 R3ME, the Remote 3 Media Edition, began on 27 December 2026 as a fork of [r3cui](https://github.com/jackhric/r3cui) by jackhric, from its version 0.7.0. This is what changed since then.
 What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
+## 0.19.0 (30 December 2026)
+
+The list of channels follows the TV app, and is easier to read.
+
+### New
+
+- **Live TV:** With Group on Automatic the list shows the group of the channel that plays in iMPlayer or TiviMate, rather than always the first one. After a restart it begins with the last one.
+- **Live TV:** When a number leads to a channel of another group, the remote says which one the app has open, and shows that.
+
+### Changed
+
+- **Live TV and Local TV:** The logos and names in the list of channels are larger, and largest where you are. Long names have two lines there.
+
+### Fixed
+
+- **Live TV:** With Group on Automatic, Now Playing had no logo, number or programme for a channel outside the first group. A channel that is in no list has its logo now too, where there is one by that name.
+- **Live TV:** In TiviMate a programme that is called like a channel is no longer taken for that channel.
+- **Live TV:** A group whose name ends in a space can be picked.
+
 ## 0.18.1 (30 December 2026)
 
 An input you made yourself for Local TV starts the activity that belongs to it.

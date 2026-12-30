@@ -4,6 +4,7 @@ use r3cui_sdk::api::*;
 use r3cui_sdk::infrared::Answer;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::watch;
 
@@ -14,6 +15,15 @@ pub(crate) async fn server(answers: Vec<(&'static str, Vec<u8>)>) -> (String, Ar
 
 /// The same, with the number each answer goes out under.
 pub(crate) async fn server_saying(answers: Vec<(&'static str, u16, Vec<u8>)>) -> (String, Arc<Mutex<Vec<String>>>) {
+    serve(answers, "-", Duration::ZERO).await
+}
+
+/// One that takes so long for what is at `slow`.
+pub(crate) async fn slow_server(answers: Vec<(&'static str, Vec<u8>)>, slow: &'static str, takes: Duration) -> (String, Arc<Mutex<Vec<String>>>) {
+    serve(answers.into_iter().map(|(start, body)| (start, 200, body)).collect(), slow, takes).await
+}
+
+async fn serve(answers: Vec<(&'static str, u16, Vec<u8>)>, slow: &'static str, takes: Duration) -> (String, Arc<Mutex<Vec<String>>>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let (at, asked) = (format!("http://{}", listener.local_addr().unwrap()), Arc::<Mutex<Vec<String>>>::default());
     let heard = asked.clone();
@@ -26,9 +36,14 @@ pub(crate) async fn server_saying(answers: Vec<(&'static str, u16, Vec<u8>)>) ->
             }
             let path = String::from_utf8_lossy(&head).split(' ').nth(1).unwrap().to_string();
             let (status, body) = answers.iter().find(|(start, ..)| path.starts_with(start)).map_or((404, Vec::new()), |(_, status, body)| (*status, body.clone()));
+            let wait = if path.starts_with(slow) { takes } else { Duration::ZERO };
             heard.lock().unwrap().push(path);
             let head = format!("HTTP/1.1 {status} Said\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
-            to.write_all(&[head.as_bytes(), &body].concat()).await.unwrap();
+            // Others are answered meanwhile.
+            tokio::spawn(async move {
+                tokio::time::sleep(wait).await;
+                let _ = to.write_all(&[head.as_bytes(), &body].concat()).await;
+            });
         }
     });
     (at, asked)

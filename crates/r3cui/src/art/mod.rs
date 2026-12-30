@@ -163,8 +163,8 @@ impl Cut {
 }
 
 /// The tile a channel's logo stands on, and the room it has there.
-const LOGO_TILE: (u32, u32) = (168, 126);
-const LOGO_ROOM: (u32, u32) = (140, 98);
+const LOGO_TILE: (u32, u32) = (240, 180);
+const LOGO_ROOM: (u32, u32) = (208, 148);
 /// The same where it stands for what plays.
 const LOGO_SCREEN: (u32, u32) = (816, 460);
 const LOGO_SCREEN_ROOM: (u32, u32) = (500, 250);
@@ -384,7 +384,8 @@ mod tests {
             let tile = Cut::Logo.pixels(&img.into());
             let at = |x: usize, y: usize| tile.as_slice()[y * tile.width() as usize + x].r;
             assert_eq!((tile.width(), tile.height()), LOGO_TILE);
-            (at(2, 2), at(84, 63), at(18, 63))
+            let (middle, begins) = ((LOGO_TILE.0 as usize / 2, LOGO_TILE.1 as usize / 2), (LOGO_TILE.0 - LOGO_ROOM.0) as usize / 2);
+            (at(2, 2), at(middle.0, middle.1), at(begins + 3, middle.1))
         };
         assert_eq!(logo(250), (0x1C, 250, 250));
         assert_eq!(logo(10), (0xE4, 10, 10));

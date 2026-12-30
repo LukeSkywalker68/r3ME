@@ -5,6 +5,8 @@ use std::io::{BufRead, BufReader, Read, Result};
 
 /// Lists run to tens of thousands of channels, films among them. Longer than this is none.
 const MAX_BYTES: u64 = 96 << 20;
+/// So many channels are kept when all groups are.
+const MOST: usize = 60_000;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Playlist {
@@ -12,8 +14,13 @@ pub struct Playlist {
     pub guide: Option<String>,
     /// The groups, in the order they first come.
     pub groups: Vec<String>,
-    /// The channels of the group asked for, or of the first one.
-    pub channels: Vec<Channel>,
+    /// The channels of each group, in the order of those. Of the others there are none when one was asked for.
+    pub channels: Vec<Vec<Channel>>,
+}
+
+/// Films and series stand in some lists too. The TV apps have them in another place, not among the channels.
+fn is_film(url: &str) -> bool {
+    url.contains("/movie/") || url.contains("/series/")
 }
 
 /// The value of an attribute of an `#EXTINF` line: `tvg-id="one"`.
@@ -32,12 +39,12 @@ fn title(line: &str) -> &str {
     comma.map(|(i, _)| i).next().map_or("", |i| line[i + 1..].trim())
 }
 
-/// Reads a list line by line, and keeps only the channels of `group`.
-pub fn read(from: &mut dyn Read, group: Option<&str>) -> Result<Playlist> {
+/// Reads a list line by line, and keeps the channels of `group`, or else those of all.
+pub fn read(from: &mut dyn Read, wanted: Option<&str>) -> Result<Playlist> {
     let mut list = Playlist::default();
     let mut lines = BufReader::with_capacity(64 << 10, from.take(MAX_BYTES));
     let (mut raw, mut next): (Vec<u8>, Option<(String, Channel)>) = (Vec::new(), None);
-    let mut wanted = group.map(str::to_string);
+    let mut kept = 0;
     while lines.read_until(b'\n', &mut raw)? > 0 {
         let line = String::from_utf8_lossy(&raw).trim().trim_start_matches('\u{feff}').to_string();
         raw.clear();
@@ -54,11 +61,15 @@ pub fn read(from: &mut dyn Read, group: Option<&str>) -> Result<Playlist> {
             }
         } else if !line.is_empty() && !line.starts_with('#') {
             let Some((group, channel)) = next.take() else { continue };
-            if !list.groups.contains(&group) {
-                list.groups.push(group.clone());
-            }
-            if *wanted.get_or_insert_with(|| group.clone()) == group {
-                list.channels.push(channel);
+            // Most of the time it is the one of the channel before.
+            let at = list.groups.iter().rposition(|g| *g == group).unwrap_or_else(|| {
+                list.groups.push(group);
+                list.channels.push(Vec::new());
+                list.groups.len() - 1
+            });
+            if wanted.map_or(kept < MOST && !is_film(&line), |wanted| wanted == list.groups[at]) {
+                list.channels[at].push(channel);
+                kept += 1;
             }
         }
     }
@@ -77,18 +88,21 @@ http://tv.example/live/1.ts\r\n\
 #EXTINF:-1,Four\n#EXTGRP:Sport\nhttp://tv.example/live/4.ts\n\nhttp://tv.example/live/of-nothing.ts\n";
 
     fn names(group: Option<&str>) -> Vec<String> {
-        read(&mut LIST.as_bytes(), group).unwrap().channels.into_iter().map(|c| c.name).collect()
+        read(&mut LIST.as_bytes(), group).unwrap().channels.into_iter().flatten().map(|c| c.name).collect()
     }
 
     #[test]
-    fn a_list_gives_its_groups_and_the_channels_of_one() {
+    fn a_list_gives_its_groups_and_their_channels() {
         let list = read(&mut LIST.as_bytes(), None).unwrap();
         assert_eq!(list.groups, ["Films, new", "Sport"]);
         assert_eq!(list.guide.as_deref(), Some("http://tv.example/guide.xml"));
-        assert_eq!(list.channels[0], Channel { name: "US: One (East)".into(), logo: "http://tv.example/1.png".into(), guide: "one.x".into() });
-        assert_eq!(names(None), ["US: One (East)", "Two, too"], "the first group, while none is set");
+        assert_eq!(list.channels[0][0], Channel { name: "US: One (East)".into(), logo: "http://tv.example/1.png".into(), guide: "one.x".into() });
+        assert_eq!(list.channels.iter().map(|all| all.iter().map(|c| c.name.as_str()).collect::<Vec<_>>()).collect::<Vec<_>>(), [["US: One (East)", "Two, too"], ["Rowing", "Four"]]);
         assert_eq!(names(Some("Sport")), ["Rowing", "Four"]);
         assert!(names(Some("Gone")).is_empty());
+        let films = "#EXTINF:-1 group-title=\"Films\",Rain Man\nhttp://x/movie/me/secret/7.mkv\n#EXTINF:-1 group-title=\"Sport\",Rowing\nhttp://x/me/secret/8\n";
+        let list = read(&mut films.as_bytes(), None).unwrap();
+        assert_eq!((list.groups.len(), list.channels[0].len(), list.channels[1].len()), (2, 0, 1), "a film is no channel");
     }
 
     #[test]
