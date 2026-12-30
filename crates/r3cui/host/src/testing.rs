@@ -102,6 +102,8 @@ struct Inner {
     tried: Mutex<Vec<String>>,
     infrared: Mutex<Option<Arc<dyn r3cui_sdk::infrared::Infrared>>>,
     activities: Mutex<Option<Arc<dyn r3cui_sdk::activities::Activities>>>,
+    /// The one it is watched with.
+    activity: Mutex<Option<String>>,
     progress: watch::Sender<Option<Progress>>,
     under_way: watch::Sender<bool>,
     links: Mutex<Option<Arc<dyn Links>>>,
@@ -151,6 +153,7 @@ impl FakeDriver {
             tried: Mutex::default(),
             infrared: Mutex::default(),
             activities: Mutex::default(),
+            activity: Mutex::default(),
             progress: watch::channel(None).0,
             under_way: watch::channel(false).0,
             links: Mutex::default(),
@@ -173,6 +176,10 @@ impl FakeDriver {
 
     pub fn set_volume(&self, v: Volume) {
         self.0.volume.0.send_replace(Some(v));
+    }
+
+    pub fn set_activity(&self, name: Option<&str>) {
+        *self.0.activity.lock().unwrap() = name.map(str::to_string);
     }
 
     pub fn set_sources(&self, s: Sources) {
@@ -382,6 +389,10 @@ impl Driver for FakeDriver {
 
     fn activities(&self, remote: Option<Arc<dyn r3cui_sdk::activities::Activities>>) {
         *self.0.activities.lock().unwrap() = remote;
+    }
+
+    fn activity(&self) -> Option<String> {
+        self.0.activity.lock().unwrap().clone()
     }
 
     fn links(&self, boxes: Arc<dyn Links>) {

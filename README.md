@@ -562,11 +562,16 @@ remote fetches a country's overview and the logos it shows from GitHub. Your lis
 
 ## Local TV
 
-For a box with an aerial, or any other that only knows its own remote: a list of its channels, and its keys learned over
-[infrared](#infrared). Add **Local TV**, and learn the digits first.
+For a box with an aerial, or any other that only knows its own remote: a list of its channels, which types their numbers.
+
+- **You have an activity for it in the original UI:** add [Activities](#activities), then **Local TV**, and pick the activity
+  under **Activity**. Local TV uses the codes the box has there, so there is nothing to learn, and the activity opens with the list
+  of channels. If the box lacks a digit there, Integrations says which: learn that one here, or add it in the web configurator.
+- **You have none:** add **Local TV**, and learn its keys over [infrared](#infrared), the digits first. Then open the input the
+  box is on, and pick Local TV for **Screen** and for **Remote**.
 
 **Channels** are written as a name and a number each: `TV5 5.01, RPTV 5.02, GMA 7.01`. It is easier to type on the
-[remote's web page](#your-own-logos). Then open the activity or input the box is on, and pick Local TV for **Screen** and for **Remote**.
+[remote's web page](#your-own-logos).
 
 The channels get their [logos](#live-tv) by their names. For another country than that of the remote's time zone, pick it under
 **Logos from**. A channel without one shows its number.

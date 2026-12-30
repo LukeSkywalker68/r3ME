@@ -589,6 +589,8 @@ pub enum TargetKind {
     Command,
     /// What infrared is sent from.
     Emitter,
+    /// One of the activities set up in the remote's own web configurator.
+    Activity,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -955,8 +957,13 @@ pub trait Driver: Send + Sync {
     }
     /// The remote's own infrared, for a driver that sends with it: handed over as the remote's core comes and goes.
     fn infrared(&self, _remote: Option<Arc<dyn crate::infrared::Infrared>>) {}
-    /// The remote's own activities, for the driver that offers them: handed over as `infrared` is.
+    /// The remote's own activities, for a driver that offers them or sends with them: handed over as `infrared` is.
     fn activities(&self, _remote: Option<Arc<dyn crate::activities::Activities>>) {}
+    /// The activity this device is watched with, by its name as it is now, where the user picked one: that has its screen and
+    /// its keys unless something else is set.
+    fn activity(&self) -> Option<String> {
+        None
+    }
     /// Opens a link in the app that takes it, waking the box up first; for a driver whose spec provides `links`. `None`
     /// while it is not set up.
     fn open_link(&self, _link: &str) -> Option<Answer<()>> {

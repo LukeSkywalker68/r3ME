@@ -108,7 +108,7 @@ fn domains(kind: TargetKind) -> &'static [&'static str] {
         // Pipelines are not entities: `targets` asks for them by name.
         TargetKind::Pipeline => &[],
         // Other devices'.
-        TargetKind::Profile | TargetKind::Viewer | TargetKind::Server | TargetKind::App | TargetKind::Command | TargetKind::Emitter | TargetKind::Group | TargetKind::Country => &[],
+        TargetKind::Profile | TargetKind::Viewer | TargetKind::Server | TargetKind::App | TargetKind::Command | TargetKind::Emitter | TargetKind::Group | TargetKind::Country | TargetKind::Activity => &[],
         TargetKind::Script => &[SCRIPT],
         TargetKind::Button => &[BUTTON],
         TargetKind::Scene => &[SCENE],

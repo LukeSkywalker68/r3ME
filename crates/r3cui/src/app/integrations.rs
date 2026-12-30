@@ -399,6 +399,7 @@ fn field_label(f: &Field) -> &'static str {
         "Global Caché address" => i18n::tr("Global Caché address"),
         "Developer access (ADB)" => i18n::tr("Developer access (ADB)"),
         "Lights" => i18n::tr("Lights"),
+        "Activity" => i18n::tr("Activity"),
         other => other,
     }
 }
@@ -747,6 +748,7 @@ impl Integrations {
                             (FieldKind::Secret, Some(_)) => i18n::tr("Set").to_string(),
                             (FieldKind::Secret, None) | (_, None) if f.required => i18n::tr("Not set").to_string(),
                             (_, None) => unset(f.kind).to_string(),
+                            (FieldKind::Target(_), Some(v)) => self.known.name(id, &v).map_or(v.clone(), str::to_string),
                             (_, Some(v)) => v,
                         };
                         Row { value, chevron: true, ..row(field_label(f)) }
@@ -810,6 +812,10 @@ impl Integrations {
                 let mut rows = self.target_rows(driver, current.as_deref(), Some(current.is_none()));
                 if let (Some(first), Some(f)) = (rows.first_mut(), spec_of(host, driver).and_then(|s| s.field(key))) {
                     first.label = unset(f.kind).into();
+                    if f.kind == FieldKind::Target(TargetKind::Activity) {
+                        // Theirs are long numbers, which tell nobody anything.
+                        rows.iter_mut().for_each(|r| r.detail.clear());
+                    }
                 }
                 (self.offline_title(host, label, Some(driver)), rows)
             }
@@ -2240,6 +2246,27 @@ mod tests {
         assert!(ui.page(&host).rows[2].checked);
         tap(&mut ui, &mut host, automatic());
         assert_eq!(value(&ui, &host), automatic());
+    }
+
+    #[tokio::test]
+    async fn a_picked_activity_goes_by_its_name_and_not_by_the_cores_number() {
+        use host::testing::FAKE_BOX;
+        static TUNER: Spec = Spec { id: "tuner", name: "Tuner", fields: &[Field { key: "activity", label: "Activity", kind: FieldKind::Target(TargetKind::Activity), required: false, default: None }], ..FAKE_BOX };
+        let mut m = Modules::default();
+        m.add_driver(TUNER.id, Default::default());
+        let mut host = Host::new(Fakes::default().registry_of(&[&TUNER]), m);
+        let mut ui = Integrations::default();
+        ui.open();
+        tap(&mut ui, &mut host, manage_row());
+        tap(&mut ui, &mut host, "Tuner");
+        assert_eq!(ui.page(&host).rows[0].value, "None");
+        assert_eq!(tap(&mut ui, &mut host, "Activity"), Effect::Load { driver: TUNER.id.into(), kind: TargetKind::Activity });
+        let list = vec![Target { id: "uc.main.4f1c".into(), name: "Watch the aerial".into() }];
+        ui.targets_loaded(TUNER.id, TargetKind::Activity, list);
+        assert_eq!(ui.page(&host).rows.iter().map(|r| (r.label.as_str(), r.detail.as_str())).collect::<Vec<_>>(), [("None", ""), ("Watch the aerial", "")]);
+        tap(&mut ui, &mut host, "Watch the aerial");
+        assert_eq!(host.modules().drivers[TUNER.id].text("activity").as_deref(), Some("uc.main.4f1c"));
+        assert_eq!(ui.page(&host).rows[0].value, "Watch the aerial");
     }
 
     #[tokio::test]

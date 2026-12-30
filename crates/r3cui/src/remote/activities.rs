@@ -1,8 +1,8 @@
 //! The activities set up in the remote's own web configurator, for the driver that offers them: its core's list, kept
 //! up with its events, and its commands.
 
-use coreapi::{localized, messages, ActivityAttributes, CallError, ChangeKind, Core, Entity, EntityChange, EntityId, ExecuteEntityCommand, GetEntity, SequenceState};
-use r3cui_sdk::activities::{Activities, Activity, Answer, List, State, Step};
+use coreapi::{localized, messages, ActivityAttributes, CallError, ChangeKind, Core, Entity, EntityChange, EntityId, ExecuteEntityCommand, GetEntity, Included, SequenceState};
+use r3cui_sdk::activities::{Activities, Activity, Answer, Device, List, State, Step};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -26,6 +26,8 @@ struct Inner {
     list: watch::Sender<List>,
     /// What each activity has on its buttons, once one was pressed.
     buttons: Mutex<HashMap<String, Arc<Buttons>>>,
+    /// Counts what was changed in the web configurator.
+    edits: watch::Sender<u64>,
 }
 
 fn refused(e: CallError) -> String {
@@ -94,7 +96,7 @@ fn by_name(all: &mut [Activity]) {
 impl CoreActivities {
     /// The core's activities, followed until `changes`, its events about them, ends.
     pub(crate) fn follow(core: Core, changes: mpsc::UnboundedReceiver<EntityChange>) -> Self {
-        let inner = Arc::new(Inner { core, list: watch::channel(None).0, buttons: Mutex::default() });
+        let inner = Arc::new(Inner { core, list: watch::channel(None).0, buttons: Mutex::default(), edits: watch::channel(0).0 });
         tokio::spawn(follow(inner.clone(), changes));
         Self(inner)
     }
@@ -111,6 +113,7 @@ async fn follow(this: Arc<Inner>, mut changes: mpsc::UnboundedReceiver<EntityCha
                 tracing::info!("{} activities", all.len());
                 this.buttons.lock().unwrap().clear();
                 this.list.send_replace(Some(Ok(all)));
+                this.edits.send_modify(|n| *n += 1);
                 wait = TRY_AGAIN;
             }
             Err(e) => {
@@ -165,6 +168,7 @@ impl Inner {
         let new = change.new_state.unwrap_or_default();
         if new.options.is_some() {
             self.buttons.lock().unwrap().remove(&id);
+            self.edits.send_modify(|n| *n += 1);
         }
         let known = self.change(|all| {
             let Some(a) = all.iter_mut().find(|a| a.id == id) else { return false };
@@ -214,11 +218,45 @@ impl Inner {
         self.buttons.lock().unwrap().insert(id.to_string(), buttons.clone());
         Ok(buttons)
     }
+
+    async fn codes_of(&self, device: &EntityId) -> Result<Vec<String>, CallError> {
+        match self.core.call(&GetEntity { entity_id: device.clone() }).await {
+            Ok(e) => Ok(e.simple_commands()),
+            // One that was removed stays in the activity until that is edited.
+            Err(CallError::Refused { .. }) => Ok(Vec::new()),
+            Err(lost) => Err(lost),
+        }
+    }
+
+    async fn devices(&self, id: &str) -> Result<Vec<Device>, CallError> {
+        let activity = self.core.call(&GetEntity { entity_id: EntityId::new(id) }).await?;
+        let mut all = activity.included();
+        let buttons = activity.buttons();
+        for (_, command) in &buttons {
+            if all.iter().all(|i| i.entity_id != command.entity_id) {
+                all.push(Included { entity_id: command.entity_id.clone(), simple_commands: None });
+            }
+        }
+        let mut devices = Vec::with_capacity(all.len());
+        for Included { entity_id, simple_commands } in all {
+            let codes = match simple_commands.filter(|c| !c.is_empty()) {
+                Some(codes) => codes,
+                None => self.codes_of(&entity_id).await?,
+            };
+            let buttons = buttons.iter().filter(|(_, c)| c.entity_id == entity_id).map(|(button, _)| button.clone()).collect();
+            devices.push(Device { id: entity_id.0, codes, buttons });
+        }
+        Ok(devices)
+    }
 }
 
 impl Activities for CoreActivities {
     fn list(&self) -> watch::Receiver<List> {
         self.0.list.subscribe()
+    }
+
+    fn edits(&self) -> watch::Receiver<u64> {
+        self.0.edits.subscribe()
     }
 
     fn set(&self, id: &str, on: bool) -> Answer<()> {
@@ -234,6 +272,16 @@ impl Activities for CoreActivities {
             let Some(command) = buttons.get(&button) else { return Ok(false) };
             this.core.call(command).await.map(|_| true).map_err(refused)
         })
+    }
+
+    fn devices(&self, id: &str) -> Answer<Vec<Device>> {
+        let (this, id) = (self.0.clone(), id.to_string());
+        Box::pin(async move { this.devices(&id).await.map_err(refused) })
+    }
+
+    fn send(&self, device: &str, code: &str) -> Answer<()> {
+        let (this, device, code) = (self.0.clone(), device.to_string(), code.to_string());
+        Box::pin(async move { this.command(&device, &code).await.map_err(refused) })
     }
 }
 
@@ -408,10 +456,28 @@ mod tests {
         let options = json!({"button_mapping": [{"button": "DPAD_DOWN", "short_press": {"entity_id": "tv", "cmd_id": "DOWN"}}]});
         remote.core.lock().unwrap().entities[0]["options"] = options.clone();
         assert_eq!(remote.activities.press("tv", "DPAD_DOWN").await, Ok(false), "read once");
+        let mut edits = remote.activities.edits();
+        remote.tell("tv", json!({"state": "OFF"}));
+        remote.is("tv", |s| *s == State::Off).await;
+        assert!(!edits.has_changed().unwrap(), "that it is off is no edit");
         remote.say(json!({"event_type": "CHANGE", "entity_type": "activity", "entity_id": "tv", "new_state": {"name": {"en": "Television"}, "options": options}}));
         remote.listed(|all| all[0].name == "Television").await;
+        until(&mut edits, |n| *n >= 2).await;
         assert_eq!(remote.activities.press("tv", "DPAD_DOWN").await, Ok(true));
         assert_eq!(remote.activities.press("gone", "DPAD_DOWN").await, Err("It is no longer there".into()));
+    }
+
+    #[tokio::test]
+    async fn the_devices_of_an_activity_come_with_their_codes_and_take_them() {
+        let mut tv = entity("tv", "Watch TV", "OFF");
+        tv["options"]["included_entities"] = json!([{"entity_id": "box", "simple_commands": ["NUMPAD_1", "NUMPAD_2"]}, {"entity_id": "tv.remote"}, {"entity_id": "gone"}]);
+        let remote = remote(vec![tv, json!({"entity_id": "tv.remote", "entity_type": "remote", "options": {"simple_commands": ["UP"]}})]).await;
+        remote.listed(|all| all.len() == 1).await;
+        let device = |id: &str, codes: &[&str], buttons: &[&str]| Device { id: id.into(), codes: codes.iter().map(|c| c.to_string()).collect(), buttons: buttons.iter().map(|b| b.to_string()).collect() };
+        assert_eq!(remote.activities.devices("tv").await.unwrap(), [device("box", &["NUMPAD_1", "NUMPAD_2"], &[]), device("tv.remote", &["UP"], &["DPAD_UP"]), device("gone", &[], &[]), device("denon.avr", &[], &["VOLUME_UP"])], "one that is not listed, but has a button, is there too");
+        assert_eq!(remote.activities.send("box", "NUMPAD_2").await, Ok(()));
+        assert_eq!(remote.commands(), [pair("box", "NUMPAD_2")]);
+        assert_eq!(remote.activities.devices("none").await, Err("It is no longer there".into()));
     }
 
     #[tokio::test]

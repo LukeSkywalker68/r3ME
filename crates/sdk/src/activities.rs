@@ -38,14 +38,41 @@ pub struct Step {
     pub device: String,
 }
 
+/// Something in an activity that can be sent codes, such as a box that knows only infrared.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Device {
+    pub id: String,
+    /// The codes it can be sent, in the core's words or the user's own (`NUMPAD_5`).
+    pub codes: Vec<String>,
+    /// The activity's buttons that are for it, by the core's names (`CHANNEL_UP`).
+    pub buttons: Vec<String>,
+}
+
 /// The activities as the core lists them, by name: none until it has, or why it did not.
 pub type List = Option<Result<Vec<Activity>, String>>;
 
+/// What each is called, in the list's order. Inputs go by their names, so two alike are told apart by a number.
+pub fn names(list: &[Activity]) -> Vec<String> {
+    let mut names: Vec<String> = Vec::with_capacity(list.len());
+    for a in list {
+        let numbered = (2..).map(|n| format!("{} ({n})", a.name));
+        let name = std::iter::once(a.name.clone()).chain(numbered).find(|n| !names.contains(n));
+        names.extend(name);
+    }
+    names
+}
+
 pub trait Activities: Send + Sync {
     fn list(&self) -> watch::Receiver<List>;
+    /// Changes when what is in an activity, or on its buttons, may be another than before.
+    fn edits(&self) -> watch::Receiver<u64>;
     /// Runs the steps that start it, or those that turn it off. The list says how that goes, from `State::Asked` on: it
     /// has it by the time this returns. The answer is only whether the core would.
     fn set(&self, id: &str, on: bool) -> Answer<()>;
     /// Sends what the activity has on `button`, by the core's name for it (`DPAD_UP`). Whether it has anything on it.
     fn press(&self, id: &str, button: &str) -> Answer<bool>;
+    /// What is in the activity, and which codes each can be sent.
+    fn devices(&self, id: &str) -> Answer<Vec<Device>>;
+    /// Sends a device one of its codes, whether or not its activity is on.
+    fn send(&self, device: &str, code: &str) -> Answer<()>;
 }

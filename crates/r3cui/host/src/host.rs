@@ -470,15 +470,20 @@ impl Host {
     /// the one that has its screen.
     pub fn own_remote(&self, input: &Input) -> Option<String> {
         let takes_keys = |id: &String| self.modules.drivers.get(id).and_then(|e| self.registry.spec(&e.kind)).is_some_and(|s| s.provides.remote);
-        let screen = || if input.screen.is_some() { input.ui.clone() } else { self.called_after(input) };
+        let screen = || if input.screen.is_some() { input.ui.clone() } else { self.watched_with(input).or_else(|| self.called_after(input)) };
         self.own_keys(input).map(str::to_string).or_else(|| screen().filter(takes_keys))
     }
 
-    /// The driver that has the screen of `input` while the user set none: the one it is called after ("Watch Shield"), or
-    /// else the one its keys were given to.
+    /// The driver that has the screen of `input` while the user set none: the one that is watched with it, the one it is called
+    /// after ("Watch Shield"), or else the one its keys were given to.
     pub fn own_screen(&self, input: &Input) -> Option<String> {
         let has_screen = |id: &String| self.modules.drivers.get(id).and_then(|e| self.registry.spec(&e.kind)).is_some_and(|s| s.provides.ui);
-        self.called_after(input).or_else(|| input.keys.clone().filter(has_screen))
+        self.watched_with(input).or_else(|| self.called_after(input)).or_else(|| input.keys.clone().filter(has_screen))
+    }
+
+    /// The driver for which the user picked the activity `input` is.
+    fn watched_with(&self, input: &Input) -> Option<String> {
+        self.running.iter().filter(|_| !input.custom).find(|(_, r)| r.driver.activity().as_ref() == Some(&input.id)).map(|(id, _)| id.clone())
     }
 
     /// The driver with a screen that `input` is called after.
@@ -497,9 +502,13 @@ impl Host {
         only(false).or_else(|| only(true))
     }
 
-    /// The Inputs device, when it takes the buttons of `input` itself unless the user has sent them elsewhere.
+    /// The Inputs device, when it takes the buttons of `input` itself unless the user has sent them elsewhere. Those of a device
+    /// that is watched with it are for that, which knows what its screen needs of them and hands on the rest.
     pub fn own_keys(&self, input: &Input) -> Option<&str> {
         let source = self.modules.global.source.as_ref().filter(|_| !input.custom)?;
+        if self.watched_with(input).is_some_and(|id| input.screen.as_ref().is_none_or(|screen| *screen == id)) {
+            return None;
+        }
         let spec = self.registry.spec(&self.modules.drivers.get(&source.driver)?.kind)?;
         spec.provides.own_keys.then_some(source.driver.as_str())
     }
@@ -1115,6 +1124,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_activity_has_the_screen_and_the_keys_of_the_device_that_is_watched_with_it() {
+        use crate::testing::{FAKE_OWN_KEYS, FAKE_PAIRABLE, FAKE_PLAYER};
+        let (fakes, mut m) = (Fakes::default(), Modules::default());
+        let mut host = Host::new(fakes.registry(), m.clone());
+        for id in [FAKE_OWN_KEYS.id, FAKE_PAIRABLE.id, FAKE_PLAYER.id] {
+            m.add_driver(id, Default::default());
+        }
+        m.bind(Role::Source, Some(Binding { driver: FAKE_OWN_KEYS.id.into(), target: String::new() }));
+        host.apply(m.clone());
+        let list = ["Watch the aerial", "Pairable"].map(String::from).to_vec();
+        fakes.get(FAKE_OWN_KEYS.id).set_sources(Sources { current: list[0].clone(), list });
+        let of = |host: &Host, n: usize| {
+            let i = host.inputs()[n].clone();
+            (i.ui.unwrap_or_default(), i.remote.unwrap_or_default())
+        };
+        let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+        assert_eq!((of(&host, 0), of(&host, 1)), (pair("", FAKE_OWN_KEYS.id), pair(FAKE_PAIRABLE.id, FAKE_OWN_KEYS.id)), "an activity has its own buttons");
+        fakes.get(FAKE_PAIRABLE.id).set_activity(Some("Watch the aerial"));
+        assert_eq!(of(&host, 0), pair(FAKE_PAIRABLE.id, FAKE_PAIRABLE.id));
+        assert_eq!(host.own_keys(&host.inputs()[0]), None);
+        m.set_slot("Watch the aerial", Slot::Ui, Some(FAKE_PLAYER.id.into()));
+        host.apply(m.clone());
+        assert_eq!(of(&host, 0), pair(FAKE_PLAYER.id, FAKE_OWN_KEYS.id), "with another screen they are the activity's again");
+        m.set_slot("Watch the aerial", Slot::Ui, None);
+        m.set_slot("Watch the aerial", Slot::Remote, Some(FAKE_OWN_KEYS.id.into()));
+        host.apply(m);
+        assert_eq!(of(&host, 0), pair(FAKE_PAIRABLE.id, FAKE_OWN_KEYS.id), "the user's word goes first");
+    }
+
+    #[tokio::test]
     async fn a_boxs_screen_shows_what_plays_in_the_app_in_front_as_its_own_driver_has_it() {
         use crate::testing::{FAKE_APP, FAKE_PAIRABLE};
         use r3cui_sdk::api::App;
@@ -1462,11 +1501,20 @@ mod tests {
         fn list(&self) -> watch::Receiver<r3cui_sdk::activities::List> {
             watch::channel(None).1
         }
+        fn edits(&self) -> watch::Receiver<u64> {
+            watch::channel(0).1
+        }
         fn set(&self, _: &str, _: bool) -> r3cui_sdk::activities::Answer<()> {
             Box::pin(async { Ok(()) })
         }
         fn press(&self, _: &str, _: &str) -> r3cui_sdk::activities::Answer<bool> {
             Box::pin(async { Ok(true) })
+        }
+        fn devices(&self, _: &str) -> r3cui_sdk::activities::Answer<Vec<r3cui_sdk::activities::Device>> {
+            Box::pin(async { Ok(Vec::new()) })
+        }
+        fn send(&self, _: &str, _: &str) -> r3cui_sdk::activities::Answer<()> {
+            Box::pin(async { Ok(()) })
         }
     }
 

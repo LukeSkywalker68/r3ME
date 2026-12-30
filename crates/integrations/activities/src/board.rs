@@ -161,15 +161,9 @@ impl Board {
         self.current.as_deref()
     }
 
-    /// What each is called, in the list's order. Inputs go by their names, so two alike are told apart by a number.
+    /// What each is called, in the list's order.
     fn names(&self) -> Vec<String> {
-        let mut names: Vec<String> = Vec::with_capacity(self.list.len());
-        for a in &self.list {
-            let numbered = (2..).map(|n| format!("{} ({n})", a.name));
-            let name = std::iter::once(a.name.clone()).chain(numbered).find(|n| !names.contains(n));
-            names.extend(name);
-        }
-        names
+        r3cui_sdk::activities::names(&self.list)
     }
 
     /// Every activity's id and what it is called.

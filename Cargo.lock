@@ -2451,6 +2451,7 @@ dependencies = [
 name = "infrared"
 version = "0.17.1"
 dependencies = [
+ "activities",
  "infrared",
  "lookup",
  "r3cui-sdk",

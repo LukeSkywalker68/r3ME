@@ -1,7 +1,7 @@
 //! The demo's activities: their steps switch nothing, and take as long as such steps do. The first try at one of them
 //! fails, so that this can be seen too.
 
-use r3cui_sdk::activities::{Activities, Activity, Answer, List, State, Step};
+use r3cui_sdk::activities::{Activities, Activity, Answer, Device, List, State, Step};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -72,6 +72,10 @@ impl Activities for Room {
         self.0.list.subscribe()
     }
 
+    fn edits(&self) -> watch::Receiver<u64> {
+        watch::channel(0).1
+    }
+
     fn set(&self, id: &str, on: bool) -> Answer<()> {
         self.put_one(id, State::Asked);
         let run = tokio::spawn(self.clone().run(id.to_string(), on));
@@ -84,5 +88,18 @@ impl Activities for Room {
     fn press(&self, id: &str, button: &str) -> Answer<bool> {
         tracing::info!("demo: {button} on {id}");
         Box::pin(async { Ok(true) })
+    }
+
+    /// Each device has the codes of a set-top box.
+    fn devices(&self, id: &str) -> Answer<Vec<Device>> {
+        let steps = MADE_UP.iter().find(|(name, _)| *name == id).map_or(&[][..], |(_, steps)| *steps);
+        let codes = || (0..10).map(|n| format!("NUMPAD_{n}")).chain(["MENU".into()]).collect();
+        let last = steps.last().map(|name| Device { id: name.to_string(), codes: codes(), buttons: vec!["CHANNEL_UP".into()] });
+        Box::pin(async { Ok(last.into_iter().collect()) })
+    }
+
+    fn send(&self, device: &str, code: &str) -> Answer<()> {
+        tracing::info!("demo: {code} to {device}");
+        Box::pin(async { Ok(()) })
     }
 }

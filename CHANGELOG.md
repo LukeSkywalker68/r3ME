@@ -3,6 +3,16 @@
 R3ME, the Remote 3 Media Edition, began on 27 December 2026 as a fork of [r3cui](https://github.com/jackhric/r3cui) by jackhric, from its version 0.7.0. This is what changed since then.
 What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
+## 0.18.0 (30 December 2026)
+
+Local TV uses the activity you already have for its box.
+
+### New
+
+- **Local TV:** Pick the activity you watch it with, and it types channel numbers with the codes the box has there. Nothing has to be learned again.
+- **Local TV:** That activity opens with the list of channels, and its buttons do what they did.
+- **Local TV:** Integrations says which digits the activity lacks. You can learn those in Local TV.
+
 ## 0.17.1 (30 December 2026)
 
 Live TV says more plainly why an address does not work.

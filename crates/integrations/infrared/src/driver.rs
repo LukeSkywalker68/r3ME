@@ -3,8 +3,10 @@
 
 use crate::blaster::{Blaster, Refusal};
 use crate::burst::Burst;
+use crate::through::Through;
 use r3cui_sdk::api::*;
 use r3cui_sdk::infrared::{Code, Emitter, Format, Infrared as Remote};
+use r3cui_sdk::run::PRESS_GAP;
 use r3cui_sdk::ws::Backoff;
 use r3cui_sdk::DriverEntry;
 use std::collections::BTreeMap;
@@ -96,6 +98,12 @@ const BLASTER: &str = "gc/";
 const PORT: char = '/';
 /// A press not sent by then is dropped: nothing should happen in the room long after a key was let go.
 const STALE: Duration = Duration::from_secs(1);
+/// A digit through an activity is waited for this long, so that those of a number come in order.
+const DIGIT_WITHIN: Duration = Duration::from_secs(2);
+/// The digits of one number come closer to each other than this, and those of two do not.
+const NUMBER_GOES_ON: Duration = Duration::from_secs(1);
+/// What an activity lacked is looked for again after this long: the user may just be adding it.
+const LOOK_AGAIN: Duration = Duration::from_secs(60);
 /// How long a lesson waits for the other remote.
 const LESSON: Duration = Duration::from_secs(30);
 
@@ -129,6 +137,8 @@ struct Inner {
     remote: watch::Sender<Option<Arc<dyn Remote>>>,
     /// The way found last, until it fails.
     way: Mutex<Option<Way>>,
+    /// Where the keys come from that were not learned here.
+    through: Through,
 }
 
 pub struct Infrared {
@@ -215,7 +225,10 @@ impl Inner {
     }
 
     async fn send(&self, id: &str) -> Result<(), String> {
-        let code = self.codes.get(id).ok_or(NOT_LEARNED)?;
+        let code = match self.codes.get(id) {
+            None if self.through.is_set() => return self.through.send(id).await,
+            code => code.ok_or(NOT_LEARNED)?,
+        };
         let known = self.way.lock().unwrap().clone();
         let way = match known {
             Some(way) => way,
@@ -265,6 +278,11 @@ impl Inner {
 
 impl Infrared {
     pub fn start(entry: &DriverEntry) -> Self {
+        Self::sending(entry, Through::default(), "No keys learned yet")
+    }
+
+    /// What is not learned here goes `through` an activity. `bare` says what is to be done while there is neither.
+    pub(crate) fn sending(entry: &DriverEntry, through: Through, bare: &'static str) -> Self {
         let codes: BTreeMap<String, Code> = entry.taught().filter_map(|id| Some((id.to_string(), entry.code(id)?.parse().ok()?))).collect();
         let inputs: Vec<String> = codes.keys().filter_map(|id| id.strip_prefix(TAUGHT_INPUT)).map(str::to_string).collect();
         let inner = Arc::new(Inner {
@@ -273,9 +291,10 @@ impl Infrared {
             blaster: entry.text(field::BLASTER).map(|a| Blaster::new(&a)),
             remote: watch::channel(None).0,
             way: Mutex::default(),
+            through,
         });
         let (status_tx, status) = watch::channel(Status::new(Health::Connecting));
-        tokio::spawn(watch_over(inner.clone(), status_tx));
+        tokio::spawn(watch_over(inner.clone(), status_tx, bare));
 
         let (presses, queued) = mpsc::unbounded_channel();
         tokio::spawn(press(inner.clone(), queued));
@@ -308,11 +327,18 @@ impl Infrared {
         let (power_view, power_intents, power) = port(Some(Power { on: true }));
         let has = |id: &str| inner.codes.contains_key(id);
         let (has_on, has_off) = (has(key::POWER_ON), has(key::POWER_OFF));
+        // An activity's box may have a key for each, or one for both: which, shows once it is sent.
+        let as_the_box_has_it = inner.through.is_set() && !has(key::POWER);
         forward(power_intents, presses.clone(), move |PowerIntent::Set(on)| {
             power_view.send_replace(Some(Power { on }));
-            Some(if on && has_on { key::POWER_ON } else if !on && has_off { key::POWER_OFF } else { key::POWER }.to_string())
+            let (own, has_own) = if on { (key::POWER_ON, has_on) } else { (key::POWER_OFF, has_off) };
+            Some(if has_own || as_the_box_has_it { own } else { key::POWER }.to_string())
         });
         Self { inner, status, keys, volume, source, power, presses }
+    }
+
+    pub(crate) fn through(&self) -> &Through {
+        &self.inner.through
     }
 }
 
@@ -331,22 +357,90 @@ fn forward<I: Send + 'static>(mut intents: mpsc::UnboundedReceiver<I>, presses: 
 
 /// Sends the keys pressed, one after the other.
 async fn press(inner: Arc<Inner>, mut queued: mpsc::UnboundedReceiver<Press>) {
+    // When a digit did not go out: a number without one of its digits is another one, so the rest of it stays here too.
+    let mut cut_off = None::<Instant>;
     while let Some(Press { key, at }) = queued.recv().await {
-        // A number without one of its digits is another one.
-        if at.elapsed() > STALE && !key.starts_with("digit_") {
+        let is_digit = key.starts_with("digit_");
+        if is_digit && cut_off.is_some_and(|at| at.elapsed() < NUMBER_GOES_ON) {
+            cut_off = Some(Instant::now());
+            continue;
+        }
+        if at.elapsed() > STALE && !is_digit {
             tracing::info!("infrared {key}: dropped, the ones before it took too long");
             continue;
         }
-        if let Err(e) = inner.send(&key).await {
+        let sent = if inner.through.is_set() && !inner.codes.contains_key(&key) {
+            through_within(if is_digit { DIGIT_WITHIN } else { PRESS_GAP }, &inner, &key).await
+        } else {
+            inner.send(&key).await
+        };
+        if let Err(e) = sent {
             tracing::warn!("infrared {key}: {e}");
+            if is_digit {
+                cut_off = Some(Instant::now());
+            }
+        }
+    }
+}
+
+/// Sends a key through the activity, and waits no longer than that for its answer: a slow device does not hold up the next key.
+async fn through_within(within: Duration, inner: &Arc<Inner>, key: &str) -> Result<(), String> {
+    let mut call = Box::pin({
+        let (inner, key) = (inner.clone(), key.to_string());
+        async move { inner.send(&key).await }
+    });
+    if let Ok(answer) = tokio::time::timeout(within, &mut call).await {
+        return answer;
+    }
+    let key = key.to_string();
+    tokio::spawn(async move {
+        if let Err(e) = call.await {
+            tracing::warn!("infrared {key}: {e}");
+        }
+    });
+    Ok(())
+}
+
+/// Keeps the status of keys that go through an activity, and of those learned besides.
+async fn watch_over_activity(inner: Arc<Inner>, status: watch::Sender<Status>) {
+    let learned: Vec<usize> = inner.codes.keys().filter_map(|id| id.strip_prefix("digit_")?.parse().ok()).collect();
+    let mut remote = inner.remote.subscribe();
+    loop {
+        remote.borrow_and_update();
+        // Before it is looked at: what changes meanwhile is news.
+        let mut news = inner.through.news();
+        let (mut now, mut is_all) = inner.through.look(&learned).await;
+        if now.health == Health::Up && !inner.codes.is_empty() {
+            let waits_for_remote = inner.remote.borrow().is_none() && inner.blaster.is_none();
+            match inner.find().await {
+                Ok(_) => {}
+                Err(_) if waits_for_remote => now = Status::new(Health::Connecting),
+                Err(why) => (now, is_all) = (Status::with(Health::Down, why), false),
+            }
+        }
+        status.send_if_modified(|s| std::mem::replace(s, now.clone()) != now);
+        let look_again = async {
+            if is_all {
+                std::future::pending::<()>().await;
+            }
+            tokio::time::sleep(LOOK_AGAIN).await;
+        };
+        tokio::select! {
+            () = news.wait(&inner.through) => {}
+            () = look_again => {}
+            changed = remote.changed() => if changed.is_err() { return },
+            () = status.closed() => return,
         }
     }
 }
 
 /// Keeps the status: whether there is anything to send, and something to send it with.
-async fn watch_over(inner: Arc<Inner>, status: watch::Sender<Status>) {
+async fn watch_over(inner: Arc<Inner>, status: watch::Sender<Status>, bare: &str) {
+    if inner.through.is_set() {
+        return watch_over_activity(inner, status).await;
+    }
     if inner.codes.is_empty() {
-        status.send_replace(Status::with(Health::NotSetUp, "No keys learned yet"));
+        status.send_replace(Status::with(Health::NotSetUp, bare));
         return status.closed().await;
     }
     let mut remote = inner.remote.subscribe();

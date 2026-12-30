@@ -1116,6 +1116,10 @@ msgid "Developer access (ADB)"
 msgstr "Acesso de programador (ADB)"
 
 #: src/app/integrations.rs
+msgid "Activity"
+msgstr ""
+
+#: src/app/integrations.rs
 msgid "Its own buttons"
 msgstr "Os seus próprios botões"
 

@@ -95,10 +95,34 @@ struct Mapping {
     short_press: Mapped,
 }
 
+/// An entity in an activity, as the activity tells of it.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Included {
+    pub entity_id: EntityId,
+    /// Not every firmware says them here.
+    #[serde(default, deserialize_with = "lenient")]
+    pub simple_commands: Option<Vec<String>>,
+}
+
 impl Entity {
+    fn option(&self, name: &str) -> Option<&Value> {
+        self.options.as_ref()?.get(name)
+    }
+
+    /// What is in an activity.
+    pub fn included(&self) -> Vec<Included> {
+        let all = self.option("included_entities").and_then(Value::as_array);
+        all.into_iter().flatten().filter_map(|i| serde_json::from_value(i.clone()).ok()).collect()
+    }
+
+    /// The commands that are only a name, such as the infrared codes of a device: each is sent as it is written.
+    pub fn simple_commands(&self) -> Vec<String> {
+        self.option("simple_commands").and_then(|c| serde_json::from_value(c.clone()).ok()).unwrap_or_default()
+    }
+
     /// What an activity has on its buttons, by the core's names for them. One it cannot send is left out.
     pub fn buttons(&self) -> Vec<(String, ExecuteEntityCommand)> {
-        let mapping = self.options.as_ref().and_then(|o| o.get("button_mapping")).and_then(Value::as_array);
+        let mapping = self.option("button_mapping").and_then(Value::as_array);
         let mapped = mapping.into_iter().flatten().filter_map(|m| serde_json::from_value::<Mapping>(m.clone()).ok());
         mapped.map(|Mapping { button, short_press: Mapped { entity_id, cmd_id, params } }| (button, ExecuteEntityCommand { entity_id, cmd_id, params })).collect()
     }
@@ -234,6 +258,19 @@ mod tests {
             json!(["VOLUME_UP", {"entity_id": "denon.avr", "cmd_id": "media_player.volume_up", "params": {"step": 2}}]),
         ]);
         assert!(Entity::default().buttons().is_empty());
+    }
+
+    #[test]
+    fn what_is_in_an_activity_and_the_codes_of_a_device() {
+        let e: Entity = serde_json::from_value(json!({"options": {"included_entities": [
+            {"entity_id": "box", "entity_type": "remote", "name": {"en": "Box"}, "simple_commands": ["NUMPAD_1", "MENU"]},
+            {"entity_id": "avr", "simple_commands": 7},
+            {"entity_type": "remote"},
+        ]}})).unwrap();
+        assert_eq!(e.included(), [Included { entity_id: EntityId::new("box"), simple_commands: Some(vec!["NUMPAD_1".into(), "MENU".into()]) }, Included { entity_id: EntityId::new("avr"), simple_commands: None }]);
+        let device: Entity = serde_json::from_value(json!({"options": {"simple_commands": ["UP"]}})).unwrap();
+        assert_eq!((device.simple_commands(), device.included()), (vec!["UP".to_string()], vec![]));
+        assert!(Entity::default().simple_commands().is_empty());
     }
 
     #[tokio::test]

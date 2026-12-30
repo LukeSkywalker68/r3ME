@@ -1,9 +1,11 @@
-//! A TV box that hears infrared alone, such as one for the channels an aerial receives: its keys are learned like any other's,
-//! the digits among them, and its channels are the ones the user wrote down. It never says what it shows, so the channel
+//! A TV box that hears infrared alone, such as one for the channels an aerial receives. Its keys are those of the activity the
+//! user watches it with, or learned like any other's, the digits among them; its channels are the ones the user wrote down. It never says what it shows, so the channel
 //! shown is the one last sent from here.
 
 use crate::driver::{field, key, Infrared, Press};
+use crate::through::Through;
 use lookup::channels::{countries, search, Logo, Search};
+use r3cui_sdk::activities::Activities;
 use r3cui_sdk::api::*;
 use r3cui_sdk::DriverEntry;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -13,6 +15,8 @@ use tokio::sync::{mpsc, watch};
 
 /// The channels, as the user writes them down: `TV5 5.01, RPTV 5.02`.
 pub const CHANNELS: &str = "channels";
+/// The activity it is watched with, by the core's id.
+pub const ACTIVITY: &str = "activity";
 /// Where their logos are from.
 pub const COUNTRY: &str = "country";
 
@@ -52,6 +56,7 @@ pub static SPEC: Spec = Spec {
     icon: "M11 11.700a2.200 2.200 0 1 1 2 0V20h2.500a.9.9 0 0 1 0 1.800h-7a.9.9 0 0 1 0-1.800H11zM8.100 5.400l1.200 1.200a4.400 4.400 0 0 0 0 6.100l-1.200 1.200a6.100 6.100 0 0 1 0-8.500zM15.900 5.400a6.100 6.100 0 0 1 0 8.500l-1.200-1.200a4.400 4.400 0 0 0 0-6.100zM5.300 2.600l1.200 1.200a8.300 8.300 0 0 0 0 11.700l-1.200 1.200a10 10 0 0 1 0-14.100zM18.700 2.600a10 10 0 0 1 0 14.100l-1.200-1.200a8.300 8.300 0 0 0 0-11.700z",
     fields: &[
         Field { key: NAME, label: "Name", kind: FieldKind::Text, required: true, default: Some("Local TV") },
+        Field { key: ACTIVITY, label: "Activity", kind: FieldKind::Target(TargetKind::Activity), required: false, default: None },
         Field { key: CHANNELS, label: "Channels", kind: FieldKind::Text, required: false, default: None },
         Field { key: COUNTRY, label: "Logos from", kind: FieldKind::Target(TargetKind::Country), required: false, default: None },
         Field { key: field::EMITTER, label: "Send from", kind: FieldKind::Target(TargetKind::Emitter), required: false, default: None },
@@ -103,7 +108,8 @@ pub struct LocalTv {
 impl LocalTv {
     pub fn start(entry: &DriverEntry) -> Self {
         static LISTS: AtomicU64 = AtomicU64::new(1);
-        let infrared = Infrared::start(entry);
+        let through = Through::new(entry.text(ACTIVITY).filter(|a| !a.is_empty()));
+        let infrared = Infrared::sending(entry, through, "Pick its activity, or learn its keys");
         let (stage, intents, ui) = port(Stage::default());
         let (remote, keys) = mpsc::unbounded_channel();
         let channels = channels(&entry.text(CHANNELS).unwrap_or_default());
@@ -323,6 +329,14 @@ impl Driver for LocalTv {
         self.infrared.infrared(remote);
     }
 
+    fn activities(&self, remote: Option<Arc<dyn Activities>>) {
+        self.infrared.through().remote(remote);
+    }
+
+    fn activity(&self) -> Option<String> {
+        self.infrared.through().name()
+    }
+
     fn learn(&self) -> Option<Lesson> {
         self.infrared.learn()
     }
@@ -334,6 +348,9 @@ impl Driver for LocalTv {
     fn targets(&self, kind: TargetKind) -> Targets<'_> {
         if kind == TargetKind::Country {
             return Box::pin(async { countries().map(|name| Target { id: name.into(), name: name.into() }).collect() });
+        }
+        if kind == TargetKind::Activity {
+            return Box::pin(self.infrared.through().targets());
         }
         self.infrared.targets(kind)
     }
@@ -347,6 +364,9 @@ pub(crate) fn label(id: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use activities::testing::FakeActivities;
+    use infrared::testing::FakeInfrared;
+    use r3cui_sdk::activities::Device;
     use r3cui_sdk::testing::{entry, until};
 
     #[test]
@@ -470,9 +490,155 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn it_goes_through_the_activity_it_is_watched_with() {
+        let core = FakeActivities::with(&["Films", "Aerial"]);
+        let ten = || (0..10).map(|n| format!("NUMPAD_{n}")).collect::<Vec<_>>();
+        core.has("aerial", vec![Device { id: "set".into(), codes: ten(), buttons: vec!["VOLUME_UP".into()] }, Device { id: "box".into(), codes: ten(), buttons: vec!["CHANNEL_UP".into()] }]);
+        core.put_on("aerial", &["MENU"]);
+        let tv = LocalTv::start(&entry(&SPEC, &[(NAME, "TV"), (CHANNELS, "GMA 7.01"), (ACTIVITY, "aerial")]));
+        assert_eq!((tv.status().borrow().health, tv.activity()), (Health::Connecting, None));
+        tv.activities(Some(Arc::new(core.clone())));
+        until(&mut tv.status(), |s| *s == Status::new(Health::Up)).await;
+        assert_eq!(tv.activity().as_deref(), Some("Aerial"));
+        assert_eq!(tv.targets(TargetKind::Activity).await.into_iter().map(|t| (t.id, t.name)).collect::<Vec<_>>(), [("films".to_string(), "Films".to_string()), ("aerial".into(), "Aerial".into())]);
+        tv.remote().unwrap().send(RemoteKey::Select).unwrap();
+        let sent = |code: &str| ("box".to_string(), code.to_string());
+        assert_eq!(core.sent(3).await, [sent("NUMPAD_7"), sent("NUMPAD_0"), sent("NUMPAD_1")]);
+        tv.remote().unwrap().send(RemoteKey::Menu).unwrap();
+        assert_eq!(core.presses(1).await, [("aerial".to_string(), "MENU".to_string())], "what the activity has on its button");
+        assert_eq!(core.sent(3).await.len(), 3);
+        tv.activities(None);
+        until(&mut tv.status(), |s| s.health == Health::Connecting).await;
+    }
+
+    /// A box with these codes, that the activity goes through channels on.
+    fn a_box(id: &str, codes: &[&str]) -> Vec<Device> {
+        vec![Device { id: id.into(), codes: (0..10).map(|n| format!("NUMPAD_{n}")).chain(codes.iter().map(|c| c.to_string())).collect(), buttons: vec!["CHANNEL_UP".into()] }]
+    }
+
+    /// The TV watched with the activity `aerial`, once it is there.
+    async fn watched(core: &FakeActivities, channels: &str) -> LocalTv {
+        let tv = LocalTv::start(&entry(&SPEC, &[(NAME, "TV"), (CHANNELS, channels), (ACTIVITY, "aerial")]));
+        tv.activities(Some(Arc::new(core.clone())));
+        until(&mut tv.status(), |s| s.health == Health::Up).await;
+        tv
+    }
+
+    #[tokio::test]
+    async fn a_slow_answer_does_not_hold_up_the_next_key() {
+        let core = FakeActivities::with(&["Aerial"]);
+        core.has("aerial", a_box("box", &[]));
+        core.put_on("aerial", &["HOME", "DPAD_UP", "DPAD_DOWN"]);
+        core.is_slow("HOME", Duration::from_secs(4));
+        let tv = watched(&core, "").await;
+        let pressed = Instant::now();
+        for key in [RemoteKey::Home, RemoteKey::Up, RemoteKey::Down] {
+            tv.remote().unwrap().send(key).unwrap();
+        }
+        let buttons = core.presses(3).await.into_iter().map(|(_, button)| button).collect::<Vec<_>>();
+        assert_eq!(buttons, ["HOME", "DPAD_UP", "DPAD_DOWN"]);
+        assert!(pressed.elapsed() < Duration::from_secs(1), "{:?}", pressed.elapsed());
+    }
+
+    #[tokio::test]
+    async fn it_is_called_as_the_input_is_also_while_the_core_is_away() {
+        let core = FakeActivities::default();
+        core.lists_these(&[("first".into(), "TV"), ("aerial".into(), "TV")]);
+        core.has("aerial", a_box("box", &[]));
+        let tv = watched(&core, "").await;
+        assert_eq!(tv.activity().as_deref(), Some("TV (2)"));
+        assert_eq!(tv.targets(TargetKind::Activity).await.into_iter().map(|t| t.name).collect::<Vec<_>>(), ["TV", "TV (2)"]);
+        core.lists_nothing_yet();
+        assert_eq!(tv.activity().as_deref(), Some("TV (2)"));
+        tv.activities(None);
+        assert_eq!(tv.activity().as_deref(), Some("TV (2)"), "it comes back, and its screen stays meanwhile");
+        core.lists(&["Films"]);
+        tv.activities(Some(Arc::new(core.clone())));
+        assert_eq!(tv.activity(), None, "that one was deleted");
+    }
+
+    #[tokio::test]
+    async fn power_is_a_key_for_each_or_one_for_both_as_the_box_has_it() {
+        for (codes, sent) in [(&["POWER_ON", "POWER_OFF", "POWER_TOGGLE"][..], ["POWER_OFF", "POWER_ON"]), (&["POWER_TOGGLE"], ["POWER_TOGGLE", "POWER_TOGGLE"])] {
+            let core = FakeActivities::with(&["Aerial"]);
+            core.has("aerial", a_box("box", codes));
+            let tv = watched(&core, "").await;
+            for on in [false, true] {
+                tv.power("").unwrap().send(PowerIntent::Set(on));
+            }
+            assert_eq!(core.sent(2).await.into_iter().map(|(_, code)| code).collect::<Vec<_>>(), sent);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_box_that_was_replaced_is_found_and_a_number_never_goes_out_in_part() {
+        let core = FakeActivities::with(&["Aerial"]);
+        core.has("aerial", a_box("old", &[]));
+        let tv = watched(&core, "GMA 7.01, TV5 5.01").await;
+        core.has("aerial", a_box("new", &[]));
+        tv.remote().unwrap().send(RemoteKey::Select).unwrap();
+        let sent = |code: &str| ("new".to_string(), code.to_string());
+        assert_eq!(core.sent(3).await, [sent("NUMPAD_7"), sent("NUMPAD_0"), sent("NUMPAD_1")]);
+
+        // Told of, it is looked at again at once.
+        core.has("aerial", vec![Device { id: "new".into(), codes: vec!["5".into(), "1".into()], buttons: Vec::new() }]);
+        core.edited();
+        until(&mut tv.status(), |s| s.detail == "Connected, still without 0, 2, 3, 4, 6, 7, 8, 9").await;
+        tokio::time::sleep(NUMBER_ENDS).await;
+        tv.remote().unwrap().send(RemoteKey::ChannelUp).unwrap();
+        core.sent(4).await;
+        tokio::time::sleep(BETWEEN_DIGITS * 4).await;
+        assert_eq!(core.sent(4).await[3..], [sent("5")], "without the 0 the 1 would make it channel 51");
+    }
+
+    #[tokio::test]
+    async fn digits_learned_besides_need_something_to_send_them() {
+        let core = FakeActivities::with(&["Aerial"]);
+        core.has("aerial", vec![Device { id: "box".into(), codes: (0..9).map(|n| n.to_string()).collect(), buttons: Vec::new() }]);
+        let mut entry = entry(&SPEC, &[(NAME, "TV"), (ACTIVITY, "aerial")]);
+        entry.set_code("digit_9", Some("HEX:1;0x1;32;0"));
+        let tv = LocalTv::start(&entry);
+        tv.activities(Some(Arc::new(core.clone())));
+        let dock = FakeInfrared::default();
+        for id in ["internal", "dock-1"] {
+            dock.set_up(id, false);
+        }
+        tv.infrared(Some(Arc::new(dock)));
+        assert_eq!(until(&mut tv.status(), |s| s.health != Health::Connecting).await.health, Health::Down);
+        tv.infrared(Some(Arc::new(FakeInfrared::default())));
+        until(&mut tv.status(), |s| s.health == Health::Up).await;
+    }
+
+    #[tokio::test]
+    async fn digits_the_activity_does_not_have_are_told_and_can_be_learned() {
+        let core = FakeActivities::with(&["Aerial"]);
+        let start = |learned: &[&str]| {
+            let mut entry = entry(&SPEC, &[(NAME, "TV"), (ACTIVITY, "aerial")]);
+            learned.iter().for_each(|key| entry.set_code(key, Some("HEX:1;0x1;32;0")));
+            let tv = LocalTv::start(&entry);
+            tv.activities(Some(Arc::new(core.clone())));
+            tv.infrared(Some(Arc::new(FakeInfrared::default())));
+            tv
+        };
+        let settled = |tv: &LocalTv| {
+            let mut status = tv.status();
+            async move { until(&mut status, |s| s.health != Health::Connecting).await }
+        };
+        assert_eq!(settled(&start(&[])).await, Status::with(Health::NotSetUp, "The activity has no digits. Learn them"));
+        core.has("aerial", vec![Device { id: "box".into(), codes: (0..8).map(|n| n.to_string()).collect(), buttons: Vec::new() }]);
+        assert_eq!(settled(&start(&[])).await, Status::with(Health::Up, "Connected, still without 8, 9"));
+        assert_eq!(settled(&start(&["digit_8", "digit_9"])).await, Status::new(Health::Up), "learned here, they are not missed");
+        core.list_fails("The remote did not answer");
+        assert_eq!(settled(&start(&[])).await, Status::with(Health::Down, "The remote did not answer"));
+        core.lists(&["Films"]);
+        assert_eq!(settled(&start(&[])).await, Status::with(Health::Down, "The activity is no longer there"));
+    }
+
+    #[tokio::test]
     async fn it_is_set_up_once_a_key_is_learned() {
         let tv = LocalTv::start(&entry(&SPEC, &[(NAME, "Aerial TV")]));
-        assert_eq!(until(&mut tv.status(), |s| s.health == Health::NotSetUp).await.detail, "No keys learned yet");
+        assert_eq!(until(&mut tv.status(), |s| s.health == Health::NotSetUp).await.detail, "Pick its activity, or learn its keys");
+        assert_eq!(tv.activity(), None);
         assert!(SPEC.taught.unwrap().keys.iter().filter(|k| k.id.starts_with("digit_")).count() == 10);
     }
 }
