@@ -149,6 +149,9 @@ pub(crate) struct Fronts {
     by_word: bool,
     /// Those two before the box was told from here what to have in front, in case that comes to nothing.
     before: Option<(Option<String>, bool)>,
+    /// The driver that was sure of a live channel there last, and the one that was as the box was sent elsewhere from here.
+    sure: Option<String>,
+    over: Option<String>,
 }
 
 /// What a box says of the app in front.
@@ -172,7 +175,7 @@ impl Fronts {
         let is_there = word.plays && word.its.is_some();
         if word.app.is_none() && self.word.is_some() {
             (self.word, self.before) = (None, None);
-            self.goes_home(on, now);
+            self.is_home(now);
         } else if self.word != word.app || is_there {
             // One without a library is in front of whatever else is open.
             if self.word != word.app {
@@ -198,8 +201,26 @@ impl Fronts {
     /// The box `on` shows its home screen, or was sent there from here. No library is there until an app is used again.
     pub(crate) fn goes_home(&mut self, on: &str, now: Instant) {
         if self.on == on {
-            (self.now, self.by_word, self.since) = (None, true, Some(now));
+            self.is_home(now);
+            self.over = self.sure.clone();
         }
+    }
+
+    fn is_home(&mut self, now: Instant) {
+        (self.now, self.by_word, self.since) = (None, true, Some(now));
+    }
+
+    /// Not one that is over: paused, it has stopped, and is news as it goes on.
+    pub(crate) fn was_sure(&self) -> Option<&str> {
+        self.sure.as_deref().filter(|_| self.over.is_none())
+    }
+
+    /// The driver that is `sure` of a live channel there now, which goes before all else that is known; but not one that already
+    /// was as the box was sent elsewhere from here: that is only yet to end.
+    pub(crate) fn sure(&mut self, sure: Option<String>) -> Option<String> {
+        self.over.take_if(|over| sure.as_ref() != Some(over));
+        self.sure = sure;
+        self.sure.clone().filter(|_| self.over.is_none())
     }
 
     /// The box `on` was told from here to have an app in front, with `its` library. It may have said the same before, and
@@ -207,6 +228,7 @@ impl Fronts {
     pub(crate) fn told(&mut self, on: &str, its: Option<String>, now: Instant) {
         if self.on == on {
             self.since = Some(now);
+            self.over = self.sure.clone();
             self.before = Some((std::mem::replace(&mut self.now, its), std::mem::replace(&mut self.by_word, true)));
         }
     }
@@ -215,6 +237,7 @@ impl Fronts {
     pub(crate) fn told_in_vain(&mut self, on: &str) {
         if let Some(before) = self.before.take().filter(|_| self.on == on) {
             (self.now, self.by_word) = before;
+            self.over = None;
         }
     }
 }
@@ -223,13 +246,14 @@ impl Fronts {
 mod tests {
     use super::*;
     use crate::config::Modules;
-    use crate::testing::{FakeDriver, Fakes, FAKE_APP, FAKE_APP_TOO, FAKE_BOX, FAKE_PAIRABLE, FAKE_TV, FAKE_WAKER};
+    use crate::testing::{FakeDriver, Fakes, FAKE_APP, FAKE_APP_TOO, FAKE_BOX, FAKE_HOST, FAKE_PAIRABLE, FAKE_PLACED, FAKE_TV, FAKE_WAKER};
     use crate::{Host, Input};
     use r3cui_sdk::api::{App, Library, LibraryList, Look, Media, PowerIntent, RemoteKey, SourceIntent, Stage, UiIntent};
     use std::sync::Arc;
 
     const FILMS: &str = "org.example.films";
     const OUT: Option<Page> = Some(Page::Screen);
+    const PLACE: &str = "192.0.2.30";
 
     /// A box called "Pairable" and a server called "Films", whose app runs there, on an input that is called after the box.
     struct Set {
@@ -318,11 +342,12 @@ mod tests {
     async fn the_channels_have_the_channel_keys_on_every_page_and_speak_for_an_app_nobody_names() {
         let fakes = Fakes::default();
         let mut m = Modules::default();
-        [&FAKE_TV, &FAKE_BOX].iter().for_each(|spec| drop(m.add_driver(spec.id, Default::default())));
-        let watch = m.add_input("Watch Telly", None, None).unwrap();
-        let mut host = Host::new(fakes.registry_of(&[&FAKE_TV, &FAKE_BOX]), m);
+        [&FAKE_TV, &FAKE_PLACED].iter().for_each(|spec| drop(m.add_driver(spec.id, Default::default())));
+        let watch = m.add_input("Watch Placed", None, None).unwrap();
+        m.set_field(FAKE_PLACED.id, FAKE_PLACED.field(FAKE_HOST).unwrap(), PLACE);
+        let mut host = Host::new(fakes.registry_of(&[&FAKE_TV, &FAKE_PLACED]), m);
         let input = host.current(&watch);
-        let (tv, telly) = (fakes.get(FAKE_TV.id), fakes.get(FAKE_BOX.id));
+        let (tv, telly) = (fakes.get(FAKE_TV.id), fakes.get(FAKE_PLACED.id));
         let key = |host: &mut Host, key: RemoteKey| {
             host.follow_library(input.as_ref(), true);
             host.show(input.as_ref(), true, false);
@@ -336,10 +361,79 @@ mod tests {
 
         // The box says what plays and not in which app, as an Apple TV does of iMPlayer. That it is one of the channels is known.
         telly.set_stage(Stage { media: Some(Media::titled("US: Two")), ..Stage::default() });
-        let on = Some(r3cui_sdk::spot::Spot::new("", "Telly"));
+        let on = Some(r3cui_sdk::spot::Spot::new(PLACE, "Placed"));
         tv.set_stage(Stage { media: Some(Media { subtitle: "2 · US: Two".into(), on, ..Media::titled("Rain Man") }), open: Some(Instant::now() + Duration::from_secs(60)), ..library(false) });
         assert_eq!(key(&mut host, RemoteKey::ChannelDown), (vec![RemoteKey::ChannelDown], vec![]));
         assert_eq!(host.stage(input.as_ref()).media.unwrap().subtitle, "2 · US: Two", "with its number on Now Playing");
+        // Nor is it less so where the app before it is still taken to be in front.
+        telly.set_stage(Stage { media: Some(Media::titled("US: Two")), front: Some("org.example.before".into()), ..Stage::default() });
+        assert_eq!(key(&mut host, RemoteKey::ChannelDown), (vec![RemoteKey::ChannelDown], vec![]));
+        assert_eq!(host.stage(input.as_ref()).media.unwrap().subtitle, "2 · US: Two");
+    }
+
+    /// An Apple TV says nothing at all of a live channel in Silo, and names no app then. The app's own driver knows.
+    #[tokio::test]
+    async fn a_live_channel_is_shown_though_the_box_says_nothing_of_it() {
+        let (fakes, mut m) = (Fakes::default(), Modules::default());
+        [&FAKE_APP, &FAKE_PLACED].iter().for_each(|spec| drop(m.add_driver(spec.id, Default::default())));
+        m.set_field(FAKE_PLACED.id, FAKE_PLACED.field(FAKE_HOST).unwrap(), PLACE);
+        let watch = m.add_input("Watch Placed", None, None).unwrap();
+        let mut host = Host::new(fakes.registry_of(&[&FAKE_APP, &FAKE_PLACED]), m);
+        let input = host.current(&watch);
+        let (films, telly) = (fakes.get(FAKE_APP.id), fakes.get(FAKE_PLACED.id));
+        let mut shows = |of_films: Stage, of_telly: Stage| {
+            films.set_stage(of_films);
+            telly.set_stage(of_telly);
+            host.follow_library(input.as_ref(), true);
+            host.show(input.as_ref(), true, false);
+            (host.stage(input.as_ref()).media.map(|m| m.title), host.library(input.as_ref()).is_some())
+        };
+        let open = |media: Option<Media>| Stage { media, open: Some(Instant::now()), ..library(false) };
+        let news = |place: &str, name: &str| Media { on: Some(r3cui_sdk::spot::Spot::new(place, name)), ..Media::titled("The news at eight") };
+        let is_on = || (Some("The news at eight".to_string()), true);
+        for front in [None, Some("org.example.before".to_string())] {
+            let silent = || Stage { front: front.clone(), ..Stage::default() };
+            assert_eq!(shows(open(Some(news(PLACE, "Placed"))), silent()), is_on(), "{front:?}");
+            assert_eq!(shows(open(Some(Media { paused: true, ..news(PLACE, "Placed") })), silent()), is_on(), "paused");
+            assert_eq!(shows(open(None), silent()), (None, front.is_none()), "it has ended, and the app is still open");
+            assert_eq!(shows(open(Some(news("192.0.2.99", "Placed too"))), silent()).0, None, "it is on another TV");
+            // A film may be listed for a while after it was left: that is the box's to say.
+            assert_eq!(shows(open(Some(Media { total: Duration::from_secs(6000), ..news(PLACE, "Placed") })), silent()).0, None);
+        }
+        // What the box says itself is what plays, though it may not name the app.
+        for app in [app("org.example.music"), None] {
+            let song = Stage { media: Some(Media { total: Duration::from_secs(200), ..Media::titled("A song") }), app, ..Stage::default() };
+            assert_eq!(shows(open(Some(news(PLACE, "Placed"))), song).0, Some("A song".to_string()));
+        }
+    }
+
+    /// The home screen and other apps are not taken away again by a channel that a server has yet to let go of.
+    #[tokio::test]
+    async fn a_live_channel_does_not_come_back_as_the_box_is_sent_elsewhere() {
+        let (fakes, mut m) = (Fakes::default(), Modules::default());
+        [&FAKE_APP, &FAKE_PLACED].iter().for_each(|spec| drop(m.add_driver(spec.id, Default::default())));
+        m.set_field(FAKE_PLACED.id, FAKE_PLACED.field(FAKE_HOST).unwrap(), PLACE);
+        let watch = m.add_input("Watch Placed", None, None).unwrap();
+        let mut host = Host::new(fakes.registry_of(&[&FAKE_APP, &FAKE_PLACED]), m);
+        let input = host.current(&watch);
+        let films = fakes.get(FAKE_APP.id);
+        let news = Media { on: Some(r3cui_sdk::spot::Spot::new(PLACE, "Placed")), ..Media::titled("The news at eight") };
+        films.set_stage(Stage { media: Some(news), open: Some(Instant::now()), ..library(false) });
+        let mut there = |home: bool| {
+            if home {
+                host.key(input.as_ref(), RemoteKey::Home);
+            }
+            host.follow_library(input.as_ref(), true);
+            host.show(input.as_ref(), true, false);
+            (host.stage(input.as_ref()).media.is_some(), host.library(input.as_ref()).is_some())
+        };
+        assert_eq!([there(false), there(true), there(false)], [(true, true), (false, false), (false, false)]);
+        // It pauses as it is left, and somebody goes back to it.
+        let paused = |paused: bool| Stage { media: Some(Media { paused, on: Some(r3cui_sdk::spot::Spot::new(PLACE, "Placed")), ..Media::titled("The news at eight") }), open: Some(Instant::now()), ..library(false) };
+        films.set_stage(paused(true));
+        assert_eq!(there(false), (false, false));
+        films.set_stage(paused(false));
+        assert_eq!(there(false), (true, true));
     }
 
     #[tokio::test]
@@ -645,6 +739,29 @@ mod tests {
         assert_eq!(t.hear(7, NETFLIX, &[("silo", 6)]), "", "a server may be late to see it go");
         assert_eq!(t.hear(8, NOTHING, &[("silo", 6)]), "", "the home screen");
         assert_eq!(t.hear_on("other", 9, NOTHING, &[("silo", 6)]), "silo", "another box");
+    }
+
+    #[test]
+    fn a_live_channel_there_goes_before_all_else_until_the_box_is_sent_elsewhere() {
+        let mut t = Told::new();
+        let silo = || Some("silo".to_string());
+        // It was used moments after another one, which the box still takes to be in front.
+        assert_eq!(t.hear(290, NOTHING, &[("silo", 290)]), "silo");
+        assert_eq!(t.hear(300, PLEX, &[("silo", 290)]), "plex");
+        assert_eq!(t.hear(305, PLEX, &[("silo", 304)]), "plex", "that alone may be a last word");
+        assert_eq!((t.f.sure(silo()), t.f.sure(None)), (silo(), None));
+        assert_eq!(t.hear(306, PLEX, &[("silo", 304)]), "plex", "and it leaves nothing behind");
+        // An app is opened from here, or its home screen, while the channel is still said to be on.
+        for home in [false, true] {
+            assert_eq!(t.f.sure(silo()), silo());
+            if home { t.f.goes_home("tv", t.at(310)) } else { t.f.told("tv", Some("plex".into()), t.at(310)) }
+            assert_eq!((t.f.sure(silo()), t.f.sure(silo())), (None, None), "that is yet to end");
+            assert_eq!((t.f.sure(None), t.f.sure(silo())), (None, silo()), "and is news when it comes again");
+        }
+        // What did not come to pass leaves it as it was.
+        t.f.told("tv", Some("emby".into()), t.at(320));
+        t.f.told_in_vain("tv");
+        assert_eq!(t.f.sure(silo()), silo());
     }
 
     #[test]

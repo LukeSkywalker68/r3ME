@@ -115,7 +115,7 @@ impl LiveTv {
         if let Some(setup) = setup {
             let (done, answers) = mpsc::unbounded_channel();
             let follows = setup.group.is_none();
-            let brain = Brain { follows, last: last_tx, said: None, sought: None, sure: None, stranger: None, sent: None, reading_guide: false, guide_id: 0, source: Source::new(setup), links: links.clone(), done, stage, status: status_tx, groups: groups_tx, country: entry.text(field::COUNTRY).filter(|c| !c.is_empty()), own_logos: entry.flag(field::OWN_LOGOS), logos: Vec::new(), search: None, list: None, list_id: 0, revision: 0, read_at: None, tries: 0, guide: Guide::default(), asked: HashMap::new(), asking: 0, guide_at: None, shown: false, browse: false, looks: false, look: None, on: None, is_iptvx: false, used: None, focus: 0, moved: false, way: Way::default(), notice: None };
+            let brain = Brain { follows, last: last_tx, said: None, sought: None, sure: None, stranger: None, sent: None, reading_guide: false, guide_id: 0, source: Source::new(setup), links: links.clone(), done, stage, status: status_tx, groups: groups_tx, country: entry.text(field::COUNTRY).filter(|c| !c.is_empty()), own_logos: entry.flag(field::OWN_LOGOS), logos: Vec::new(), search: None, list: None, list_id: 0, revision: 0, read_at: None, tries: 0, guide: Guide::default(), asked: HashMap::new(), asking: 0, guide_at: None, shown: false, browse: false, looks: false, look: None, on: None, known: None, is_iptvx: false, used: None, focus: 0, moved: false, way: Way::default(), notice: None };
             tokio::spawn(brain.run(keys, intents, answers, news));
         }
         Self { status, remote, ui, groups, last, links, linked }
@@ -257,6 +257,8 @@ struct Brain {
     looks: bool,
     look: Option<(String, Showing)>,
     on: Option<On>,
+    /// What a box played last without naming its app, in which list it was looked for, and whether it is a channel there.
+    known: Option<((Names, u64), bool)>,
     /// The TV app is IPTVX, as it was named last.
     is_iptvx: bool,
     /// When one of these channels was last seen to come on: an app that is not named is known by that.
@@ -414,7 +416,7 @@ impl Brain {
         self.sought = None;
         if self.list.as_ref().is_some_and(|was| was.group == list.group && was.channels == list.channels) {
             // Only what is beside it is new, such as the other groups.
-            self.list = Some(Arc::new(list));
+            (self.list, self.known) = (Some(Arc::new(list)), None);
             return self.hear();
         }
         self.put(list, false);
@@ -561,9 +563,12 @@ impl Brain {
             return;
         };
         let (id, stage) = (id.clone(), showing.stage.borrow_and_update().clone());
-        let named = stage.app.as_ref().map(|a| a.id.as_str()).filter(|id| !id.is_empty()).or(stage.front.as_deref());
-        // A box that does not name the app is believed when what it plays is called as one of these is.
-        let ours = named.map(|app| SPEC.speaks_for(app));
+        let plays_in = stage.app.as_ref().map(|a| a.id.as_str()).filter(|id| !id.is_empty());
+        // An Apple TV does not name iMPlayer, and may still take the app before it to be in front. What plays without an end, and
+        // is called as one of the channels is, is one all the same.
+        let is_channel = plays_in.is_none() && stage.media.as_ref().is_some_and(|media| media.total.is_zero() && self.is_known(media));
+        let named = plays_in.or(stage.front.as_deref()).filter(|app| !is_channel || SPEC.speaks_for(app));
+        let ours = if is_channel { Some(true) } else { named.map(|app| SPEC.speaks_for(app)) };
         let by_keys = named.is_some_and(|app| BY_KEYS.contains(&app));
         let spot = self.boxes().and_then(|b| b.boxes().into_iter().find(|b| b.id == id)).map(|b| b.spot());
         let was = self.on.as_ref().and_then(|on| on.at);
@@ -607,6 +612,16 @@ impl Brain {
         }
     }
 
+    /// Whether what plays is called as a channel of any group is. It is looked up once for each.
+    fn is_known(&mut self, media: &Media) -> bool {
+        let said = (names(None, media), self.list_id);
+        if self.known.as_ref().is_none_or(|(of, _)| *of != said) {
+            let is_known = self.list.as_ref().is_some_and(|list| said.0.iter().any(|name| list.knows(name)));
+            self.known = Some((said, is_known));
+        }
+        self.known.as_ref().is_some_and(|(_, is_known)| *is_known)
+    }
+
     fn tv(&self) -> Tv {
         let on = self.on.as_ref();
         Tv { digits: self.watched().is_some_and(|b| b.digits), by_keys: on.is_some_and(|on| on.by_keys), by_back: self.goes_by_back(), at: on.and_then(|on| on.at) }
@@ -614,6 +629,7 @@ impl Brain {
 
     /// The TV is on another channel than before.
     fn arrived(&mut self, at: usize) {
+        tracing::info!("livetv: the TV is on {at} in {:?}", self.list.as_ref().map(|l| l.at));
         let order = self.way.heard(self.tv(), Instant::now());
         order.into_iter().for_each(|order| self.order(order));
         // The highlight goes along, unless the user is on their way through the list.
@@ -638,6 +654,7 @@ impl Brain {
             }
             Order::PutAway => self.pass_on(if self.goes_by_back() { RemoteKey::Back } else { RemoteKey::Select }),
             Order::Tune { id, to, steps, list_up } => {
+                tracing::info!("livetv: from {:?} to {to} in {:?}, {steps:?} steps, list up: {list_up}", self.tv().at, self.list.as_ref().map(|l| l.at));
                 self.sent = Some(Sent { number: self.tv().digits.then_some(to), when: Instant::now(), from: self.said.clone() });
                 let list = match (self.goes_by_back(), list_up) {
                     (false, _) => AppList::Unknown,
@@ -1264,6 +1281,35 @@ mod tests {
         set
     }
 
+    /// So does iMPlayer on an Apple TV, which does not name it, and still takes the app before it to be in front.
+    #[tokio::test]
+    async fn an_app_that_is_not_named_is_known_by_the_channel_of_any_group() {
+        let (address, _) = server(vec![("/list", three_groups().into())]).await;
+        for front in [None, Some("org.siloserver.silo"), Some("com.hzapps.implayer-apple")] {
+            let mut set = watching(&format!("{address}/list"), &[]).await;
+            set.the_box.digits.store(false, std::sync::atomic::Ordering::Relaxed);
+            assert_eq!(set.library(|_| true).await.list.heading, "FILMS");
+            set.the_box.plays_behind(front, "Golf", Duration::ZERO);
+            let there = set.library(|l| l.list.heading == "SPORT").await;
+            assert_eq!(on(&there), Some("2"), "{front:?}");
+            let media = until(&mut set.stage, |s| s.media.is_some()).await.media.unwrap();
+            assert_eq!((media.title.as_str(), media.poster.as_str(), media.poster_is_logo), ("Golf", "http://x/Golf.png", true));
+            // And from there it can be led on.
+            set.tell(UiIntent::Focus(0));
+            set.tell(UiIntent::Select);
+            assert_eq!(set.tuned().await, [(1, Some(-1))]);
+        }
+        // A song may be called as a channel is. It has an end, and is none.
+        let mut set = watching(&format!("{address}/list"), &[]).await;
+        set.library(|_| true).await;
+        for (front, title, total) in [(Some("com.spotify.client"), "Golf", 200), (None, "What nobody knows", 0), (Some("org.siloserver.silo"), "What nobody knows", 0)] {
+            set.the_box.plays_behind(front, title, Duration::from_secs(total));
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            assert!(set.stage.borrow().media.is_none(), "{front:?} {title}");
+            assert_eq!(set.library(|_| true).await.list.heading, "FILMS");
+        }
+    }
+
     #[tokio::test]
     async fn the_list_goes_to_the_group_the_app_plays_from() {
         let (address, _) = server(vec![("/list", three_groups().into())]).await;
@@ -1441,15 +1487,18 @@ mod tests {
                 (of(""), 200, br#"{"user_info":{"auth":1}}"#.to_vec()),
             ])
             .await;
-            let mut set = watching(&address, &[(field::USER, "me"), (field::PASSWORD, "secret")]).await;
-            assert_eq!(set.library(|_| true).await.list.heading, "FILMS");
-            set.the_box.plays(IMPLAYER, "Rowing", "");
-            tokio::time::sleep(Duration::from_millis(300)).await;
-            let there = set.library(|l| l.list.heading == heading).await;
-            assert_eq!((on(&there), set.tv.status().borrow().health), (playing, Health::Up));
-            // As the setup keeps it, or it would be saved over and over.
-            let kept = set.tv.renewed().unwrap().borrow().clone();
-            assert_eq!(kept, if status == 200 { vec![(field::LAST, "US| SPORTS".to_string())] } else { Vec::new() });
+            for is_named in [true, false] {
+                let mut set = watching(&address, &[(field::USER, "me"), (field::PASSWORD, "secret")]).await;
+                // It may play already as the first group comes.
+                if is_named { set.the_box.plays(IMPLAYER, "Rowing", "") } else { set.the_box.plays_behind(Some("org.siloserver.silo"), "Rowing", Duration::ZERO) }
+                set.library(|_| true).await;
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                let there = set.library(|l| l.list.heading == heading).await;
+                assert_eq!((on(&there), set.tv.status().borrow().health), (playing, Health::Up), "{is_named}");
+                // As the setup keeps it, or it would be saved over and over.
+                let kept = set.tv.renewed().unwrap().borrow().clone();
+                assert_eq!(kept, if status == 200 { vec![(field::LAST, "US| SPORTS".to_string())] } else { Vec::new() });
+            }
         }
     }
 

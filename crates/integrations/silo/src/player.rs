@@ -247,7 +247,11 @@ impl Player {
             return own;
         }
         let mut in_front = boxes.iter().filter(|b| is_in_front(links.as_ref(), b));
-        in_front.next().filter(|_| in_front.next().is_none()).map_or(own, LinkBox::spot)
+        let one = in_front.next().filter(|_| in_front.next().is_none());
+        // An Apple TV does not say that Silo is in front while that shows a live channel. It is the only box without digits.
+        let is_apple = device.live.as_ref().is_some_and(|live| live.platform() == "tvos");
+        let mut apple = boxes.iter().filter(|b| is_apple && !b.digits);
+        one.or_else(|| apple.next().filter(|_| apple.next().is_none())).map_or(own, LinkBox::spot)
     }
 
     /// Has the box open Silo on the title, where the profile left it. `why` is what there is to say when there is no

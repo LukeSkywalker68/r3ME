@@ -74,6 +74,9 @@ pub static FAKE_TV: Spec = Spec { id: "fake-tv", name: "Channels", provides: Pro
 /// A box that names only the app that plays.
 pub static FAKE_BOX: Spec = Spec { id: "fake-box", name: "Telly", trademark: Trademark::None, icon: "", fields: &[], address: None, provides: Provides { remote: true, ui: true, links: true, ..Provides::NOTHING }, pairing: None, many: false, taught: None, apps: &[] };
 
+/// The same, and it is known where it is.
+pub static FAKE_PLACED: Spec = Spec { id: "fake-placed", name: "Placed", fields: &[Field { key: FAKE_HOST, label: "Host", kind: FieldKind::Text, required: true, default: None }], address: Some(FAKE_HOST), ..FAKE_BOX };
+
 /// The same, and it opens apps.
 pub static FAKE_WAKER: Spec = Spec { id: "fake-waker", name: "Waker", provides: Provides { remote: true, ui: true, links: true, actions: &[TargetKind::App], ..Provides::NOTHING }, ..FAKE_BOX };
 

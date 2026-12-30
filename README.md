@@ -491,6 +491,7 @@ For Denon and Marantz receivers with a network connection. Enter the receiver's 
 **Global control** for the volume, the inputs and the power. The inputs carry the names you gave them on the receiver, and the
 ones you removed there are left out.
 
+- A press of a volume key is one decibel. For half of one, turn on **Volume in half steps** in its setup.
 - To switch the receiver on from the remote, set its **Network Control** to **Always On** (in its menu under Network).
 - Older receivers take one connection at a time. If Home Assistant or another remote holds it, the remote says
   "Refused, maybe in use".

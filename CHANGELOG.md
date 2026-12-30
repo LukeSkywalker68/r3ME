@@ -3,6 +3,20 @@
 R3ME, the Remote 3 Media Edition, began on 27 December 2026 as a fork of [r3cui](https://github.com/jackhric/r3cui) by jackhric, from its version 0.7.0. This is what changed since then.
 What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
+## 0.21.1 (31 December 2026)
+
+Now Playing on an Apple TV knows the channels of iMPlayer and of Silo.
+
+### Changed
+
+- **Denon AVR:** A press of a volume key is one decibel, where it was half of one. **Volume in half steps** in its setup brings that back.
+
+### Fixed
+
+- **Live TV, Apple TV:** An Apple TV does not name iMPlayer as the app that plays. So the channel had no logo on Now Playing, and the list did not follow the category, if another app had been in front before or the category had changed. The channel is known by its name in every category now, unless you set up one alone.
+- **Silo, Apple TV:** A live channel in Silo did not come to Now Playing, as the Apple TV says nothing of it. The remote takes Silo's word for it then.
+- **Denon AVR:** The touch strip could set a volume from before the remote had slept, louder than what was on by then. It waits until the receiver has told the volume.
+
 ## 0.21.0 (31 December 2026)
 
 R3ME has its own logo on the remote.

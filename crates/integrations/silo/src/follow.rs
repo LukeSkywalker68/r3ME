@@ -28,6 +28,8 @@ const MISSED: Duration = Duration::from_secs(3);
 const LATER: Duration = Duration::from_secs(20);
 /// How often the server is asked for the live channels that are watched, while a TV says it plays nothing.
 const LIVE_EVERY: Duration = Duration::from_secs(5);
+/// The same while only whether Silo is open on the TV is to be found out. A live channel may be all there is to tell it by.
+const LIVE_LOOKED: Duration = Duration::from_secs(8);
 /// What was watched so long ago is hardly watched still.
 const LIVE_OLD: Duration = Duration::from_secs(600);
 
@@ -147,7 +149,12 @@ async fn watch_live(api: Api, mut need: watch::Receiver<Count>, mut quiet: watch
     // By the clock on the wall: the other one stands still while the remote sleeps.
     let (mut heard, mut next) = (SystemTime::now(), Instant::now());
     loop {
-        let (looks, is_quiet) = (need.borrow_and_update().any() && !need.borrow().only_looks(), *quiet.borrow_and_update());
+        let (count, is_quiet) = (*need.borrow_and_update(), *quiet.borrow_and_update());
+        let looks = count.any();
+        // Whoever comes to look does not wait for the slower pace. One that could not answer is left alone as long as before.
+        if !count.only_looks() && failures == 0 {
+            next = next.min(Instant::now() + LIVE_EVERY);
+        }
         // What was on as the remote was put down is there again as it is taken up, until the server has answered.
         if is_quiet == Some(false) || looks && heard.elapsed().is_ok_and(|ago| ago > LIVE_OLD) {
             live.send_if_modified(|all| !std::mem::take(all).is_empty());
@@ -166,7 +173,7 @@ async fn watch_live(api: Api, mut need: watch::Receiver<Count>, mut quiet: watch
             };
             let now = match answer {
                 Ok(now) => {
-                    (failures, next) = (0, Instant::now() + LIVE_EVERY);
+                    (failures, next) = (0, Instant::now() + if count.only_looks() { LIVE_LOOKED } else { LIVE_EVERY });
                     Some(now)
                 }
                 Err(e) => {

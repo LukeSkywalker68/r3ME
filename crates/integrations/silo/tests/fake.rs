@@ -686,6 +686,22 @@ async fn a_live_channel_is_shown_as_the_server_has_it() {
     until(&mut stage, |s| s.media.is_none() && s.library.is_some()).await;
 }
 
+/// Nobody is on Silo's page yet, and the TV is only on the server's list, by a name of its own: that a live channel is on tells
+/// that Silo is open there, and on which box.
+#[tokio::test]
+async fn a_live_channel_tells_that_silo_is_open_on_the_apple_tv() {
+    let fake = FakeSilo::start().await;
+    fake.live(vec![watches(("p1", "Luke"), "The news at eight")]);
+    let silo = driver(&fake, &[(field::SESSION, REFRESH)]);
+    let shield = LinkBox { digits: true, ..a_box(SHIELD, "192.168.1.28", false) };
+    let _on = boxes(&fake, &silo, None, vec![shield, a_box("Apple TV", "192.168.1.11", true)]);
+    until(&mut silo.status(), |s| s.health == Health::Up).await;
+    let ui = silo.ui().unwrap();
+    ui.send(UiIntent::Look(true));
+    let s = until(&mut ui.view.clone(), |s| s.media.is_some() && s.open.is_some()).await;
+    assert_eq!(s.media.unwrap().on.unwrap(), r3cui_sdk::spot::Spot::new("192.168.1.11", "Apple TV"), "{TV} is what Silo calls it");
+}
+
 /// Its keys are those of the box it is, and of no other one that is in front of the user.
 #[tokio::test]
 async fn the_keys_for_a_live_channel_go_to_the_tv_that_shows_it() {

@@ -72,6 +72,11 @@ impl FakeBox {
         self.stage.send_replace(Stage { media: Some(Media { subtitle: subtitle.into(), ..Media::titled(title) }), app, ..Stage::default() });
     }
 
+    /// It names no app for what plays, and takes `front` to be in front.
+    pub(crate) fn plays_behind(&self, front: Option<&str>, title: &str, total: Duration) {
+        self.stage.send_replace(Stage { media: Some(Media { total, ..Media::titled(title) }), front: front.map(String::from), ..Stage::default() });
+    }
+
     pub(crate) fn tuned(&self) -> Vec<(u32, Option<i32>)> {
         std::mem::take(&mut *self.tuned.lock().unwrap()).into_iter().map(|t| (t.number, t.steps)).collect()
     }

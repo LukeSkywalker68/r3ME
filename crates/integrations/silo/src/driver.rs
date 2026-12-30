@@ -483,7 +483,7 @@ impl Brain {
     /// at home that is there is open.
     fn is_open_there(&self, roster: &Roster) -> bool {
         let Some((on, _)) = self.player.watched() else { return false };
-        roster.others().any(|d| d.is_tv() && (d.home.is_some() || d.plays()) && on.spot().is(&d.spot()))
+        roster.others().any(|d| d.is_tv() && (d.home.is_some() || d.plays()) && (on.spot().is(&d.spot()) || d.live.is_some() && on.spot().is(&self.player.spot_of(d))))
     }
 
     /// What plays.

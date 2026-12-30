@@ -102,6 +102,12 @@ impl Channels {
         self.all.iter().map(places).enumerate().filter(|(_, places)| !places.is_empty()).collect()
     }
 
+    /// Whether any group has a channel called that.
+    pub fn knows(&self, name: &str) -> bool {
+        let name = plain(name);
+        !name.is_empty() && self.channels.iter().chain(self.all.iter().flatten()).any(|c| plain(&c.name) == name)
+    }
+
     /// Open at the group that was picked, or else at `first`, or else at the first with any channels.
     fn open(self, picked: Option<&str>, first: Option<&str>, all: Vec<Vec<Channel>>) -> Self {
         let called = |group: &str| self.groups.iter().position(|g| g == group);

@@ -544,9 +544,36 @@ impl Host {
     fn guest_of(&self, id: &str) -> Option<&str> {
         let host = self.running.get(id).filter(|r| r.driver.spec().provides.links)?;
         let Stage { app, front, .. } = host.driver.ui()?.get();
-        // Where the box names no app, the channels that are beside its screen are known by what plays.
-        let Some(front) = front.or(app.map(|app| app.id)) else { return self.beside.as_ref().map(|b| b.driver.as_str()).filter(|id| self.has_channels(id)) };
+        // Where the box names no app for what plays, or says nothing of it as of a live channel in Silo, whoever is beside its
+        // screen may know. The app it takes to be in front may be the one before.
+        let beside = self.beside.as_ref().map(|b| b.driver.as_str());
+        if let Some(knows) = beside.filter(|driver| self.channel_on(driver, id).is_some()) {
+            return Some(knows);
+        }
+        let Some(front) = front.or(app.map(|app| app.id)) else { return beside.filter(|id| self.has_channels(id)) };
         self.running.iter().find(|(_, r)| r.driver.spec().speaks_for(&front)).map(|(id, _)| id.as_str())
+    }
+
+    /// The live channel on the box `id` that `driver` knows of, where the box does not say itself in which app it plays: a channel
+    /// of a TV app that is not named, or one the box says nothing of at all. A film is left to the box, as a server may list that
+    /// for a while after it was left.
+    fn channel_on(&self, driver: &str, id: &str) -> Option<Media> {
+        let running = self.running.get(id).filter(|r| !r.driver.spec().provides.names_front)?;
+        let says = running.driver.ui().map(|ui| ui.get()).filter(|says| says.app.is_none())?;
+        let media = self.stage_of(driver)?.media?;
+        let is_live = self.has_channels(driver) || says.media.is_none() && media.total.is_zero();
+        media.on.as_ref().is_some_and(|on| is_live && self.spot(id).is(on)).then_some(media)
+    }
+
+    /// The driver that is sure of a live channel on the box `id`, which does not name its app; of several the one whose app was
+    /// used last. By the box's name alone nobody is sure: it may be that of a TV in another house.
+    fn sure_of(&self, id: &str) -> Option<String> {
+        let address = self.address(id).filter(|address| !address.is_empty())?;
+        let is_here = |m: &Media| m.on.as_ref().is_some_and(|on| on.address == address);
+        // One that is paused is nobody's proof that its app is in front, but it stays if it was.
+        let is_sure = |driver: &str, m: &Media| is_here(m) && (!m.paused || self.fronts.was_sure() == Some(driver));
+        let all = self.libraries().filter(|(driver, _)| self.channel_on(driver, id).is_some_and(|m| is_sure(driver, &m)));
+        all.max_by_key(|(driver, _)| self.stage_of(driver).and_then(|stage| stage.open)).map(|(driver, _)| driver.clone())
     }
 
     fn has_channels(&self, id: &str) -> bool {
@@ -716,7 +743,9 @@ impl Host {
         }
         let used = |r: &Running| r.driver.ui().and_then(|ui| ui.view.borrow().open);
         let open = self.libraries().filter_map(|(id, r)| Some((id.clone(), used(r)?))).collect();
-        (self.fronts.hear(on, Word { app, its: its.clone(), plays }, open, Instant::now()).map(String::from), its)
+        let told = self.fronts.hear(on, Word { app, its: its.clone(), plays }, open, Instant::now()).map(String::from);
+        let sure = self.sure_of(on);
+        (self.fronts.sure(sure).or(told), its)
     }
 
     /// Has it found out which of the apps with a library is open on the box `on`, while that does not always say so.

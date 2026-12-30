@@ -8,7 +8,7 @@ use r3cui_sdk::testing::until;
 use std::time::Duration;
 
 async fn driver(receiver: &FakeReceiver) -> Denon {
-    let d = Denon::at(Some(receiver.endpoint()));
+    let d = Denon::at(Some(receiver.endpoint()), false);
     until(&mut d.status(), |s| s.health == Health::Up).await;
     d
 }
@@ -37,7 +37,7 @@ const LISTED: [&str; 7] = ["Shield", "PlayStation 5", "Apple TV", "TV Audio", "E
 #[tokio::test]
 async fn what_the_receiver_says_is_shown_once_it_answers() {
     let receiver = FakeReceiver::start().await;
-    let d = Denon::at(Some(receiver.endpoint()));
+    let d = Denon::at(Some(receiver.endpoint()), false);
     assert_eq!(d.status().borrow().health, Health::Connecting);
     assert_eq!((d.volume("").unwrap().get(), d.source("").unwrap().get(), d.power("").unwrap().get()), (None, None, None), "nothing is made up");
     until(&mut d.status(), |s| s.health == Health::Up).await;
@@ -55,11 +55,11 @@ async fn volume_goes_up_down_and_to_a_level_within_the_limit() {
     let d = driver(&receiver).await;
     let volume = d.volume("").unwrap();
     shown(&volume, |v| *v == level(45, 60, false)).await;
-    volume.send(VolumeIntent::Up);
+    // Each press is two of the receiver's own steps, and so never leads anywhere else than a little up or down.
+    (0..2).for_each(|_| volume.send(VolumeIntent::Up));
+    shown(&volume, |v| *v == level(47, 60, false)).await;
+    volume.send(VolumeIntent::Down);
     shown(&volume, |v| *v == level(46, 60, false)).await;
-    volume.send(VolumeIntent::Down);
-    volume.send(VolumeIntent::Down);
-    shown(&volume, |v| *v == level(45, 60, false)).await;
     volume.send(VolumeIntent::Set(75));
     shown(&volume, |v| *v == level(60, 60, false)).await;
     volume.send(VolumeIntent::Set(7));
@@ -67,7 +67,7 @@ async fn volume_goes_up_down_and_to_a_level_within_the_limit() {
     shown(&volume, |v| *v == level(7, 60, true)).await;
     volume.send(VolumeIntent::Mute(false));
     shown(&volume, |v| *v == level(7, 60, false)).await;
-    assert_eq!(receiver.said(), ["MVUP", "MVDOWN", "MVDOWN", "MV60", "MV07", "MUON", "MUOFF"]);
+    assert_eq!(receiver.said(), ["MVUP", "MVUP", "MVUP", "MVUP", "MVDOWN", "MVDOWN", "MV60", "MV07", "MUON", "MUOFF"]);
     // Someone turns the knob, and lifts the limit.
     receiver.set_volume(725);
     receiver.set_limit(None);
@@ -75,10 +75,43 @@ async fn volume_goes_up_down_and_to_a_level_within_the_limit() {
 }
 
 #[tokio::test]
+async fn the_volume_can_go_by_half_steps() {
+    let receiver = FakeReceiver::start().await;
+    let d = Denon::at(Some(receiver.endpoint()), true);
+    until(&mut d.status(), |s| s.health == Health::Up).await;
+    let volume = d.volume("").unwrap();
+    shown(&volume, |v| *v == level(45, 98, false)).await;
+    volume.send(VolumeIntent::Up);
+    shown(&volume, |v| *v == level(46, 98, false)).await;
+    volume.send(VolumeIntent::Down);
+    eventually(|| receiver.said(), ["MVUP", "MVDOWN"].map(String::from).to_vec()).await;
+}
+
+/// While the remote was away somebody turned it down: a press does not bring back what was heard before that.
+#[tokio::test]
+async fn a_press_never_jumps_to_a_volume_from_before() {
+    let receiver = FakeReceiver::start().await;
+    receiver.set_volume(700);
+    let d = driver(&receiver).await;
+    let volume = d.volume("").unwrap();
+    shown(&volume, |v| *v == level(70, 98, false)).await;
+    receiver.kick();
+    until(&mut d.status(), |s| s.health != Health::Up).await;
+    receiver.set_volume(300);
+    volume.send(VolumeIntent::Set(71));
+    volume.send(VolumeIntent::Up);
+    shown(&volume, |v| v.as_ref().is_some_and(|v| v.level == 31)).await;
+    assert_eq!(receiver.said(), ["MVUP", "MVUP"], "nor does the slider");
+    volume.send(VolumeIntent::Set(33));
+    shown(&volume, |v| *v == level(33, 98, false)).await;
+}
+
+#[tokio::test]
 async fn a_level_is_overtaken_by_the_next_one_while_it_waits() {
     let receiver = FakeReceiver::start().await;
     let d = driver(&receiver).await;
     let volume = d.volume("").unwrap();
+    shown(&volume, |v| *v == level(45, 98, false)).await;
     (10..=40).for_each(|l| volume.send(VolumeIntent::Set(l)));
     shown(&volume, |v| *v == level(40, 98, false)).await;
     assert!(receiver.said().len() <= 3, "{:?}", receiver.said());
@@ -274,7 +307,7 @@ async fn an_old_press_is_not_sent_when_it_comes_back() {
 async fn a_receiver_in_another_programs_hands_says_so_until_it_is_free() {
     let receiver = FakeReceiver::start_with(FakeOptions { room: 1, ..FakeOptions::default() }).await;
     let first = driver(&receiver).await;
-    let second = Denon::at(Some(receiver.endpoint()));
+    let second = Denon::at(Some(receiver.endpoint()), false);
     let refused = until(&mut second.status(), |s| s.health == Health::Down).await;
     assert_eq!(refused.word(), "Refused, maybe in use");
     drop(first);
@@ -285,7 +318,7 @@ async fn a_receiver_in_another_programs_hands_says_so_until_it_is_free() {
 async fn silence_is_asked_about_and_then_given_up() {
     // It takes the connection and never says a word.
     let mute = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let d = Denon::at(Some(Endpoint::new("127.0.0.1").with_ports(mute.local_addr().unwrap().port(), vec![]).hurried()));
+    let d = Denon::at(Some(Endpoint::new("127.0.0.1").with_ports(mute.local_addr().unwrap().port(), vec![]).hurried()), false);
     let (_held, _) = mute.accept().await.unwrap();
     assert_eq!(d.status().borrow().health, Health::Connecting, "a connection is no answer");
     until(&mut d.status(), |s| s.health == Health::Down).await;
@@ -309,9 +342,9 @@ async fn dropping_the_driver_hangs_up() {
 
 #[tokio::test]
 async fn no_address_is_not_set_up() {
-    let d = Denon::at(None);
+    let d = Denon::at(None, false);
     assert_eq!((d.status().borrow().health, d.status().borrow().word().to_string()), (Health::NotSetUp, "Address missing".into()));
     assert!(d.activate("command.info").is_none());
-    let nobody = Denon::at(Some(Endpoint::new("127.0.0.1").with_ports(1, vec![1]).hurried()));
+    let nobody = Denon::at(Some(Endpoint::new("127.0.0.1").with_ports(1, vec![1]).hurried()), false);
     until(&mut nobody.status(), |s| s.health == Health::Down).await;
 }

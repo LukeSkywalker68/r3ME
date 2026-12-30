@@ -11,7 +11,7 @@ use r3cui_sdk::ws::Backoff;
 use std::collections::VecDeque;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, watch};
@@ -32,6 +32,8 @@ const SCREEN: &str = "NSE";
 const NOW_PLAYING: &str = "Now Playing";
 /// The longest line taken: the player's are 96 characters.
 const LONGEST: usize = 4096;
+/// A volume that was told is taken to be true for as long as the receiver is heard at least this often.
+const VOLUME_HOLDS: Duration = Duration::from_secs(40);
 /// The most presses that wait their turn.
 const WAITING: usize = 8;
 pub(crate) const TOP: i32 = 98;
@@ -39,8 +41,13 @@ pub(crate) const TOP: i32 = 98;
 /// Something to ask of the receiver.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Order {
+    /// By as little as the receiver does it, which is half a decibel.
     VolumeUp,
     VolumeDown,
+    /// By a whole one. It is not told a level for that: the one last heard may be from before the remote slept, and the volume
+    /// would jump.
+    Louder,
+    Quieter,
     /// 0 to 98.
     Volume(i32),
     Mute(bool),
@@ -188,6 +195,8 @@ struct Session<'a> {
     began: Instant,
     answered: bool,
     heard: Instant,
+    heard_at: SystemTime,
+    volume_told: bool,
     /// It was asked whether it is there, since it was last heard.
     asked: bool,
     /// The first press it has met with silence so far.
@@ -226,6 +235,8 @@ impl<'a> Session<'a> {
             pressed: None,
             power: None,
             main_zone: None,
+            heard_at: SystemTime::now(),
+            volume_told: false,
             picked: None,
             refresh: None,
             screen: Screen::default(),
@@ -343,6 +354,10 @@ impl<'a> Session<'a> {
         match order {
             Order::VolumeUp => self.press(at, "MVUP"),
             Order::VolumeDown => self.press(at, "MVDOWN"),
+            Order::Louder => (0..2).for_each(|_| self.press(at, "MVUP")),
+            Order::Quieter => (0..2).for_each(|_| self.press(at, "MVDOWN")),
+            // From a volume that was true before the remote slept, a touch of the slider would jump.
+            Order::Volume(_) if !self.knows_volume() => self.ask("MV?"),
             Order::Volume(level) => {
                 let top = self.now().limit.unwrap_or(TOP);
                 self.press(at, format!("MV{:02}", level.clamp(0, top)));
@@ -356,6 +371,12 @@ impl<'a> Session<'a> {
             Order::Key(key) => self.key(at, key),
             Order::Say(line) => self.press(at, line),
         }
+    }
+
+    /// The volume was told on this connection, and the receiver has been heard since the remote last slept. Each change is told
+    /// at once, and it is asked something when it is quiet for long. By the clock on the wall, as the other one sleeps too.
+    fn knows_volume(&self) -> bool {
+        self.volume_told && self.heard_at.elapsed().is_ok_and(|ago| ago < VOLUME_HOLDS)
     }
 
     fn switch(&mut self, at: Instant, on: bool) {
@@ -437,6 +458,7 @@ impl<'a> Session<'a> {
         }
         let now = Instant::now();
         (self.heard, self.asked, self.pressed) = (now, false, None);
+        self.heard_at = SystemTime::now();
         if !self.answered {
             self.answered = true;
             self.set(|s| s.link = Link::Up);
@@ -456,7 +478,10 @@ impl<'a> Session<'a> {
                 }
                 self.switched(now);
             }
-            Message::Volume(level) => self.set(|s| s.volume = Some(level)),
+            Message::Volume(level) => {
+                self.volume_told = true;
+                self.set(|s| s.volume = Some(level));
+            }
             Message::Limit(limit) => self.set(|s| s.limit = limit),
             Message::Muted(muted) => self.set(|s| s.muted = muted),
             Message::Menu(menu) => self.set(|s| s.menu = menu),

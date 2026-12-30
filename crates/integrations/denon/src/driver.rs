@@ -10,6 +10,7 @@ use tokio::sync::{mpsc, watch};
 
 pub mod field {
     pub const HOST: &str = "host";
+    pub const FINE: &str = "fine_volume";
 }
 
 pub static SPEC: Spec = Spec {
@@ -20,6 +21,7 @@ pub static SPEC: Spec = Spec {
     icon: "M3 5h18a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM4 18h3v1.5H4zM17 18h3v1.5h-3zM7 8.5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM7 10.3a1.2 1.2 0 0 1 0 2.4 1.2 1.2 0 0 1 0-2.4zM12 8.5v3h8v-3zM12 13.3v1.5h1.5v-1.5zM15.2 13.3v1.5h1.5v-1.5zM18.4 13.3v1.5h1.6v-1.5z",
     fields: &[
         Field { key: field::HOST, label: "Address", kind: FieldKind::Text, required: true, default: None },
+        Field { key: field::FINE, label: "Volume in half steps", kind: FieldKind::Toggle, required: false, default: None },
     ],
     provides: Provides { remote: true, ui: true, volume: true, source: true, power: true, actions: &[TargetKind::Command], ..Provides::NOTHING },
     address: Some(field::HOST),
@@ -47,11 +49,11 @@ pub struct Denon {
 
 impl Denon {
     pub fn start(entry: &DriverEntry) -> Self {
-        Self::at(entry.text(field::HOST).map(Endpoint::new))
+        Self::at(entry.text(field::HOST).map(Endpoint::new), entry.flag(field::FINE))
     }
 
-    /// Starts on a given endpoint, which may have ports of its own.
-    pub fn at(endpoint: Option<Endpoint>) -> Self {
+    /// Starts on a given endpoint, which may have ports of its own. The volume goes by a whole decibel unless it is `fine`.
+    pub fn at(endpoint: Option<Endpoint>, fine: bool) -> Self {
         let (remote, mut keys) = mpsc::unbounded_channel();
         let (volume_view, volume_intents, volume) = port(None);
         let (source_view, source_intents, source) = port(None);
@@ -68,7 +70,9 @@ impl Denon {
         follow(receiver.watch(), source_view, sources_of);
         follow(receiver.watch(), power_view, |s: &State| s.on.map(|on| Power { on }));
         follow(receiver.watch(), stage, stage_of);
-        pass_on(&receiver, volume_intents, |i| match i {
+        pass_on(&receiver, volume_intents, move |i| match i {
+            VolumeIntent::Up if !fine => Order::Louder,
+            VolumeIntent::Down if !fine => Order::Quieter,
             VolumeIntent::Up => Order::VolumeUp,
             VolumeIntent::Down => Order::VolumeDown,
             VolumeIntent::Set(level) => Order::Volume(level),
