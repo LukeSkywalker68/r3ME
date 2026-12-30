@@ -25,6 +25,18 @@ pub(crate) fn open(package: &str) -> Option<String> {
     is_package(package).then(|| format!("{WAKE}; monkey --pct-syskeys 0 -p {package} -c android.intent.category.LEANBACK_LAUNCHER 1"))
 }
 
+/// Types a number as a keyboard would. An app on the box that has taken the digits for shortcuts of its own does not get to see
+/// these, unlike those that come over the Remote protocol.
+pub(crate) fn typed(number: u32) -> String {
+    let keys: String = number.to_string().chars().filter_map(|c| Some(format!(" KEYCODE_{}", c.to_digit(10)?))).collect();
+    format!("input keyevent{keys} && echo {TYPED}")
+}
+
+/// What the box says after that.
+pub(crate) const TYPED: &str = "typed";
+/// Asks nothing: to see whether a connection is still good.
+pub(crate) const STILL_THERE: &str = "echo here";
+
 /// Whether the answer to `open` says that it did.
 pub(crate) fn opened(answer: &str) -> bool {
     answer.lines().any(|line| line.starts_with("Events injected: 1"))

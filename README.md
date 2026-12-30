@@ -558,7 +558,8 @@ list itself is not sent anywhere.
 - It knows **iMPlayer** on a Shield, an Android TV or an Apple TV, and **TiviMate** and **IPTVX**. Changing channels was tried with
   iMPlayer on both boxes and with TiviMate on a Shield.
 - On a Shield or Android TV the number is typed, and the app goes there after about three seconds. iMPlayer goes at once with the
-  channel keys. That box needs [Developer access](#nvidia-shield) for the remote to know which channel is on.
+  channel keys. That box needs [Developer access](#nvidia-shield) for the remote to know which channel is on. With it the number
+  also gets past an app that has given the number keys another use, such as a button mapper.
 - Quick presses count together, and what you press while a channel is changing comes right after it.
 - The numbers count within a group, from 1, as they do in the app. So one of the list's own groups has to be open there, not the
   app's favourites or all channels: from those a number leads elsewhere. The remote says so when that happens.

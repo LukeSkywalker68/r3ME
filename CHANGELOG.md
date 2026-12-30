@@ -3,6 +3,14 @@
 R3ME, the Remote 3 Media Edition, began on 27 December 2026 as a fork of [r3cui](https://github.com/jackhric/r3cui) by jackhric, from its version 0.7.0. This is what changed since then.
 What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
+## 0.19.3 (30 December 2026)
+
+Channel numbers no longer start other apps on a Shield or Android TV.
+
+### Fixed
+
+- **Live TV:** An app like Buttons Remapper can give the number keys another use, such as opening Spotify with 1. Picking a channel then opened that app. With Developer access on, the remote types the number so that iMPlayer or TiviMate gets it and nobody else.
+
 ## 0.19.2 (30 December 2026)
 
 Two repairs in the list of channels.

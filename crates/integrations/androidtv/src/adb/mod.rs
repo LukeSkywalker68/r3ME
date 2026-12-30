@@ -72,6 +72,8 @@ enum Command {
     Apps(oneshot::Sender<Vec<String>>),
     /// Opens an app, and tells whether the box did.
     Open(String, oneshot::Sender<bool>),
+    /// Types a number, and tells whether that is known to have gone well.
+    Type(u32, oneshot::Sender<bool>),
 }
 
 impl Command {
@@ -79,7 +81,7 @@ impl Command {
     fn is_given_up(&self) -> bool {
         match self {
             Self::Apps(answer) => answer.is_closed(),
-            Self::Open(_, answer) => answer.is_closed(),
+            Self::Open(_, answer) | Self::Type(_, answer) => answer.is_closed(),
         }
     }
 }
@@ -111,6 +113,11 @@ impl AdbHandle {
         self.access.clone()
     }
 
+    /// The box let us in the last time it was asked.
+    pub fn is_allowed(&self) -> bool {
+        *self.access.borrow() == Access::Allowed
+    }
+
     pub fn playing(&self) -> watch::Receiver<Option<CastMedia>> {
         self.playing.clone()
     }
@@ -131,6 +138,13 @@ impl AdbHandle {
     pub async fn open(&self, package: &str) -> Option<bool> {
         let (answer, answered) = oneshot::channel();
         self.commands.send(Command::Open(package.to_string(), answer)).ok()?;
+        answered.await.ok()
+    }
+
+    /// Types a number; whether that went well, or may have. `None` when the box cannot be told to, and has got none of it.
+    pub async fn type_number(&self, number: u32) -> Option<bool> {
+        let (answer, answered) = oneshot::channel();
+        self.commands.send(Command::Type(number, answer)).ok()?;
         answered.await.ok()
     }
 }
@@ -443,6 +457,17 @@ impl Follower {
                 match said {
                     Ok(said) => drop(answer.send(shell::opened(&said))),
                     Err(e) => return Err((e, Command::Open(package, answer))),
+                }
+            }
+            Command::Type(number, answer) => {
+                // A connection that died unnoticed is found out before, as a number is not to be typed twice.
+                if let Err(e) = connection.shell(shell::STILL_THERE).await {
+                    return Err((e, Command::Type(number, answer)));
+                }
+                let said = connection.shell(&shell::typed(number)).await;
+                let _ = answer.send(said.as_ref().is_ok_and(|said| said.contains(shell::TYPED)));
+                if let Err(e) = said {
+                    return Err((e, Command::Type(number, oneshot::channel().0)));
                 }
             }
         }

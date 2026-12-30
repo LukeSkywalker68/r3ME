@@ -433,10 +433,19 @@ impl Driver for AndroidTv {
         }))
     }
 
-    /// The number is typed, as on a remote with digits: the apps go there by themselves after the last one.
+    /// The number is typed, as on a remote with digits: the apps go there by themselves after the last one. Over ADB where that
+    /// is allowed, as an app that gives keys another use may have taken the digits for itself.
     fn tune(&self, to: Tune) -> Option<Answer<()>> {
-        let (tv, name) = (self.reached.clone()?.tv, self.spec.name);
+        let (Reached { tv, adb }, name) = (self.reached.clone()?, self.spec.name);
         Some(Box::pin(async move {
+            if let Some(adb) = adb.filter(|adb| adb.is_allowed()) {
+                match tokio::time::timeout(ADB_WITHIN, adb.type_number(to.number)).await {
+                    Ok(Some(true)) => return Ok(()),
+                    // Some of it may have gone out: nothing is to come after that.
+                    Ok(Some(false)) | Err(_) => return Err(format!("{name} does not answer")),
+                    Ok(None) => {}
+                }
+            }
             for (n, digit) in to.number.to_string().chars().filter_map(|c| KeyCode::digit(c.to_digit(10)?)).enumerate() {
                 if n > 0 {
                     tokio::time::sleep(BETWEEN_DIGITS).await;
@@ -891,6 +900,28 @@ mod tests {
         assert_eq!(d.tune(Tune { number: 120, steps: None }).unwrap().await, Ok(()));
         keys_reach(&tv, &[(KeyCode::Num1, Direction::Short), (KeyCode::Num2, Direction::Short), (KeyCode::Num0, Direction::Short)]).await;
         assert!(AndroidTv::at(&SPEC, None, None, false).tune(Tune { number: 1, steps: None }).is_none(), "there is no box yet");
+    }
+
+    #[tokio::test]
+    async fn a_channel_is_typed_past_an_app_that_has_taken_the_digits() {
+        let (tv, adb, d) = debugging(&SHIELD, FakeUser::Allows).await;
+        let_in(&d, &adb).await;
+        for number in [120, 7] {
+            assert_eq!(d.tune(Tune { number, steps: None }).unwrap().await, Ok(()));
+        }
+        assert_eq!(adb.typed(), ["1 2 0", "7"], "each at once");
+        // The connection the remote had before it slept is not typed into, and no number is typed twice.
+        adb.hang_up();
+        assert_eq!(d.tune(Tune { number: 11, steps: None }).unwrap().await, Ok(()));
+        assert_eq!((adb.typed().len(), adb.typed()[2].as_str()), (3, "1 1"));
+        assert!(tv.keys().is_empty(), "nothing goes the other way");
+
+        // Where it is not allowed, that is the only one there is.
+        let (tv, adb, d) = debugging(&SHIELD, FakeUser::Refuses).await;
+        until(&mut d.reached.as_ref().unwrap().adb.as_ref().unwrap().access(), |a| *a == Access::Denied).await;
+        assert_eq!(d.tune(Tune { number: 3, steps: None }).unwrap().await, Ok(()));
+        keys_reach(&tv, &[(KeyCode::Num3, Direction::Short)]).await;
+        assert!(adb.typed().is_empty());
     }
 
     #[tokio::test]

@@ -117,6 +117,7 @@ struct Shared {
     labels: Mutex<Option<BTreeMap<String, String>>>,
     named: AtomicUsize,
     opened: Mutex<Vec<String>>,
+    typed: Mutex<Vec<String>>,
     session: Mutex<Option<FakeSession>>,
     looks: AtomicUsize,
     /// The helper as far as it has come, in its letters.
@@ -160,6 +161,7 @@ impl FakeAdb {
             labels: Mutex::default(),
             named: AtomicUsize::new(0),
             opened: Mutex::default(),
+            typed: Mutex::default(),
             session: Mutex::default(),
             looks: AtomicUsize::new(0),
             coming: Mutex::default(),
@@ -211,6 +213,16 @@ impl FakeAdb {
     /// How often it was asked what apps are called.
     pub fn named(&self) -> usize {
         self.shared.named.load(Ordering::SeqCst)
+    }
+
+    /// Drops whoever is connected, as when the net was away.
+    pub fn hang_up(&self) {
+        let _ = self.shared.kick.send(());
+    }
+
+    /// The keys typed on it, a line for each time.
+    pub fn typed(&self) -> Vec<String> {
+        self.shared.typed.lock().unwrap().clone()
     }
 
     /// The packages opened, in order.
@@ -441,6 +453,12 @@ fn run(command: &str, shared: &Shared) -> String {
         _ if command.starts_with("base64 -d < ") => {
             shared.has_helper.store(helper::is_whole(&shared.coming.lock().unwrap()), Ordering::SeqCst);
             String::new()
+        }
+        shell::STILL_THERE => "here\n".into(),
+        _ if command.starts_with("input keyevent ") => {
+            let keys = command.trim_start_matches("input keyevent ").split(" && ").next().unwrap_or_default();
+            shared.typed.lock().unwrap().push(keys.replace("KEYCODE_", ""));
+            format!("{}\n", shell::TYPED)
         }
         _ if command.contains("cmd overlay lookup") => {
             shared.named.fetch_add(1, Ordering::SeqCst);
