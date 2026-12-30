@@ -57,11 +57,13 @@ pub(crate) struct FakeBox {
     pub(crate) tuned: Mutex<Vec<Tune>>,
     pub(crate) pressed: Mutex<Vec<RemoteKey>>,
     pub(crate) digits: AtomicBool,
+    /// What it was told of the app's list the last time.
+    pub(crate) list: Mutex<Option<AppList>>,
 }
 
 impl FakeBox {
     pub(crate) fn new() -> Arc<Self> {
-        Arc::new(Self { id: Mutex::new("tv".into()), stage: watch::channel(Stage::default()).0, tuned: Mutex::default(), pressed: Mutex::default(), digits: AtomicBool::new(true) })
+        Arc::new(Self { id: Mutex::new("tv".into()), stage: watch::channel(Stage::default()).0, tuned: Mutex::default(), pressed: Mutex::default(), digits: AtomicBool::new(true), list: Mutex::default() })
     }
 
     /// The app `app` plays what it calls `title`, and says `subtitle` with it.
@@ -94,6 +96,7 @@ impl Links for FakeBox {
     }
 
     fn tune(&self, _: &str, to: Tune) -> Option<Answer<()>> {
+        *self.list.lock().unwrap() = Some(to.list);
         self.tuned.lock().unwrap().push(to);
         Some(Box::pin(async { Ok(()) }))
     }

@@ -3,6 +3,20 @@
 R3ME, the Remote 3 Media Edition, began on 27 December 2026 as a fork of [r3cui](https://github.com/jackhric/r3cui) by jackhric, from its version 0.7.0. This is what changed since then.
 What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
+## 0.19.4 (30 December 2026)
+
+Changing channels in iMPlayer on an Apple TV goes straight there, and leaves the picture free.
+
+### Changed
+
+- **Live TV, Apple TV:** The remote moves through iMPlayer's list nearly twice as fast.
+
+### Fixed
+
+- **Live TV, Apple TV:** The list was not open yet as the remote began to move through it, so it came out at a wrong channel and had to go on from there. It opens the list first now.
+- **Live TV, Apple TV:** The list stayed on the TV after a change of channel. It is closed now once the channel is there, or after about 20 seconds when the TV names none.
+- **Live TV, Apple TV:** After a channel that does not play, the next one is counted from the right place, and Channel Up and Down get past it. The remote says "No sign of that channel: it may be off air" now, and no longer that the TV stayed where it was.
+
 ## 0.19.3 (30 December 2026)
 
 Channel numbers no longer start other apps on a Shield or Android TV.

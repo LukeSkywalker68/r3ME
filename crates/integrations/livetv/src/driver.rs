@@ -29,7 +29,7 @@ pub mod field {
 }
 
 /// The TV apps, as the boxes call them: iMPlayer on Android TV and on the Apple TV, TiviMate, IPTVX.
-const APPS: &[&str] = &["com.myiptvonline.implayer", "com.hzapps.implayer-apple", TIVIMATE, "com.mgapps.iptvx"];
+const APPS: &[&str] = &["com.myiptvonline.implayer", "com.hzapps.implayer-apple", TIVIMATE, IPTVX];
 
 pub static SPEC: Spec = Spec {
     id: "livetv",
@@ -78,6 +78,7 @@ const BY_KEYS: &[&str] = &["com.myiptvonline.implayer"];
 const SENT: Duration = Duration::from_secs(60);
 /// It gives what is on as the title, and the channel beside that.
 const TIVIMATE: &str = "ar.tvplayer.tv";
+const IPTVX: &str = "com.mgapps.iptvx";
 /// A server that did not give the channels of all groups is asked again after this long.
 const WHOLE_AGAIN: Duration = Duration::from_secs(1800);
 /// Where Left and Right go in the list.
@@ -114,7 +115,7 @@ impl LiveTv {
         if let Some(setup) = setup {
             let (done, answers) = mpsc::unbounded_channel();
             let follows = setup.group.is_none();
-            let brain = Brain { follows, last: last_tx, said: None, sought: None, sure: None, stranger: None, sent: None, reading_guide: false, guide_id: 0, source: Source::new(setup), links: links.clone(), done, stage, status: status_tx, groups: groups_tx, country: entry.text(field::COUNTRY).filter(|c| !c.is_empty()), own_logos: entry.flag(field::OWN_LOGOS), logos: Vec::new(), search: None, list: None, list_id: 0, revision: 0, read_at: None, tries: 0, guide: Guide::default(), asked: HashMap::new(), asking: 0, guide_at: None, shown: false, browse: false, looks: false, look: None, on: None, used: None, focus: 0, moved: false, way: Way::default(), notice: None };
+            let brain = Brain { follows, last: last_tx, said: None, sought: None, sure: None, stranger: None, sent: None, reading_guide: false, guide_id: 0, source: Source::new(setup), links: links.clone(), done, stage, status: status_tx, groups: groups_tx, country: entry.text(field::COUNTRY).filter(|c| !c.is_empty()), own_logos: entry.flag(field::OWN_LOGOS), logos: Vec::new(), search: None, list: None, list_id: 0, revision: 0, read_at: None, tries: 0, guide: Guide::default(), asked: HashMap::new(), asking: 0, guide_at: None, shown: false, browse: false, looks: false, look: None, on: None, is_iptvx: false, used: None, focus: 0, moved: false, way: Way::default(), notice: None };
             tokio::spawn(brain.run(keys, intents, answers, news));
         }
         Self { status, remote, ui, groups, last, links, linked }
@@ -256,6 +257,8 @@ struct Brain {
     looks: bool,
     look: Option<(String, Showing)>,
     on: Option<On>,
+    /// The TV app is IPTVX, as it was named last.
+    is_iptvx: bool,
     /// When one of these channels was last seen to come on: an app that is not named is known by that.
     used: Option<Instant>,
     focus: usize,
@@ -472,7 +475,7 @@ impl Brain {
             self.last.send_replace(vec![(field::LAST, found.group.clone())]);
         }
         // What was picked, and where the highlight was, is of the other one.
-        self.way.leave();
+        self.way.regroup(self.tv(), Instant::now());
         self.moved = false;
         self.put(found, list.is_guided_whole());
         true
@@ -565,6 +568,10 @@ impl Brain {
         let spot = self.boxes().and_then(|b| b.boxes().into_iter().find(|b| b.id == id)).map(|b| b.spot());
         let was = self.on.as_ref().and_then(|on| on.at);
         let meant = self.way.target(self.tv());
+        // An app that plays nothing for a while need not be named meanwhile.
+        if named.is_some() || stage.media.is_some() {
+            self.is_iptvx = named == Some(IPTVX);
+        }
         let sure = self.sure.take();
         self.said = stage.media.as_ref().map(|media| names(named, media));
         let on = stage.media.as_ref().zip(spot).and_then(|(media, spot)| {
@@ -587,6 +594,9 @@ impl Brain {
         }
         self.meet(stage.media.as_ref().filter(|_| ours == Some(true) && self.on.as_ref().is_some_and(|on| on.at.is_none())));
         let at = self.on.as_ref().and_then(|on| on.at);
+        if at.is_none() && self.said.iter().flatten().any(|name| !name.is_empty()) {
+            self.way.strays();
+        }
         match at.filter(|_| at != was) {
             Some(at) => {
                 self.used = Some(Instant::now());
@@ -599,7 +609,7 @@ impl Brain {
 
     fn tv(&self) -> Tv {
         let on = self.on.as_ref();
-        Tv { digits: self.watched().is_some_and(|b| b.digits), by_keys: on.is_some_and(|on| on.by_keys), at: on.and_then(|on| on.at) }
+        Tv { digits: self.watched().is_some_and(|b| b.digits), by_keys: on.is_some_and(|on| on.by_keys), by_back: self.goes_by_back(), at: on.and_then(|on| on.at) }
     }
 
     /// The TV is on another channel than before.
@@ -626,10 +636,15 @@ impl Brain {
                 self.sent = None;
                 self.say(what);
             }
-            Order::PutAway => self.pass_on(RemoteKey::Select),
-            Order::Tune { id, to, steps } => {
+            Order::PutAway => self.pass_on(if self.goes_by_back() { RemoteKey::Back } else { RemoteKey::Select }),
+            Order::Tune { id, to, steps, list_up } => {
                 self.sent = Some(Sent { number: self.tv().digits.then_some(to), when: Instant::now(), from: self.said.clone() });
-                let answer = self.watched().and_then(|b| self.boxes()?.tune(&b.id, Tune { number: to as u32 + 1, steps }));
+                let list = match (self.goes_by_back(), list_up) {
+                    (false, _) => AppList::Unknown,
+                    (true, false) => AppList::OpensByBack,
+                    (true, true) => AppList::Up,
+                };
+                let answer = self.watched().and_then(|b| self.boxes()?.tune(&b.id, Tune { number: to as u32 + 1, steps, list }));
                 let done = self.done.clone();
                 tokio::spawn(async move {
                     let went = match answer {
@@ -640,6 +655,12 @@ impl Brain {
                 });
             }
         }
+    }
+
+    /// Back opens the list of the TV app over what plays, and closes it again. So it is in iMPlayer, which an Apple TV does not
+    /// name; of IPTVX it is not known.
+    fn goes_by_back(&self) -> bool {
+        !self.is_iptvx
     }
 
     fn pick(&mut self, to: usize) {
@@ -666,7 +687,7 @@ impl Brain {
             RemoteKey::Select => self.pick(self.focus),
             RemoteKey::ChannelUp | RemoteKey::ChannelDown => {
                 // From where it is on the way to, so that several presses add up.
-                let from = self.way.target(self.tv());
+                let from = self.way.stands(self.tv());
                 let next = from.and_then(|at| if key == RemoteKey::ChannelUp { Some(at + 1).filter(|n| *n <= last) } else { at.checked_sub(1) });
                 match next {
                     Some(next) => {
@@ -1092,7 +1113,7 @@ mod tests {
         tokio::time::sleep(GATHER).await;
         set.the_box.plays("", "US: Four", "");
         tokio::time::sleep(SETTLES * 4).await;
-        assert_eq!(*set.the_box.pressed.lock().unwrap(), [RemoteKey::Select], "the app's list goes, though nobody looks at the remote");
+        assert_eq!(*set.the_box.pressed.lock().unwrap(), [RemoteKey::Back], "the app's list goes, though nobody looks at the remote");
         assert_eq!(set.the_box.stage.receiver_count(), 0, "and then nobody looks at the TV any more");
     }
 
@@ -1142,16 +1163,18 @@ mod tests {
 
     #[tokio::test]
     async fn an_app_led_through_its_list_has_that_put_away() {
-        for (digits, pressed) in [(false, vec![RemoteKey::Select]), (true, vec![])] {
+        for (app, digits, pressed) in [("", false, vec![RemoteKey::Back]), (IPTVX, false, vec![RemoteKey::Select]), ("", true, vec![])] {
             let mut set = set().await;
             set.the_box.digits.store(digits, std::sync::atomic::Ordering::Relaxed);
             set.tell(UiIntent::Shown(true));
-            set.the_box.plays("", "US: Two", "");
+            set.the_box.plays(app, "US: Two", "");
             until(&mut set.stage, |s| s.media.is_some()).await;
             set.key(RemoteKey::ChannelUp);
             assert_eq!(set.tuned().await, [(3, Some(1))]);
+            let list = if app == IPTVX { AppList::Unknown } else { AppList::OpensByBack };
+            assert_eq!(*set.the_box.list.lock().unwrap(), Some(list));
             assert!(set.the_box.pressed.lock().unwrap().is_empty(), "not before the channel is there");
-            set.the_box.plays("", "US: Three", "");
+            set.the_box.plays(app, "US: Three", "");
             tokio::time::sleep(SETTLES + Duration::from_millis(250)).await;
             assert_eq!(*set.the_box.pressed.lock().unwrap(), pressed);
         }

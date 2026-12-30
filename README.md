@@ -565,8 +565,10 @@ list itself is not sent anywhere.
   app's favourites or all channels: from those a number leads elsewhere. The remote says so when that happens.
 - A channel that is in several groups may be shown in another one than you have open. On a Shield or Android TV, pick a channel
   from the list, and the remote knows by its number which group it is.
-- An Apple TV has no digits, so the remote goes through the app's list, a press for each channel. The app needs up to ten
-  seconds to say where it is, and then the remote puts the list away with one more OK.
+- An Apple TV has no digits, so the remote opens iMPlayer's list with Back, goes through it, a press for each channel, and
+  presses OK. The app needs up to ten seconds to say where it is, and then the remote closes the list with Back. A channel that
+  is off air has no name there: the list is closed after about 20 seconds, and the remote says so. While you have that list open
+  at the TV yourself, the first try may come out at another channel or not work at all. Then pick the channel once more.
 
 ## Local TV
 

@@ -837,12 +837,25 @@ pub struct NoAnswer;
 
 /// A channel to go to in the TV app that is in front on a box. How it gets there is the box's: some take digits, others
 /// have none and are led through the app's own list.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Tune {
     /// Its number in the group that is open in the app, from 1.
     pub number: u32,
     /// How far down the app's list it is from the one that is on; up when negative. `None` while that one is not known.
     pub steps: Option<i32>,
+    pub list: AppList,
+}
+
+/// How it is with the app's own list of channels, where a box is led through that.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AppList {
+    /// Nobody knows what opens the one of this app, or how fast it follows.
+    #[default]
+    Unknown,
+    /// Back opens it, and it is not up yet.
+    OpensByBack,
+    /// It is up, and follows fast.
+    Up,
 }
 
 /// A box that opens links in its apps.

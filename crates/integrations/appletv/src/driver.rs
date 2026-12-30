@@ -53,8 +53,12 @@ const WAKE_WITHIN: Duration = Duration::from_secs(8);
 const WAKE_SETTLE: Duration = Duration::from_millis(1200);
 /// How long all of it may take, with the box asleep and the way to it lost.
 const OPEN_WITHIN: Duration = Duration::from_secs(30);
-/// Between two presses that lead through an app's list of channels: iMPlayer kept up with three in a row at this.
+/// Between two presses that lead through an app's list of channels, where nobody knows how fast that is.
 const BETWEEN_STEPS: Duration = Duration::from_millis(350);
+/// The same for iMPlayer: it kept up with thirty in a row at this, and at less.
+const BETWEEN_FAST_STEPS: Duration = Duration::from_millis(200);
+/// So long its list has to open, and half as much again. Presses that come sooner are lost.
+const LIST_OPENS: Duration = Duration::from_millis(1500);
 /// How often a box that is not connected is tried meanwhile.
 const HURRY: Duration = Duration::from_secs(1);
 /// A connection that has died shows it this soon after a link was sent over it.
@@ -185,12 +189,19 @@ impl Driver for AppleTv {
         Some(Box::pin(async move {
             let steps = to.steps.ok_or("Which channel is on now is not known yet")?;
             let arrow = if steps < 0 { HidCommand::Up } else { HidCommand::Down };
-            for key in std::iter::repeat_n(arrow, steps.unsigned_abs() as usize).chain([HidCommand::Select]) {
+            let pause = if to.list == AppList::Unknown { BETWEEN_STEPS } else { BETWEEN_FAST_STEPS };
+            let opens = (to.list == AppList::OpensByBack).then_some((HidCommand::Menu, LIST_OPENS));
+            let arrows = std::iter::repeat_n((arrow, pause), steps.unsigned_abs() as usize);
+            for (key, wait) in opens.into_iter().chain(arrows).chain([(HidCommand::Select, pause)]) {
+                if key == HidCommand::Select && to.list != AppList::Unknown {
+                    // The highlight may still be on its way.
+                    tokio::time::sleep(pause).await;
+                }
                 tv.press(key).map_err(|e| {
                     tracing::warn!("appletv channel {}: {e}", to.number);
                     "Apple TV does not answer".to_string()
                 })?;
-                tokio::time::sleep(BETWEEN_STEPS).await;
+                tokio::time::sleep(wait).await;
             }
             Ok(())
         }))
@@ -843,13 +854,15 @@ mod tests {
     async fn a_channel_is_gone_to_step_by_step() {
         let (tv, credentials) = paired().await;
         let d = driver(&tv, &credentials).await;
-        assert_eq!(d.tune(Tune { number: 5, steps: Some(2) }).unwrap().await, Ok(()));
-        assert_eq!(d.tune(Tune { number: 4, steps: Some(-1) }).unwrap().await, Ok(()));
-        use HidCommand::{Down, Select, Up};
-        eventually("the presses", || tv.presses() == [Down, Down, Select, Up, Select]).await;
-        assert!(d.tune(Tune { number: 5, steps: None }).unwrap().await.is_err(), "there is no way to count from");
-        assert_eq!(tv.presses().len(), 5);
-        assert!(AppleTv::at(None, None).tune(Tune { number: 5, steps: Some(2) }).is_none(), "there is no box yet");
+        let began = std::time::Instant::now();
+        assert_eq!(d.tune(Tune { number: 5, steps: Some(2), list: AppList::OpensByBack }).unwrap().await, Ok(()));
+        assert!(began.elapsed() > LIST_OPENS, "the list has to be there first");
+        assert_eq!(d.tune(Tune { number: 4, steps: Some(-1), list: AppList::Up }).unwrap().await, Ok(()));
+        use HidCommand::{Down, Menu, Select, Up};
+        eventually("the presses", || tv.presses() == [Menu, Down, Down, Select, Up, Select]).await;
+        assert!(d.tune(Tune { number: 5, steps: None, list: AppList::OpensByBack }).unwrap().await.is_err(), "there is no way to count from");
+        assert_eq!(tv.presses().len(), 6);
+        assert!(AppleTv::at(None, None).tune(Tune { number: 5, steps: Some(2), list: AppList::Unknown }).is_none(), "there is no box yet");
     }
 
     #[tokio::test]

@@ -897,9 +897,9 @@ mod tests {
     async fn a_channel_is_typed_digit_by_digit() {
         let (tv, credentials) = paired().await;
         let d = driver(&tv, &credentials).await;
-        assert_eq!(d.tune(Tune { number: 120, steps: None }).unwrap().await, Ok(()));
+        assert_eq!(d.tune(Tune { number: 120, steps: None, list: AppList::Unknown }).unwrap().await, Ok(()));
         keys_reach(&tv, &[(KeyCode::Num1, Direction::Short), (KeyCode::Num2, Direction::Short), (KeyCode::Num0, Direction::Short)]).await;
-        assert!(AndroidTv::at(&SPEC, None, None, false).tune(Tune { number: 1, steps: None }).is_none(), "there is no box yet");
+        assert!(AndroidTv::at(&SPEC, None, None, false).tune(Tune { number: 1, steps: None, list: AppList::Unknown }).is_none(), "there is no box yet");
     }
 
     #[tokio::test]
@@ -907,19 +907,19 @@ mod tests {
         let (tv, adb, d) = debugging(&SHIELD, FakeUser::Allows).await;
         let_in(&d, &adb).await;
         for number in [120, 7] {
-            assert_eq!(d.tune(Tune { number, steps: None }).unwrap().await, Ok(()));
+            assert_eq!(d.tune(Tune { number, steps: None, list: AppList::Unknown }).unwrap().await, Ok(()));
         }
         assert_eq!(adb.typed(), ["1 2 0", "7"], "each at once");
         // The connection the remote had before it slept is not typed into, and no number is typed twice.
         adb.hang_up();
-        assert_eq!(d.tune(Tune { number: 11, steps: None }).unwrap().await, Ok(()));
+        assert_eq!(d.tune(Tune { number: 11, steps: None, list: AppList::Unknown }).unwrap().await, Ok(()));
         assert_eq!((adb.typed().len(), adb.typed()[2].as_str()), (3, "1 1"));
         assert!(tv.keys().is_empty(), "nothing goes the other way");
 
         // Where it is not allowed, that is the only one there is.
         let (tv, adb, d) = debugging(&SHIELD, FakeUser::Refuses).await;
         until(&mut d.reached.as_ref().unwrap().adb.as_ref().unwrap().access(), |a| *a == Access::Denied).await;
-        assert_eq!(d.tune(Tune { number: 3, steps: None }).unwrap().await, Ok(()));
+        assert_eq!(d.tune(Tune { number: 3, steps: None, list: AppList::Unknown }).unwrap().await, Ok(()));
         keys_reach(&tv, &[(KeyCode::Num3, Direction::Short)]).await;
         assert!(adb.typed().is_empty());
     }
