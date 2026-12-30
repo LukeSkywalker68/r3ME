@@ -6,11 +6,11 @@ use crate::api::{Api, Error, DEVICE_NAME, TIMEOUT};
 use crate::lan::{AtHome, Find, Lan};
 use shelf::need::{Busy, Count, Need};
 use crate::roster::{Known, Listed, Roster};
-use crate::wire::{Snapshot, Whose};
+use crate::wire::{LiveViewer, Snapshot, Whose};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::watch;
 
 /// How long the server holds a poll while nothing changes; it takes 15 s at most.
@@ -26,6 +26,10 @@ const UNABLE: Duration = Duration::from_secs(300);
 /// How long after one that was missing, or after a failure, the household's playback is read again.
 const MISSED: Duration = Duration::from_secs(3);
 const LATER: Duration = Duration::from_secs(20);
+/// How often the server is asked for the live channels that are watched, while a TV says it plays nothing.
+const LIVE_EVERY: Duration = Duration::from_secs(5);
+/// What was watched so long ago is hardly watched still.
+const LIVE_OLD: Duration = Duration::from_secs(600);
 
 /// How the last poll went.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -57,7 +61,9 @@ impl Follower {
         let (listed, link) = (Arc::new(watch::channel(None).0), Arc::<watch::Sender<Link>>::default());
         let (roster_tx, roster) = watch::channel(None);
         let (known_tx, known) = watch::channel(Known::new());
-        tokio::spawn(join(api.clone(), listed.subscribe(), lan.tvs(), known, roster_tx));
+        let ((live_tx, live), (quiet_tx, quiet)) = (watch::channel(Vec::new()), watch::channel(None));
+        tokio::spawn(join(api.clone(), listed.subscribe(), lan.tvs(), known, live, quiet_tx, roster_tx));
+        tokio::spawn(watch_live(api.clone(), need.watch(), quiet, live_tx));
         tokio::spawn(tell_apart(api.clone(), lan.tvs(), known_tx));
         tokio::spawn(Poll { api: api.clone(), listed: listed.clone(), link: link.clone() }.run(need.watch()));
         Self { api, lan, listed, roster, link, need }
@@ -107,10 +113,16 @@ async fn sync(api: &Api, revision: i64, wait: Duration) -> crate::Result<Snapsho
     api.post("/playback/remote/sync", &me, TIMEOUT + wait).await
 }
 
-/// Makes one roster of what the server lists and of the TVs at home, whenever either changes.
-async fn join(api: Api, mut listed: watch::Receiver<Option<Listed>>, mut tvs: watch::Receiver<Vec<AtHome>>, mut known: watch::Receiver<Known>, roster: watch::Sender<Option<Roster>>) {
+/// Makes one roster of what the server lists, of the TVs at home and of the live channels watched, whenever one of them
+/// changes. `quiet` is told whether a TV says it plays nothing.
+async fn join(api: Api, mut listed: watch::Receiver<Option<Listed>>, mut tvs: watch::Receiver<Vec<AtHome>>, mut known: watch::Receiver<Known>, mut live: watch::Receiver<Vec<LiveViewer>>, quiet: watch::Sender<Option<bool>>, roster: watch::Sender<Option<Roster>>) {
     loop {
-        let now = Roster::of(listed.borrow_and_update().clone(), tvs.borrow_and_update().clone(), api.acting().whose(), &known.borrow_and_update());
+        let mut now = Roster::of(listed.borrow_and_update().clone(), tvs.borrow_and_update().clone(), api.acting().whose(), &known.borrow_and_update());
+        let is_quiet = now.as_ref().and_then(Roster::has_quiet_tv);
+        quiet.send_if_modified(|q| std::mem::replace(q, is_quiet) != is_quiet);
+        if let Some(now) = &mut now {
+            now.tune_in(&live.borrow_and_update());
+        }
         roster.send_if_modified(|r| {
             let news = now.is_some() || r.is_some();
             *r = now;
@@ -120,10 +132,62 @@ async fn join(api: Api, mut listed: watch::Receiver<Option<Listed>>, mut tvs: wa
             r = listed.changed() => r.is_ok(),
             r = tvs.changed() => r.is_ok(),
             r = known.changed() => r.is_ok(),
+            r = live.changed() => r.is_ok(),
             () = roster.closed() => false,
         };
         if !more {
             return;
+        }
+    }
+}
+
+/// Asks the server which live channels are watched, while somebody looks and a TV says that it plays nothing.
+async fn watch_live(api: Api, mut need: watch::Receiver<Count>, mut quiet: watch::Receiver<Option<bool>>, live: watch::Sender<Vec<LiveViewer>>) {
+    let (mut me, mut failures) = (None, 0);
+    // By the clock on the wall: the other one stands still while the remote sleeps.
+    let (mut heard, mut next) = (SystemTime::now(), Instant::now());
+    loop {
+        let (looks, is_quiet) = (need.borrow_and_update().any() && !need.borrow().only_looks(), *quiet.borrow_and_update());
+        // What was on as the remote was put down is there again as it is taken up, until the server has answered.
+        if is_quiet == Some(false) || looks && heard.elapsed().is_ok_and(|ago| ago > LIVE_OLD) {
+            live.send_if_modified(|all| !std::mem::take(all).is_empty());
+        }
+        let asks = looks && is_quiet == Some(true);
+        if asks && Instant::now() >= next {
+            let answer = async {
+                if me.is_none() {
+                    me = Some(api.account().await?);
+                }
+                api.live(me.as_ref().expect("just read")).await
+            };
+            let answer = tokio::select! {
+                answer = answer => answer,
+                () = live.closed() => return,
+            };
+            let now = match answer {
+                Ok(now) => {
+                    (failures, next) = (0, Instant::now() + LIVE_EVERY);
+                    Some(now)
+                }
+                Err(e) => {
+                    tracing::info!("silo: the live channels: {e}");
+                    failures += 1;
+                    next = Instant::now() + if e.is_unable() { UNABLE } else { LATER };
+                    // It may be another account's, or an administrator's, by the next time.
+                    me = None;
+                    (e.is_unable() || failures >= FORGET_AFTER).then(Vec::new)
+                }
+            };
+            if let Some(now) = now {
+                heard = SystemTime::now();
+                live.send_if_modified(|all| std::mem::replace(all, now.clone()) != now);
+            }
+            continue;
+        }
+        tokio::select! {
+            () = tokio::time::sleep_until(next.into()), if asks => {}
+            r = need.changed() => if r.is_err() { return },
+            r = quiet.changed() => if r.is_err() { return },
         }
     }
 }

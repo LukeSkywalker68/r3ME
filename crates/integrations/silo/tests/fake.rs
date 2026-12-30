@@ -6,7 +6,7 @@ use r3cui_sdk::testing::{entry, until};
 use silo::driver::{field, Silo, SPEC};
 use silo::lan::testing::FakeTv;
 use silo::testing::{FakeSilo, Film, Shelf, FILMS, IDENTITY, REFRESH, TV};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::watch;
@@ -260,6 +260,7 @@ struct Shield {
     /// Its Silo opens, and makes nothing of the title in a link.
     only_opens: bool,
     links: Mutex<Vec<String>>,
+    pressed: Mutex<Vec<RemoteKey>>,
 }
 
 const SHIELD: &str = "Nvidia Shield";
@@ -271,6 +272,11 @@ fn a_box(name: &str, address: &str, watched: bool) -> LinkBox {
 impl Links for Shield {
     fn boxes(&self) -> Vec<LinkBox> {
         self.boxes.clone()
+    }
+
+    fn press(&self, _: &str, key: RemoteKey) -> bool {
+        self.pressed.lock().unwrap().push(key);
+        true
     }
 
     fn open(&self, id: &str, link: &str) -> Option<Answer<()>> {
@@ -304,7 +310,7 @@ impl Shield {
 }
 
 fn boxes(fake: &FakeSilo, silo: &Silo, tv: Option<&FakeTv>, boxes: Vec<LinkBox>) -> Arc<Shield> {
-    let shield = Arc::new(Shield { fake: fake.clone(), tv: tv.cloned(), boxes, only_opens: false, links: Mutex::default() });
+    let shield = Arc::new(Shield { fake: fake.clone(), tv: tv.cloned(), boxes, only_opens: false, links: Mutex::default(), pressed: Mutex::default() });
     silo.links(shield.clone());
     shield
 }
@@ -624,6 +630,102 @@ async fn what_the_server_says_nothing_of_goes_by_the_tvs_own_words() {
     assert_eq!((m.title.as_str(), m.subtitle.as_str()), ("On the TV", "The news at eight"));
 }
 
+/// One of the account's profiles in front of a live channel on an Apple TV.
+fn watches(profile: (&str, &str), programme: &str) -> Value {
+    json!({ "session_id": format!("live-{}", profile.0), "user_id": "7", "profile_id": profile.0, "profile_name": profile.1, "state": "ready", "paused": false, "channel_id": "c5", "channel_name": "Harbour One", "channel_number": "5", "channel_logo_url": "/api/v2/tv/channel-logos/c5/abc?sig=1", "program_title": programme, "device_platform": "tvOS" })
+}
+
+/// Silo on a TV says that it plays nothing while it shows a live channel. The server knows, and tells an administrator.
+#[tokio::test]
+async fn a_live_channel_is_shown_as_the_server_has_it() {
+    let (fake, tv) = (FakeSilo::start().await, FakeTv::start(TV, IDENTITY).await);
+    let of_another = |mut v: Value| {
+        (v["user_id"], v["session_id"], v["channel_name"]) = (json!("8"), json!("live-8"), json!("Somebody else's"));
+        v
+    };
+    fake.live(vec![of_another(watches(("p9", "Mia"), "")), watches(("p1", "Luke"), "The news at eight")]);
+    let (silo, ui, mut stage) = shown_with(&fake, std::slice::from_ref(&tv), &[]).await;
+    let on = boxes(&fake, &silo, Some(&tv), vec![a_box(TV, "127.0.0.1", true)]);
+    let m = until(&mut stage, |s| s.media.is_some()).await.media.unwrap();
+    assert_eq!((m.title.as_str(), m.subtitle.as_str(), m.paused, m.seekable, m.viewer.as_str()), ("The news at eight", "5 · Harbour One", false, false, ""));
+    assert_eq!((m.poster, m.poster_is_logo), (format!("{}/api/v2/tv/channel-logos/c5/abc?sig=1", fake.address()), true));
+    assert_eq!(fake.called("/catalog/items/c5"), 0, "it is no title of the library");
+
+    // The keys go to the TV itself, but for those that lead to the library.
+    press(&silo, &[RemoteKey::Select, RemoteKey::ChannelUp]);
+    eventually("the keys", || *on.pressed.lock().unwrap() == [RemoteKey::Select, RemoteKey::ChannelUp]).await;
+    ui.send(UiIntent::PlayPause);
+    eventually("the button on the screen", || *on.pressed.lock().unwrap() == [RemoteKey::Select, RemoteKey::ChannelUp, RemoteKey::PlayPause]).await;
+    assert_eq!(fake.called("/playback/remote/operations"), 0);
+    press(&silo, &[RemoteKey::Back]);
+    until(&mut stage, |s| s.library.is_some()).await;
+    press(&silo, &[RemoteKey::Menu]);
+    until(&mut stage, |s| s.library.is_none()).await;
+
+    // As the remote is put down and taken up again, it is there at once, and nobody is asked more often for it.
+    let asked = fake.called("/admin/tv/streams");
+    ui.send(UiIntent::Shown(false));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    press(&silo, &[RemoteKey::Up; 6]);
+    ui.send(UiIntent::Shown(true));
+    for _ in 0..20 {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert!(stage.borrow().library.is_none() && stage.borrow().media.as_ref().is_some_and(|m| m.title == "The news at eight"));
+    }
+    assert!(fake.called("/admin/tv/streams") <= asked + 1);
+    assert_eq!(fake.called("/account/me"), 2, "once for whom the remote is, and once for this");
+
+    // The next programme has no name in the guide, and then a film is started on the TV.
+    fake.live(vec![watches(("p1", "Luke"), "")]);
+    let m = until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.title == "Harbour One")).await.media.unwrap();
+    assert_eq!(m.subtitle, "Channel 5");
+    tv.play("s1", "film-2", 60.0);
+    until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.title == "A002")).await;
+    fake.live(vec![]);
+    tv.stop();
+    until(&mut stage, |s| s.media.is_none() && s.library.is_some()).await;
+}
+
+/// Its keys are those of the box it is, and of no other one that is in front of the user.
+#[tokio::test]
+async fn the_keys_for_a_live_channel_go_to_the_tv_that_shows_it() {
+    for (address, goes) in [("127.0.0.1", true), ("127.0.0.9", false)] {
+        let (fake, tv) = (FakeSilo::start().await, FakeTv::start(TV, IDENTITY).await);
+        fake.live(vec![watches(("p1", "Luke"), "The news at eight")]);
+        let (silo, _ui, mut stage) = shown_with(&fake, std::slice::from_ref(&tv), &[(field::TV, TV)]).await;
+        let on = boxes(&fake, &silo, Some(&tv), vec![a_box("Bedroom", address, true)]);
+        // Until the TV itself is found, it is only known by its name.
+        until(&mut stage, |s| s.media.as_ref().is_some_and(|m| m.on.as_ref().is_some_and(|on| on.address == "127.0.0.1"))).await;
+        press(&silo, &[RemoteKey::Right]);
+        if goes {
+            eventually("the key", || *on.pressed.lock().unwrap() == [RemoteKey::Right]).await;
+        } else {
+            until(&mut stage, |s| s.library.is_some()).await;
+            press(&silo, &[RemoteKey::PlayPause]);
+            until(&mut stage, |s| notice(s) == format!("There is no input for {TV}")).await;
+            assert!(on.pressed.lock().unwrap().is_empty());
+        }
+    }
+}
+
+#[tokio::test]
+async fn whose_live_channel_it_is_is_said_and_who_is_no_administrator_is_told_nothing() {
+    let (fake, tv) = (FakeSilo::start().await, FakeTv::start(TV, IDENTITY).await);
+    // On a profile that is not the remote's: the server does not list that TV.
+    fake.tv_on(false);
+    fake.live(vec![watches(("p2", "Kids"), "Cartoons")]);
+    let (_silo, _ui, mut stage) = shown_with(&fake, std::slice::from_ref(&tv), &[]).await;
+    assert_eq!(until(&mut stage, |s| s.media.is_some()).await.media.unwrap().viewer, "Kids");
+    let (_silo, _ui, stage) = shown_with(&fake, std::slice::from_ref(&tv), &[(VIEWER, "Luke")]).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(stage.borrow().media.is_none(), "somebody else was asked for");
+
+    let fake = FakeSilo::start().await;
+    let (_silo, _ui, stage) = shown_with(&fake, std::slice::from_ref(&tv), &[]).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!((stage.borrow().media.is_none(), fake.called("/admin/tv/streams")), (true, 0));
+}
+
 #[tokio::test]
 async fn a_tv_on_another_profile_is_lent_the_remotes() {
     let (fake, tv) = (FakeSilo::start().await, FakeTv::start("SHIELD", IDENTITY).await);
@@ -704,7 +806,7 @@ async fn where_the_link_only_opens_silo_the_title_is_started_there_directly() {
     tv.on_profile("p1");
     tv.close();
     let (silo, ui, mut stage) = shown_with(&fake, std::slice::from_ref(&tv), &[]).await;
-    let shield = Arc::new(Shield { fake: fake.clone(), tv: Some(tv.clone()), boxes: vec![a_box(SHIELD, "127.0.0.1", true)], only_opens: true, links: Mutex::default() });
+    let shield = Arc::new(Shield { fake: fake.clone(), tv: Some(tv.clone()), boxes: vec![a_box(SHIELD, "127.0.0.1", true)], only_opens: true, links: Mutex::default(), pressed: Mutex::default() });
     silo.links(shield.clone());
     touch_film(&ui, &mut stage, 3).await;
     let started = tokio::time::timeout(Duration::from_secs(20), stage.wait_for(|s| s.media.as_ref().is_some_and(|m| m.title == "A003"))).await;

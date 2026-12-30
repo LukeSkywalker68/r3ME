@@ -346,6 +346,11 @@ Good to know:
   on it.
 - **On the same network as the TV**, the remote finds every Apple TV and Android TV that has Silo open, and talks to it
   directly, as Silo's own phone apps do. Audio and subtitles switch while the title plays on, and Next skips an intro.
+- **A live channel** watched in Silo on a TV is on Now Playing too: what is on, the channel and its logo. Silo on the TV says
+  nothing of it, so the remote asks your server, which tells only an administrator: sign in with such an account, whose first
+  profile has no PIN or is the one the remote uses. The server does not say which TV it is on. Where the remote sees two
+  that it could be, such as two Apple TVs on the same profile, it shows nothing. Meanwhile the keys are those of the TV itself, if its box
+  has an integration here, and Back opens the library.
 - **Any profile will do** on such a TV. One that is on another profile than the remote borrows the remote's for the title, so
   that it goes on where you left it, and gives it back afterwards.
 - **Silo can be closed on the TV** if the remote also has its box. Picking the input then wakes the box and opens Silo, and a tap

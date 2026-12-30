@@ -2,7 +2,7 @@
 //! profile they are on. Which one the remote is about, what it plays, and whose playback that is.
 
 use crate::lan::AtHome;
-use crate::wire::{Device, Snapshot, Whose};
+use crate::wire::{Device, LiveViewer, Snapshot, Whose};
 use r3cui_sdk::spot::Spot;
 use std::collections::HashMap;
 use std::time::Instant;
@@ -125,6 +125,40 @@ impl Roster {
         Some(Self { snapshot, at, home, me: own })
     }
 
+    /// Whether a TV with Silo open says that it plays nothing. It says so too while it shows a live channel. `None` while no TV
+    /// is known.
+    pub fn has_quiet_tv(&self) -> Option<bool> {
+        self.others().filter(|d| d.is_tv()).map(|d| !d.plays()).reduce(|a, b| a || b)
+    }
+
+    /// Puts the live channels on the TVs that show them, as far as that can be told: the server names the kind of a TV and who
+    /// watches, and not which one it is. So where either could be another one, nothing is said.
+    pub fn tune_in(&mut self, viewers: &[LiveViewer]) {
+        // One on the server's list is on the remote's profile, and its kind is known. Of any other neither is.
+        let listed = |d: &Device, v: &LiveViewer, me: &Whose| d.is_listed() && d.platform == v.platform() && matches!(me, Whose::Of(id, _) if *id == v.profile_id);
+        let unlisted = |d: &Device, v: &LiveViewer, _: &Whose| !d.is_listed() && matches!(v.platform().as_str(), "tvos" | "android_tv" | "roku");
+        let mut left: Vec<&LiveViewer> = viewers.iter().collect();
+        for fits in [&listed as &dyn Fn(&Device, &LiveViewer, &Whose) -> bool, &unlisted] {
+            let (own, me) = (self.snapshot.self_id.clone(), self.me.clone());
+            let mut quiet: Vec<&mut Device> = self.snapshot.devices.iter_mut().filter(|d| (!d.is_listed() || d.id != own) && d.is_tv() && !d.plays()).collect();
+            let one = |mut all: Vec<usize>| all.pop().filter(|_| all.is_empty());
+            let pairs: Vec<(usize, usize)> = (0..quiet.len())
+                .filter_map(|d| {
+                    let v = one((0..left.len()).filter(|v| fits(quiet[d], left[*v], &me)).collect())?;
+                    one((0..quiet.len()).filter(|d| fits(quiet[*d], left[v], &me)).collect()).map(|d| (d, v))
+                })
+                .collect();
+            for (d, v) in &pairs {
+                let (device, v) = (&mut *quiet[*d], left[*v]);
+                (device.session_id, device.content_id, device.paused) = (v.session_id.clone(), v.channel_id.clone(), v.paused);
+                device.whose = Whose::Of(v.profile_id.clone(), v.profile_name.clone());
+                device.live = Some(v.clone());
+            }
+            // Who may be in front of one of those is in front of none of the others.
+            left = left.iter().enumerate().filter(|(_, v)| !quiet.iter().any(|d| d.live.as_ref() == Some(v) || fits(d, v, &me))).map(|(_, v)| *v).collect();
+        }
+    }
+
     /// Whether it is the playback of the profile wanted: named in the setup, or else the remote's own.
     pub fn is_ours(&self, device: &Device, choice: &Choice) -> bool {
         let started = choice.started.as_ref().is_some_and(|(on, title)| device.is_called(on) && device.content_id == *title);
@@ -219,6 +253,39 @@ mod tests {
 
     fn name(d: Option<&Device>) -> Option<&str> {
         d.map(|d| d.name.as_str())
+    }
+
+    #[test]
+    fn a_live_channel_is_put_on_the_tv_it_is_watched_on_or_on_none() {
+        let by = |session: &str, on: &str, profile: &str| LiveViewer { session_id: session.into(), channel_id: "c1".into(), profile_id: profile.into(), profile_name: profile.into(), device_platform: on.into(), ..Default::default() };
+        let viewer = |session: &str, on: &str| by(session, on, "p1");
+        let shows = |devices: Vec<Device>, viewers: &[LiveViewer]| {
+            let mut roster = roster(devices);
+            roster.tune_in(viewers);
+            let shown: Vec<(String, String)> = roster.others().filter(|d| d.live.is_some()).map(|d| (d.name.clone(), d.session_id.clone())).collect();
+            shown
+        };
+        let on = |name: &str, session: &str| (name.to_string(), session.to_string());
+        let (den, attic) = (|| device("Den", "tvos", false), || device("Attic", "android_tv", false));
+        // One the server does not list is only known to be a TV.
+        let unlisted = |name: &str| Device { home: Some("192.168.1.9:4000".parse().unwrap()), id: String::new(), ..device(name, "", false) };
+        assert_eq!(shows(vec![den(), attic()], &[viewer("s1", "tvOS")]), [on("Den", "s1")]);
+        assert_eq!(shows(vec![den(), attic()], &[viewer("s1", "tvOS"), viewer("s2", "android-tv")]), [on("Den", "s1"), on("Attic", "s2")]);
+        assert_eq!(shows(vec![unlisted("Hall")], &[by("s1", "tvOS", "p2")]), [on("Hall", "s1")]);
+        assert_eq!(shows(vec![den(), unlisted("Hall")], &[viewer("s1", "tvOS")]), [on("Den", "s1")]);
+        assert_eq!(shows(vec![den(), unlisted("Hall")], &[viewer("s1", "tvOS"), by("s2", "tvOS", "p2")]), [on("Den", "s1"), on("Hall", "s2")]);
+        // A phone's or a browser's is on no TV, nor is one on a TV that plays a title.
+        for (devices, session) in [(vec![den()], viewer("s1", "iOS")), (vec![unlisted("Hall")], viewer("s1", "iOS")), (vec![unlisted("Hall")], viewer("s1", "web")), (vec![den()], viewer("s1", "")), (vec![device("Den", "tvos", true)], viewer("s1", "tvOS")), (vec![device("Phone", "ios", false)], viewer("s1", "iOS"))] {
+            assert_eq!(shows(devices, std::slice::from_ref(&session)), [], "{session:?}");
+        }
+        // Which of two it is cannot be told, nor whose of two; and somebody else's is not on a TV of the remote's profile.
+        assert_eq!(shows(vec![den(), device("Hall", "tvos", false)], &[viewer("s1", "tvOS")]), []);
+        assert_eq!(shows(vec![den(), device("Hall", "tvos", false), unlisted("Loft")], &[viewer("s1", "tvOS")]), []);
+        assert_eq!(shows(vec![den()], &[viewer("s1", "tvOS"), viewer("s2", "tvOS")]), []);
+        assert_eq!(shows(vec![unlisted("Hall")], &[by("s1", "tvOS", "p2"), viewer("s2", "tvOS")]), []);
+        assert_eq!(shows(vec![den()], &[by("s1", "tvOS", "p2")]), []);
+        assert_eq!(shows(vec![den()], &[by("s1", "tvOS", "p2"), viewer("s2", "tvOS")]), [on("Den", "s2")]);
+        assert_eq!((roster(vec![]).has_quiet_tv(), roster(vec![den()]).has_quiet_tv(), roster(vec![device("Den", "tvos", true)]).has_quiet_tv()), (None, Some(true), Some(false)));
     }
 
     #[test]

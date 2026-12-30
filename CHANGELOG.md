@@ -3,6 +3,23 @@
 R3ME, the Remote 3 Media Edition, began on 27 December 2026 as a fork of [r3cui](https://github.com/jackhric/r3cui) by jackhric, from its version 0.7.0. This is what changed since then.
 What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
+## 0.20.0 (31 December 2026)
+
+Now Playing for the live channels in Silo, and channel logos that are easier to see.
+
+### Added
+
+- **Silo:** A live channel watched in Silo is on Now Playing: what is on, the channel with its number, and its logo. Silo on the TV says nothing of it, so the remote asks your server. The server tells only an administrator, so sign the remote in with such an account.
+- **Silo:** While a live channel plays, OK, the arrows, Channel Up and Down and the playback keys go to the TV itself, if its box has an integration on the remote. Back opens the library.
+
+### Changed
+
+- **Now Playing:** Channel logos are about a third larger.
+
+### Fixed
+
+- **Now Playing:** There is no large, blurred copy of a channel's logo behind it any more. White logos were hard to see on it.
+
 ## 0.19.4 (30 December 2026)
 
 Changing channels in iMPlayer on an Apple TV goes straight there, and leaves the picture free.

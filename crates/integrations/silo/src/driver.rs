@@ -585,8 +585,12 @@ impl Brain {
             // The keys are Silo's and the screen is not: they act on what plays, so that has to be known.
             self.keys_until = Some((Instant::now() + KEYS_FOLLOW, self.player.follower.busy()));
         }
-        if self.playing().is_some() && !self.in_library() {
+        if let Some(now) = self.playing().filter(|_| !self.in_library()) {
             return match key {
+                // A live channel is gone about on the TV itself. Without a box for that, there is the library.
+                key if now.device.live.is_some() && !matches!(key, RemoteKey::Back | RemoteKey::Menu | RemoteKey::Home) => {
+                    self.browsing |= !self.player.press(&now.device, key);
+                }
                 RemoteKey::Select | RemoteKey::PlayPause => self.play_pause(),
                 RemoteKey::Left => self.seek_by(-STEP),
                 RemoteKey::Right => self.seek_by(STEP),
@@ -875,8 +879,18 @@ impl Brain {
         true
     }
 
+    /// For a live channel, which Silo takes no command for.
+    fn tell_the_box(&mut self, device: &Device, key: RemoteKey) {
+        if !self.player.press(device, key) {
+            self.say(format!("There is no input for {}", device.name), false);
+        }
+    }
+
     fn play_pause(&mut self) {
         if let Some(now) = self.playing() {
+            if now.device.live.is_some() {
+                return self.tell_the_box(&now.device, RemoteKey::PlayPause);
+            }
             let action = if now.device.paused { "play" } else { "pause" };
             self.control(now, action, None);
         }
@@ -884,6 +898,9 @@ impl Brain {
 
     fn stop(&mut self) {
         if let Some(now) = self.playing() {
+            if now.device.live.is_some() {
+                return self.tell_the_box(&now.device, RemoteKey::Stop);
+            }
             self.control(now, "stop_all", None);
         }
     }
@@ -1053,6 +1070,9 @@ impl Brain {
             self.details = None;
         } else if self.details.as_ref().is_none_or(|(id, _)| id != content) {
             self.details = Some((content.to_string(), None));
+            if device.is_some_and(|d| d.live.is_some()) {
+                return;
+            }
             let (api, id) = (self.player.api.clone(), content.to_string());
             self.beside(async move {
                 let item = catalog::details(&api, &id).await;
@@ -1067,6 +1087,10 @@ impl Brain {
     }
 
     fn media(&self, now: &Now) -> Option<Media> {
+        if let Some(live) = &now.device.live {
+            let viewer = if let (Whose::Of(_, name), false) = (&now.device.whose, now.is_ours) { name.clone() } else { String::new() };
+            return Some(Media { on: Some(self.player.spot_of(&now.device)), viewer, ..entry::live(live) });
+        }
         let (_, Some(item)) = self.details.as_ref()? else { return None };
         let position = self.seek.as_ref().map_or((now.device.position, now.at), |s| (s.to, Instant::now()));
         let mut media = media_of(item, &now.device, now.file(item), position);

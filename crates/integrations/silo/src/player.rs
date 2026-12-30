@@ -11,7 +11,7 @@ use crate::lan::start::{self, Challenge, Failed};
 use crate::lan::{discover::Transport, link::Tv, AtHome};
 use crate::roster::{Choice, Roster};
 use crate::wire::{Device, DeviceRequest, Item, Operation, OperationRequest, Snapshot};
-use r3cui_sdk::api::{LinkBox, Links};
+use r3cui_sdk::api::{LinkBox, Links, RemoteKey};
 use r3cui_sdk::infrared::Answer;
 use r3cui_sdk::spot::{share_a_word, Spot};
 use serde_json::{json, Value};
@@ -153,7 +153,8 @@ impl Player {
             Err(why) if !item.versions.is_empty() => return self.open(start, choice, why, say).await,
             Err(why) => return Err(why),
         };
-        if target.plays() {
+        // A live channel is no playback that the server could stop.
+        if target.plays() && target.live.is_none() {
             self.control(&target, "stop_all", None).await.map_err(|e| e.to_string())?;
             self.until(STOP_WITHIN, |r| r.device(&target.id).is_none_or(|d| !d.plays())).await.ok_or_else(|| format!("{} did not stop", target.name))?;
             tokio::time::sleep(SETTLE).await;
@@ -217,6 +218,16 @@ impl Player {
         let watched = links.boxes().into_iter().find(|b| b.watched)?;
         let in_front = is_in_front(links.as_ref(), &watched);
         Some((watched, in_front))
+    }
+
+    /// Presses a key of the box that `device` is, for what Silo takes no command for. `false` where that is none here.
+    pub(crate) fn press(&self, device: &Device, key: RemoteKey) -> bool {
+        let (at, links) = (self.spot_of(device), self.links.lock().unwrap().clone());
+        links.is_some_and(|links| {
+            let mut these = links.boxes().into_iter().filter(|b| b.spot().is(&at));
+            let on = these.next().filter(|_| these.next().is_none());
+            on.is_some_and(|on| links.press(&on.id, key))
+        })
     }
 
     /// The box that Silo's setup names, when the user sits in front of another one.

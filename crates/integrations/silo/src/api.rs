@@ -2,7 +2,7 @@
 //! from the refresh token, which itself is renewed with it: `renewed` hands the newest one out to be kept, since a
 //! login session nobody renews ends after a month.
 
-use crate::wire::{Capabilities, HouseholdSession, Page, Tokens, Whose};
+use crate::wire::{Account, Capabilities, HouseholdSession, LiveStreams, LiveViewer, Page, Tokens, Whose};
 use base64::Engine as _;
 use r3cui_sdk::api::Paired;
 use serde::de::DeserializeOwned;
@@ -206,6 +206,23 @@ impl Api {
         let refused = || Error::Refused { status: 403, kind: "permission_denied".into(), detail: "The first profile has a PIN".into(), wait: None };
         let manager = self.acting().manager.ok_or_else(refused)?;
         Ok(self.signed::<Page<HouseholdSession>>("GET", "/profiles/household/sessions", Body::None, TIMEOUT, Some(manager)).await?.items)
+    }
+
+    pub async fn account(&self) -> Result<Account> {
+        self.get("/account/me", &[]).await
+    }
+
+    /// Who of the account `me`, which is the one signed in, watches a live channel now. Only an administrator is told, and only
+    /// as the household's first profile.
+    pub async fn live(&self, me: &Account) -> Result<Vec<LiveViewer>> {
+        let refused = |detail: &str| Error::Refused { status: 403, kind: "permission_denied".into(), detail: detail.into(), wait: None };
+        let manager = self.acting().manager.ok_or_else(|| refused("The first profile has a PIN"))?;
+        if me.role != "admin" {
+            return Err(refused("Only an administrator is told"));
+        }
+        let all = self.signed::<LiveStreams>("GET", "/admin/tv/streams", Body::None, TIMEOUT, Some(manager)).await?.viewers;
+        let ours = all.into_iter().filter(|v| v.user_id == me.id && v.state != "ended" && !v.session_id.is_empty());
+        Ok(ours.map(|v| LiveViewer { channel_logo_url: self.link(&v.channel_logo_url), ..v }).collect())
     }
 
     /// What the server offered when it was last asked, with `look`.

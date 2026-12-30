@@ -777,9 +777,10 @@ impl Session<'_> {
             let artist = found.as_ref().filter(|_| is_nobodys).and_then(|cover| cover.artist.clone()).unwrap_or_default();
             let found = found.filter(|cover| cover.is_sure || !is_cover).and_then(|cover| fetch(&cover.address));
             let (poster, fanart) = (found.or(given), fetch(&fanart));
-            let backdrop = fanart.as_ref().or(poster.as_ref()).map(backdrop_pixels);
-            let tint = poster.as_ref().and_then(vibrant::accent).or(own);
             let is_logo = is_logo && poster.is_some();
+            // A logo is not seen on a copy of itself, least of all a white one.
+            let backdrop = fanart.as_ref().or(poster.as_ref().filter(|_| !is_logo)).map(backdrop_pixels);
+            let tint = poster.as_ref().and_then(vibrant::accent).or(own);
             let poster = poster.as_ref().map(poster_pixels);
             ui(&weak, move |app| {
                 if !is_newest() {

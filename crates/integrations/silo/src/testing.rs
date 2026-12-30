@@ -83,6 +83,9 @@ struct State {
     code_is_for: String,
     /// What the account's profiles play: the session, the profile's id and its name.
     household: Vec<(String, String, String)>,
+    /// Who watches live channels, and whether the account is an administrator's.
+    live: Vec<Value>,
+    admin: bool,
 }
 
 #[derive(Clone)]
@@ -107,7 +110,7 @@ impl FakeSilo {
         all.sort_by_key(|f| f.title.to_lowercase());
         let severance = Film { title: "Severance".into(), year: 2022, rating: 8.7, certificate: "TV-MA".into(), genres: vec!["Drama".into(), "Mystery".into()], plot: "Mark leads a team of office workers whose memories have been surgically divided between their work and personal lives.".into(), ..Default::default() };
         let shelves = [("1", "Movies", "movies"), ("2", "TV Shows", "series"), ("3", "Books", "ebooks")].map(|(id, name, kind)| Shelf { id: id.into(), name: name.into(), kind: kind.into(), picture: String::new() });
-        let state = State { films: all, shows: vec![severance], shelves: shelves.to_vec(), pictures, devices: vec![json!({ "id": "tv", "name": TV, "platform": "tvos" })], since: BTreeMap::new(), operations: vec![], commands: vec![], calls: vec![], approved: false, signed_out: false, access: 0, unsupported: vec![], asleep: false, pin: None, profile: String::new(), parts_fail: false, redis: true, code_sign_in: true, watchlist: 0, busy: None, proof: "proof".into(), heads: vec![], loans: vec![], code_is_for: "remote_playback".into(), household: Vec::new() };
+        let state = State { films: all, shows: vec![severance], shelves: shelves.to_vec(), pictures, devices: vec![json!({ "id": "tv", "name": TV, "platform": "tvos" })], since: BTreeMap::new(), operations: vec![], commands: vec![], calls: vec![], approved: false, signed_out: false, access: 0, unsupported: vec![], asleep: false, pin: None, profile: String::new(), parts_fail: false, redis: true, code_sign_in: true, watchlist: 0, busy: None, proof: "proof".into(), heads: vec![], loans: vec![], code_is_for: "remote_playback".into(), household: Vec::new(), live: Vec::new(), admin: false };
         let this = Self { addr: listener.local_addr()?, state: Arc::new(Mutex::new(state)), revision: Arc::new(watch::channel(1).0) };
         tokio::spawn({
             let this = this.clone();
@@ -179,6 +182,12 @@ impl FakeSilo {
     /// A session of one of the account's profiles.
     pub fn plays_for(&self, session: &str, profile: &str, name: &str) {
         self.state().household.push((session.into(), profile.into(), name.into()));
+    }
+
+    /// From here on the account is an administrator's, and these watch live channels.
+    pub fn live(&self, viewers: Vec<Value>) {
+        let mut s = self.state();
+        (s.live, s.admin) = (viewers, true);
     }
 
     /// The profiles lent to TVs, each time one was.
@@ -356,7 +365,10 @@ impl FakeSilo {
                 s.loans.push(profile);
                 (200, json!({ "status": "approved" }))
             }
-            ("GET", ["account", "me"]) => (200, json!({ "id": "7", "username": "luke", "role": "user" })),
+            ("GET", ["account", "me"]) => (200, json!({ "id": "7", "username": "luke", "role": if self.state().admin { "admin" } else { "user" } })),
+            // For an administrator's first profile alone.
+            ("GET", ["admin", "tv", "streams"]) if !self.state().admin || self.state().profile != "p1" => (403, json!({ "type": "https://siloserver.org/problems/permission_denied", "status": 403, "detail": "Admin access required" })),
+            ("GET", ["admin", "tv", "streams"]) => (200, json!({ "ingests": [], "viewers": self.state().live.clone() })),
             ("POST", ["auth", "refresh"]) => {
                 let s = self.state();
                 if s.signed_out || !body["refresh_token"].as_str().is_some_and(|t| t.starts_with("refresh-")) {

@@ -218,7 +218,7 @@ const LOGO_TILE: (u32, u32) = (240, 180);
 const LOGO_ROOM: (u32, u32) = (232, 164);
 /// The same where it stands for what plays.
 const LOGO_SCREEN: (u32, u32) = (816, 460);
-const LOGO_SCREEN_ROOM: (u32, u32) = (580, 290);
+const LOGO_SCREEN_ROOM: (u32, u32) = (750, 390);
 /// A small logo is not drawn larger than so many times what it is.
 const LOGO_GROWS: u32 = 3;
 
@@ -476,7 +476,7 @@ mod tests {
             let lit = |along: &mut dyn Iterator<Item = (u32, u32)>| along.filter(|(x, y)| screen.get_pixel(*x, *y).0[0] > 200).count() as u32;
             (lit(&mut (0..LOGO_SCREEN.0).map(|x| (x, LOGO_SCREEN.1 / 2))), lit(&mut (0..LOGO_SCREEN.1).map(|y| (LOGO_SCREEN.0 / 2, y))))
         };
-        assert_eq!((on_screen(1000, 100), on_screen(400, 400), on_screen(50, 20)), ((580, 58), (290, 290), (150, 60)));
+        assert_eq!((on_screen(1000, 100), on_screen(400, 400), on_screen(50, 20)), ((750, 75), (390, 390), (150, 60)));
         let wide = Cut::Card.pixels(&edged(1920, 1080));
         assert_eq!((wide.width(), wide.height()), CARD_SIZE);
         assert_eq!([left, middle, right].map(|(x, y)| at(&wide, x, y)), [(0, 0, 255), (255, 0, 0), (0, 0, 255)], "it fills the card, with its edges");

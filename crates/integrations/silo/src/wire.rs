@@ -53,6 +53,41 @@ pub struct Identity {
 #[serde(default)]
 pub struct Account {
     pub id: String,
+    pub role: String,
+}
+
+/// What the server streams of its live channels, as an administrator is told.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct LiveStreams {
+    pub viewers: Vec<LiveViewer>,
+}
+
+/// Somebody who watches a live channel.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct LiveViewer {
+    pub session_id: String,
+    pub user_id: String,
+    pub profile_id: String,
+    pub profile_name: String,
+    pub state: String,
+    pub paused: bool,
+    pub channel_id: String,
+    pub channel_name: String,
+    pub channel_number: String,
+    pub channel_logo_url: String,
+    /// What is on, where the guide has that.
+    pub program_title: String,
+    /// As the app calls it: "tvOS", "android-tv".
+    pub device_platform: String,
+}
+
+impl LiveViewer {
+    /// The kind of device, in the words of `Device::platform`.
+    pub fn platform(&self) -> String {
+        self.device_platform.trim().to_lowercase().replace('-', "_")
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -262,6 +297,9 @@ pub struct Device {
     /// Whose playback it is.
     #[serde(skip)]
     pub whose: Whose,
+    /// The live channel it shows, of which it says nothing itself.
+    #[serde(skip)]
+    pub live: Option<LiveViewer>,
 }
 
 /// Whose playback something is.

@@ -2,8 +2,8 @@
 
 use crate::browser::{Card, Open, Place};
 use crate::labels::{certificate, dotted, length};
-use crate::wire::{Episode, Item, Season, UserData};
-use r3cui_sdk::api::LibraryItem;
+use crate::wire::{Episode, Item, LiveViewer, Season, UserData};
+use r3cui_sdk::api::{LibraryItem, Media};
 
 fn year(y: i32) -> String {
     if y > 0 { y.to_string() } else { String::new() }
@@ -85,6 +85,17 @@ pub fn card(it: &Item) -> Option<Card> {
         }
         _ => return None,
     })
+}
+
+/// A live channel as Now Playing: what is on, over the channel, or the channel alone where the guide has nothing.
+pub fn live(v: &LiveViewer) -> Media {
+    let channel = dotted(&[v.channel_number.clone(), v.channel_name.clone()]);
+    let (title, subtitle) = match (v.program_title.as_str(), v.channel_number.as_str()) {
+        ("", "") => (v.channel_name.clone(), String::new()),
+        ("", number) => (v.channel_name.clone(), format!("Channel {number}")),
+        (programme, _) => (programme.to_string(), channel),
+    };
+    Media { subtitle, paused: v.paused, poster: v.channel_logo_url.clone(), poster_is_logo: !v.channel_logo_url.is_empty(), ..Media::titled(title) }
 }
 
 /// "Season 1 · Episode 4".
