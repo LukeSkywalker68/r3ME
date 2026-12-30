@@ -70,6 +70,8 @@ export component PlayingScreen inherits Rectangle {
     in property <string> viewer;
     // In whichever shape it came: a poster, a square cover, or a wide still.
     in property <image> poster;
+    // It is a logo, with nothing around it: no card is under it either.
+    in property <bool> is-logo;
     // What stands for the picture while there is none: the app that plays it, with its logo if it has one.
     in property <string> app;
     in property <string> app-mark;
@@ -198,10 +200,11 @@ export component PlayingScreen inherits Rectangle {
         y: root.picture-y;
         width: root.picture-w;
         height: root.picture-h;
-        drop-shadow-blur: root.whole && !root.tile ? 28px : 0px;
-        drop-shadow-color: root.whole && !root.tile ? #000000CC : #00000000;
-        drop-shadow-offset-y: root.whole && !root.tile ? 10px : 0px;
-        background: root.tile ? #00000000 : #111;
+        property <bool> card: !root.tile && !(root.is-logo && root.poster.width > 0);
+        drop-shadow-blur: root.whole && self.card ? 28px : 0px;
+        drop-shadow-color: root.whole && self.card ? #000000CC : #00000000;
+        drop-shadow-offset-y: root.whole && self.card ? 10px : 0px;
+        background: self.card ? #111 : #00000000;
         if root.tile: AppTile {
             width: 100%;
             height: 100%;

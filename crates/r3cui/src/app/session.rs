@@ -779,7 +779,7 @@ impl Session<'_> {
             let (poster, fanart) = (found.or(given), fetch(&fanart));
             let backdrop = fanart.as_ref().or(poster.as_ref()).map(backdrop_pixels);
             let tint = poster.as_ref().and_then(vibrant::accent).or(own);
-            let ground = poster.as_ref().filter(|_| is_logo).map(crate::art::ground);
+            let is_logo = is_logo && poster.is_some();
             let poster = poster.as_ref().map(poster_pixels);
             ui(&weak, move |app| {
                 if !is_newest() {
@@ -788,8 +788,7 @@ impl Session<'_> {
                 set_poster_accent(&app, tint);
                 app.global::<Playback>().set_found_artist(artist.into());
                 app.global::<Playback>().set_poster(poster.map(slint::Image::from_rgba8).unwrap_or_default());
-                app.global::<Playback>().set_poster_is_logo(ground.is_some());
-                app.global::<Playback>().set_poster_ground(ground.unwrap_or_default());
+                app.global::<Playback>().set_poster_is_logo(is_logo);
                 app.global::<Playback>().set_backdrop(backdrop.map(slint::Image::from_rgba8).unwrap_or_default());
             });
         });

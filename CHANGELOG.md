@@ -3,6 +3,18 @@
 R3ME, the Remote 3 Media Edition, began on 27 December 2026 as a fork of [r3cui](https://github.com/jackhric/r3cui) by jackhric, from its version 0.7.0. This is what changed since then.
 What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
+## 0.19.1 (30 December 2026)
+
+Channel logos stand by themselves, and three more channels have one.
+
+### Changed
+
+- **Live TV and Local TV:** There is no box behind the logo of a channel any more, neither in Now Playing nor in the list, and it is larger. A dark logo is on a small light plate, as it would not be seen on the dark screen.
+
+### Fixed
+
+- **Live TV and Local TV:** Bilyonaryo News Channel, Congress TV and PRTV Prime have their logos.
+
 ## 0.19.0 (30 December 2026)
 
 The list of channels follows the TV app, and is easier to read.

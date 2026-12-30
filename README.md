@@ -552,7 +552,8 @@ Now Playing shows what is on, how far it is, and the number and name of the chan
 **Logos** come from [tv-logos](https://github.com/tv-logo/tv-logos), a free collection for channels of over fifty countries, and
 from your list where that has none. The remote looks in the country a name begins with, as in `US: HBO`, or else in the one of its
 time zone; **Logos from** sets another. Turn on **The list's own logos first** to have those of your list before the others. The
-remote fetches a country's overview and the logos it shows from GitHub. Your list itself is not sent anywhere.
+remote fetches a country's overview and the logos it shows from GitHub, and a few of them from Wikimedia Commons and Imgur. Your
+list itself is not sent anywhere.
 
 - It knows **iMPlayer** on a Shield, an Android TV or an Apple TV, and **TiviMate** and **IPTVX**. Changing channels was tried with
   iMPlayer on both boxes and with TiviMate on a Shield.
@@ -743,7 +744,9 @@ What was added here learned from:
 - [Stremio](https://github.com/Stremio): its [add-on documentation](https://github.com/Stremio/stremio-addon-sdk) and
   [stremio-core](https://github.com/Stremio/stremio-core), and [Nuvio](https://github.com/NuvioMedia/NuvioTV) by its TV app
 - [Simple Icons](https://simpleicons.org): the logos of the TV apps
-- [tv-logos](https://github.com/tv-logo/tv-logos): the logos of the TV channels, which the remote fetches from there
+- [tv-logos](https://github.com/tv-logo/tv-logos): the logos of the TV channels, which the remote fetches from there. A few that it
+  does not have come from [Wikimedia Commons](https://commons.wikimedia.org) and from the list of
+  [iptv-org](https://github.com/iptv-org/database)
 - [Denon AVR](https://github.com/unfoldedcircle/integration-denonavr), [Android TV](https://github.com/unfoldedcircle/integration-androidtv),
   [Apple TV](https://github.com/unfoldedcircle/integration-appletv) and
   [Global Caché](https://github.com/unfoldedcircle/integration-globalcache) by Unfolded Circle, and

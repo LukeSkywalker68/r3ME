@@ -116,8 +116,7 @@ impl Show {
 /// Fades to a picture. There are two layers, and the lower one is always there whole: the new picture comes in on the upper
 /// one, or on the lower one as the upper one goes.
 fn put_up(app: &AppWindow, picture: Option<LibraryPicture>) {
-    let picture = picture.unwrap_or_else(|| LibraryPicture::clone_from_slice(&DARK, 1, 1));
-    let picture = slint::Image::from_rgb8(picture);
+    let picture = picture.unwrap_or_else(|| LibraryPicture::plain(DARK)).image();
     let g = app.global::<Lib>();
     let over = !g.get_scene_over_shown();
     if over {

@@ -132,8 +132,59 @@ pub(crate) fn poster_pixels(img: &image::DynamicImage) -> Pixels {
 pub(crate) fn is_still(img: &image::DynamicImage) -> bool {
     img.width() * 2 > img.height() * 3
 }
-/// A picture of the library, at the size it is drawn. There are many, so no alpha channel.
-pub(crate) type LibraryPicture = slint::SharedPixelBuffer<slint::Rgb8Pixel>;
+/// A picture of the library, at the size it is drawn. There are many, so only a logo has an alpha channel.
+#[derive(Debug, Clone)]
+pub(crate) enum LibraryPicture {
+    Whole(slint::SharedPixelBuffer<slint::Rgb8Pixel>),
+    Clear(Pixels),
+}
+
+impl LibraryPicture {
+    fn whole(img: &image::RgbImage) -> Self {
+        Self::Whole(slint::SharedPixelBuffer::clone_from_slice(img.as_raw(), img.width(), img.height()))
+    }
+
+    /// Of one colour, a pixel large.
+    pub(crate) fn plain(colour: [u8; 3]) -> Self {
+        Self::whole(&image::RgbImage::from_pixel(1, 1, image::Rgb(colour)))
+    }
+
+    /// How much memory it takes.
+    pub(crate) fn bytes(&self) -> usize {
+        match self {
+            Self::Whole(p) => p.as_bytes().len(),
+            Self::Clear(p) => p.as_bytes().len(),
+        }
+    }
+
+    pub(crate) fn image(self) -> slint::Image {
+        match self {
+            Self::Whole(p) => slint::Image::from_rgb8(p),
+            Self::Clear(p) => slint::Image::from_rgba8(p),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new(width: u32, height: u32) -> Self {
+        Self::Whole(slint::SharedPixelBuffer::new(width, height))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn width(&self) -> u32 {
+        match self {
+            Self::Whole(p) => p.width(),
+            Self::Clear(p) => p.width(),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn height(&self) -> u32 {
+        match self {
+            Self::Whole(p) => p.height(),
+            Self::Clear(p) => p.height(),
+        }
+    }
+}
 
 /// Where in the library a picture goes, which decides its size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -144,7 +195,7 @@ pub(crate) enum Cut {
     Card,
     /// Big, over the cards.
     Scene,
-    /// Whole, on a tile: the logo of a channel.
+    /// Whole, with nothing around it: the logo of a channel.
     Logo,
 }
 
@@ -156,53 +207,73 @@ impl Cut {
             Self::Wall => fill(WALL_POSTER_SIZE),
             Self::Card => whole_on_card(img, fill(CARD_SIZE)),
             Self::Scene => fill(SCENE_SIZE),
-            Self::Logo => logo_on_tile(img, LOGO_TILE, LOGO_ROOM),
+            Self::Logo => return LibraryPicture::Clear(pixels(logo_alone(img, LOGO_TILE, LOGO_ROOM))),
         };
-        slint::SharedPixelBuffer::clone_from_slice(cut.as_raw(), cut.width(), cut.height())
+        LibraryPicture::whole(&cut)
     }
 }
 
-/// The tile a channel's logo stands on, and the room it has there.
+/// The picture a channel's logo is in, and the room it has there.
 const LOGO_TILE: (u32, u32) = (240, 180);
-const LOGO_ROOM: (u32, u32) = (208, 148);
+const LOGO_ROOM: (u32, u32) = (232, 164);
 /// The same where it stands for what plays.
 const LOGO_SCREEN: (u32, u32) = (816, 460);
-const LOGO_SCREEN_ROOM: (u32, u32) = (500, 250);
+const LOGO_SCREEN_ROOM: (u32, u32) = (580, 290);
 /// A small logo is not drawn larger than so many times what it is.
 const LOGO_GROWS: u32 = 3;
 
 /// A channel's logo as the picture of what plays.
 pub(crate) fn logo_on_screen(img: &image::DynamicImage) -> image::DynamicImage {
-    logo_on_tile(img, LOGO_SCREEN, LOGO_SCREEN_ROOM).into()
+    logo_alone(img, LOGO_SCREEN, LOGO_SCREEN_ROOM).into()
 }
 
-/// A picture in small, for a line of text beside it: a logo on a square of its own, or as it is.
+/// A picture in small, for a line of text beside it: a logo in a square, or as it is.
 pub(crate) fn beside_a_line(img: &image::DynamicImage, is_logo: bool) -> Pixels {
     const SIDE: u32 = 132;
     if is_logo {
-        return pixels(image::DynamicImage::from(logo_on_tile(img, (SIDE, SIDE), (SIDE * 5 / 6, SIDE * 5 / 6))).to_rgba8());
+        return pixels(logo_alone(img, (SIDE, SIDE), (SIDE * 5 / 6, SIDE * 5 / 6)));
     }
     pixels(img.resize(SIDE, SIDE, image::imageops::FilterType::Triangle).to_rgba8())
 }
 
-/// The colour such a picture has around its logo.
-pub(crate) fn ground(on_screen: &image::DynamicImage) -> slint::Color {
-    use image::GenericImageView;
-    let [r, g, b, _] = on_screen.get_pixel(0, 0).0;
-    slint::Color::from_rgb_u8(r, g, b)
-}
-
-/// The tile is dark, as the screen is, or light under a logo that would not be seen on that.
-fn logo_on_tile(img: &image::DynamicImage, (w, h): (u32, u32), room: (u32, u32)) -> image::RgbImage {
+/// A logo in the middle, with nothing behind it. One that would not be seen on the dark screen is on a light plate, no larger
+/// than it takes; one that is a picture of its own has its corners rounded.
+fn logo_alone(img: &image::DynamicImage, (w, h): (u32, u32), room: (u32, u32)) -> image::RgbaImage {
     let bare = bare_logo(img);
     let logo = bare.as_ref().unwrap_or(img);
-    let logo = logo.resize(room.0.min(logo.width() * LOGO_GROWS), room.1.min(logo.height() * LOGO_GROWS), image::imageops::FilterType::Triangle).to_rgba8();
-    let seen: Vec<_> = logo.pixels().filter(|p| p.0[3] > 127).collect();
+    let fitted = |clear: u32| {
+        let (w, h) = (room.0 - 2 * clear, room.1 - 2 * clear);
+        logo.resize(w.min(logo.width() * LOGO_GROWS), h.min(logo.height() * LOGO_GROWS), image::imageops::FilterType::Triangle).to_rgba8()
+    };
+    let mut fit = fitted(0);
+    let seen: Vec<_> = fit.pixels().filter(|p| p.0[3] > 127).collect();
     let light = |p: &image::Rgba<u8>| p.0[..3].iter().copied().max().unwrap_or_default();
     let is_dark = bare.is_some() && seen.iter().filter(|p| light(p) < 90).count() * 2 > seen.len();
-    let mut tile = image::RgbaImage::from_pixel(w, h, image::Rgba(if is_dark { [0xE4, 0xE6, 0xE8, 255] } else { [0x1C, 0x1D, 0x20, 255] }));
-    image::imageops::overlay(&mut tile, &logo, ((w - logo.width()) / 2).into(), ((h - logo.height()) / 2).into());
-    image::DynamicImage::from(tile).to_rgb8()
+    let mut all = image::RgbaImage::new(w, h);
+    let put = |all: &mut image::RgbaImage, img: &image::RgbaImage| image::imageops::overlay(all, img, ((w - img.width()) / 2).into(), ((h - img.height()) / 2).into());
+    let clear = room.1 / 12;
+    if is_dark {
+        fit = fitted(clear);
+        let mut plate = image::RgbaImage::from_pixel(fit.width() + 2 * clear, fit.height() + 2 * clear, image::Rgba([0xE4, 0xE6, 0xE8, 255]));
+        round(&mut plate, clear);
+        put(&mut all, &plate);
+    } else if bare.is_none() {
+        round(&mut fit, clear);
+    }
+    put(&mut all, &fit);
+    all
+}
+
+/// Rounds the corners of a picture.
+fn round(img: &mut image::RgbaImage, radius: u32) {
+    let (w, h) = (img.width() as f32, img.height() as f32);
+    let r = (radius as f32).min(w / 2.0).min(h / 2.0);
+    for (x, y, p) in img.enumerate_pixels_mut() {
+        let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
+        let (dx, dy) = ((r - x).max(x - (w - r)).max(0.0), (r - y).max(y - (h - r)).max(0.0));
+        let inside = (r - dx.hypot(dy) + 0.5).clamp(0.0, 1.0);
+        p.0[3] = (f32::from(p.0[3]) * inside) as u8;
+    }
 }
 
 /// How much narrower or wider than a card a picture may be to simply fill it: what that cuts off does not show.
@@ -373,22 +444,29 @@ mod tests {
     #[test]
     fn a_librarys_picture_stands_whole_on_its_card_whatever_its_shape() {
         let at = |p: &LibraryPicture, x: u32, y: u32| {
+            let LibraryPicture::Whole(p) = p else { panic!("it has nothing to see through") };
             let p = p.as_slice()[(y * p.width() + x) as usize];
             (p.r, p.g, p.b)
         };
         let (left, middle, right) = ((3, 59), (105, 59), (206, 59));
-        // A channel's logo is whole on its tile, on a light one where it would not be seen on the dark.
+        // A channel's logo is whole, with nothing around it, or on a light plate where it would not be seen on the dark.
         let logo = |light: u8| {
             let mut img = image::RgbaImage::new(400, 100);
             (0..400).for_each(|x| (30..70).for_each(|y| img.put_pixel(x, y, image::Rgba([light, light, light, 255]))));
-            let tile = Cut::Logo.pixels(&img.into());
-            let at = |x: usize, y: usize| tile.as_slice()[y * tile.width() as usize + x].r;
-            assert_eq!((tile.width(), tile.height()), LOGO_TILE);
-            let (middle, begins) = ((LOGO_TILE.0 as usize / 2, LOGO_TILE.1 as usize / 2), (LOGO_TILE.0 - LOGO_ROOM.0) as usize / 2);
-            (at(2, 2), at(middle.0, middle.1), at(begins + 3, middle.1))
+            let LibraryPicture::Clear(all) = Cut::Logo.pixels(&img.into()) else { panic!("a logo can be seen through") };
+            assert_eq!((all.width(), all.height()), LOGO_TILE);
+            let at = |x: u32, y: u32| Some(all.as_slice()[(y * all.width() + x) as usize]).filter(|p| p.a > 0).map(|p| p.r);
+            let (left, middle) = ((LOGO_TILE.0 - LOGO_ROOM.0) / 2, LOGO_TILE.1 / 2);
+            // In the corner, in the middle, at its left end, and just over it.
+            [at(1, 1), at(LOGO_TILE.0 / 2, middle), at(left + 4, middle), at(LOGO_TILE.0 / 2, middle - 18)]
         };
-        assert_eq!(logo(250), (0x1C, 250, 250));
-        assert_eq!(logo(10), (0xE4, 10, 10));
+        assert_eq!(logo(250), [None, Some(250), Some(250), None]);
+        assert_eq!(logo(10), [None, Some(10), Some(0xE4), Some(0xE4)]);
+        // One that fills its picture has round corners.
+        let LibraryPicture::Clear(full) = Cut::Logo.pixels(&edged(512, 288)) else { panic!("a logo can be seen through") };
+        let alpha = |x: u32, y: u32| full.as_slice()[(y * full.width() + x) as usize].a;
+        let first = (0..LOGO_TILE.1).find(|y| alpha(120, *y) == 255).unwrap();
+        assert_eq!((alpha(4, first), alpha(4, 90), alpha(120, 90)), (0, 255, 255));
         // As the picture of what plays it is whole too, however wide, and a small one is not blown up.
         let on_screen = |w: u32, h: u32| {
             let mut img = image::RgbaImage::from_pixel(w + 120, h + 120, image::Rgba([0, 0, 0, 0]));
@@ -398,7 +476,7 @@ mod tests {
             let lit = |along: &mut dyn Iterator<Item = (u32, u32)>| along.filter(|(x, y)| screen.get_pixel(*x, *y).0[0] > 200).count() as u32;
             (lit(&mut (0..LOGO_SCREEN.0).map(|x| (x, LOGO_SCREEN.1 / 2))), lit(&mut (0..LOGO_SCREEN.1).map(|y| (LOGO_SCREEN.0 / 2, y))))
         };
-        assert_eq!((on_screen(1000, 100), on_screen(400, 400), on_screen(50, 20)), ((500, 50), (250, 250), (150, 60)));
+        assert_eq!((on_screen(1000, 100), on_screen(400, 400), on_screen(50, 20)), ((580, 58), (290, 290), (150, 60)));
         let wide = Cut::Card.pixels(&edged(1920, 1080));
         assert_eq!((wide.width(), wide.height()), CARD_SIZE);
         assert_eq!([left, middle, right].map(|(x, y)| at(&wide, x, y)), [(0, 0, 255), (255, 0, 0), (0, 0, 255)], "it fills the card, with its edges");

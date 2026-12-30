@@ -198,6 +198,16 @@ const ALSO: &[(&str, &str)] = &[
     ("la1", "tve1"),
     ("la2", "tve2"),
 ];
+/// Channels the collection has no logo of, with the folder it would be in and where there is one. As soon as it has one that
+/// goes before.
+const MORE: &[(&str, &str, &str)] = &[
+    ("philippines", "Bilyonaryo News Channel", "https://upload.wikimedia.org/wikipedia/commons/c/ce/BilyonaryoNewsChannel_Logo_-_Black_%282024%29.png"),
+    ("philippines", "Congress TV", "https://i.imgur.com/0wJdri5.png"),
+    ("philippines", "PRTV Prime", "https://upload.wikimedia.org/wikipedia/commons/1/12/PRTV-PrimeMedia.png"),
+    ("philippines", "PRTV Prime Media", "https://upload.wikimedia.org/wikipedia/commons/1/12/PRTV-PrimeMedia.png"),
+];
+/// How far off those are: before what is only called alike, and after anything of the name itself.
+const FROM_ELSEWHERE: usize = 100;
 /// How a logo differs from the plain one of its channel, the ones to rather have first.
 const OF_A_LOGO: &[&str] = &["hd", "uhd", "4k", "alt", "flat", "color", "white", "square", "hz", "icon", "framed", "logo", "light"];
 /// Folders of logos that are only to be had where there is no other.
@@ -279,6 +289,13 @@ impl Kind {
 }
 
 impl List {
+    /// The logos of a folder, from its page and from elsewhere.
+    fn of(folder: &str, page: &str, at: &str) -> Self {
+        let mut list = Self::read(page, at);
+        MORE.iter().filter(|(of, ..)| *of == folder).for_each(|(_, name, address)| list.put(&words(name), address, FROM_ELSEWHERE));
+        list
+    }
+
     /// Reads the page: "[gma]:gma-ph.png", or "[wink]:us-local/wink-us.png".
     fn read(page: &str, at: &str) -> Self {
         let mut list = Self::default();
@@ -400,7 +417,7 @@ fn list(folder: &'static str) -> Result<Arc<List>, NoAnswer> {
     }
     let at = format!("{}/{folder}", collection());
     let list = match (read(&format!("{at}/{LISTED}"), &[]), had.take()) {
-        (Ok(page), _) => Arc::new(List::read(&page.unwrap_or_default(), &at)),
+        (Ok(page), _) => Arc::new(List::of(folder, &page.unwrap_or_default(), &at)),
         // The one from before still does.
         (Err(NoAnswer), Some((_, list))) => list,
         (Err(NoAnswer), None) => return Err(NoAnswer),
@@ -472,7 +489,7 @@ mod tests {
             "france" => return Err(NoAnswer),
             _ => "",
         };
-        Ok(Arc::new(List::read(page, folder)))
+        Ok(Arc::new(List::of(folder, page, folder)))
     }
 
     /// With a `?` for one that is only called after the logo's own channel.
@@ -501,6 +518,19 @@ mod tests {
             assert_eq!(found(name, Some("Philippines")), logo, "{name}");
         }
         assert_eq!(found("TV5", None), "", "of nowhere in particular");
+    }
+
+    #[test]
+    fn channels_the_collection_lacks_have_a_logo_from_elsewhere() {
+        let ends = |name: &str, with: &str| assert!(found(name, Some("Philippines")).ends_with(with), "{name}: {}", found(name, Some("Philippines")));
+        ends("CONGRESS TV HD", "0wJdri5.png");
+        ends("BILYONARYO NEWS CHANNEL", "Black_%282024%29.png");
+        ends("PRTV PRIME", "PRTV-PrimeMedia.png");
+        ends("PRTV Prime Media HD", "PRTV-PrimeMedia.png");
+        assert_eq!((found("US: Congress TV", None), found("Prime", Some("Philippines")), found("PRTV", Some("Philippines"))), Default::default());
+        // One of the collection's own goes before it.
+        let list = List::of("philippines", "[congress-tv]:congress-tv-ph.png\n", "x");
+        assert_eq!(list.own(&words("Congress TV"), true).as_deref(), Some("x/congress-tv-ph.png"));
     }
 
     #[test]

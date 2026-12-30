@@ -152,7 +152,7 @@ fn put(app: &AppWindow, list: &LibraryList, window: Range<usize>, pictures: &Pic
     let row = |i: usize| {
         let e = &list.items[i];
         let (poster, awaited) = pictures.here(cut(list.look), [&e.poster, &e.poster_else]);
-        LibItem { awaited, ..item(e, poster.map(slint::Image::from_rgb8).unwrap_or_default()) }
+        LibItem { awaited, ..item(e, poster.map(LibraryPicture::image).unwrap_or_default()) }
     };
     g.set_total(list.items.len() as i32);
     let model = g.get_items();
@@ -263,10 +263,6 @@ fn key(cut: Cut, url: &str) -> (Cut, String) {
     (cut, if cut == Cut::Logo { url.to_string() } else { known_by(url) })
 }
 
-fn bytes(p: &LibraryPicture) -> usize {
-    p.as_bytes().len()
-}
-
 impl Queue {
     /// Where the picture is to come from: the first of its addresses that is not known to lead nowhere.
     fn source(&self, cut: Cut, urls: [&str; 2]) -> Option<String> {
@@ -325,10 +321,10 @@ impl Queue {
         let key = key(cut, url);
         self.order.retain(|k| *k != key);
         self.order.push_back(key.clone());
-        self.bytes += bytes(&picture);
+        self.bytes += picture.bytes();
         let mut gone = self.kept.insert(key, picture);
         loop {
-            self.bytes -= gone.as_ref().map_or(0, bytes);
+            self.bytes -= gone.as_ref().map_or(0, LibraryPicture::bytes);
             if self.bytes <= KEPT {
                 return;
             }
@@ -434,7 +430,7 @@ fn arrived(app: &AppWindow, spot: Spot, poster: Option<LibraryPicture>) {
     if let Some(mut row) = items.row_data(n) {
         row.awaited = false;
         if let Some(poster) = poster {
-            row.poster = slint::Image::from_rgb8(poster);
+            row.poster = poster.image();
         }
         items.set_row_data(n, row);
     }
