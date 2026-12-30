@@ -33,6 +33,10 @@ pub enum Error {
 
 /// What `Unreachable` says of a server whose certificate is not to be trusted.
 const CERTIFICATE: &str = "Certificate";
+/// Of one that was asked over `https`, and answers in plain `http`.
+const PLAIN: &str = "Plain";
+/// Of one that answers, but with which nothing safe can be agreed on.
+const HANDSHAKE: &str = "Handshake";
 
 impl Error {
     /// Why it cannot be reached, in words for people, where there is more to say than that.
@@ -41,6 +45,10 @@ impl Error {
         let is = |of: ureq::ErrorKind| *kind == of.to_string();
         if kind == CERTIFICATE {
             Some("Its certificate is not trusted")
+        } else if kind == PLAIN {
+            Some("It does not speak https. Try http")
+        } else if kind == HANDSHAKE {
+            Some("The https connection fails")
         } else if is(ureq::ErrorKind::Dns) {
             Some("There is no such address")
         } else if is(ureq::ErrorKind::ConnectionFailed) {
@@ -48,6 +56,11 @@ impl Error {
         } else {
             None
         }
+    }
+
+    /// Whether there is nobody at that port of the server, or no such server.
+    pub fn is_nobody(&self) -> bool {
+        matches!(self, Self::Unreachable(kind) if *kind == ureq::ErrorKind::ConnectionFailed.to_string())
     }
 
     pub fn status(&self) -> Option<u16> {
@@ -181,8 +194,15 @@ fn call(agent: &ureq::Agent, request: Request) -> Result<ureq::Response> {
         }
         // The kind alone: the message can hold the address asked for, and that a token.
         Err(ureq::Error::Transport(t)) => {
-            let about_certificate = std::error::Error::source(&t).is_some_and(|e| e.to_string().contains("certificate"));
-            Err(Error::Unreachable(if about_certificate { CERTIFICATE.into() } else { t.kind().to_string() }))
+            let why = std::error::Error::source(&t).map(ToString::to_string).unwrap_or_default();
+            // A connection that is there, but on which nothing safe comes about, is of the same kind as none at all.
+            let shaking = t.kind() == ureq::ErrorKind::ConnectionFailed && t.message().is_some_and(|m| m.starts_with("tls"));
+            Err(Error::Unreachable(match () {
+                () if why.contains("certificate") => CERTIFICATE.into(),
+                () if shaking && why.contains("InvalidContentType") => PLAIN.into(),
+                () if shaking => HANDSHAKE.into(),
+                () => t.kind().to_string(),
+            }))
         }
     }
 }
@@ -273,6 +293,30 @@ mod tests {
         let id = uuid();
         assert_eq!((id.len(), id.as_bytes()[14]), (36, b'4'));
         assert_ne!(id, uuid());
+    }
+
+    #[tokio::test]
+    async fn one_that_answers_is_not_taken_for_nobody() {
+        use std::io::Write;
+        // What it says to a greeting it does not understand.
+        let asked = |says: &'static [u8]| async move {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let at = listener.local_addr().unwrap();
+            let there = std::thread::spawn(move || {
+                let (mut to, _) = listener.accept().unwrap();
+                let _ = to.read(&mut [0; 2048]);
+                let _ = to.write_all(says);
+            });
+            let e = Http::default().done(Request::get(format!("https://{at}"))).await.unwrap_err();
+            there.join().unwrap();
+            e
+        };
+        let plain = asked(b"HTTP/1.1 400 Bad Request\r\n\r\n").await;
+        assert_eq!((plain.why_unreachable(), plain.is_nobody()), (Some("It does not speak https. Try http"), false));
+        let silent = asked(b"").await;
+        assert_eq!((silent.why_unreachable(), silent.is_nobody()), (Some("The https connection fails"), false));
+        let nobody = Http::default().done(Request::get("https://127.0.0.1:1")).await.unwrap_err();
+        assert_eq!((nobody.why_unreachable(), nobody.is_nobody()), (Some("Nothing answers at this address"), true));
     }
 
     #[test]

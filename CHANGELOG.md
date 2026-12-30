@@ -3,6 +3,19 @@
 R3ME, the Remote 3 Media Edition, began on 27 December 2026 as a fork of [r3cui](https://github.com/jackhric/r3cui) by jackhric, from its version 0.7.0. This is what changed since then.
 What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
+## 0.17.1 (30 December 2026)
+
+Live TV says more plainly why an address does not work.
+
+### Changed
+
+- **Live TV:** Where nothing answers, Integrations names the port it asked, or asks whether one is missing.
+- **Live TV:** A Dispatcharr behind a web address of its own is found there too if its port was typed after it.
+
+### Fixed
+
+- **Live TV:** A server that speaks only http was said not to answer, if its address was typed with https. It says so now.
+
 ## 0.17.0 (30 December 2026)
 
 The remote opens on its home screen, which has your apps, the lights and what plays in the next room.

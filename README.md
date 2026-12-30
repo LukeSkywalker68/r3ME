@@ -528,7 +528,8 @@ number, its logo and what is on.
 
 1. Add **Live TV** under Integrations. **Address** takes one of these:
    - your [Dispatcharr](https://github.com/Dispatcharr/Dispatcharr), its address alone is enough: leave **Username** and
-     **Password** empty at home;
+     **Password** empty at home. If it runs elsewhere, behind a web address of its own, give that without a port, as in
+     `https://tv.example.com`, with the username and XC password of a Dispatcharr user;
    - a playlist (M3U). Its guide is found by itself where the list names one, or goes into **Guide address**;
    - a server with a login (Xtream), with **Username** and **Password**.
 2. Pick the **Group** that you keep open in the app. The numbers count within it, from 1, as they do there.
@@ -539,8 +540,9 @@ If it does not connect, Integrations says why, under the name of Live TV:
 
 - **Wrong name or password:** Dispatcharr's login for apps is not the one of its web page. An administrator sets it there under
   Users, the user, API & XC, **XC Password**. Without the login it works as well, as long as the remote is on the same network.
-- **Nothing answers at this address:** The port is missing or another one. Dispatcharr's is `9191`, as in `192.168.1.20:9191`, and
-  a provider's stands in the address it gave you.
+- **Nothing answers:** The port is missing or another one. Dispatcharr's is `9191` at home, as in `192.168.1.20:9191`, and mostly
+  none behind a web address of its own. A provider's stands in the address it gave you.
+- **It does not speak https:** Write the address with `http://` in front, as many a provider has no `https`.
 - **There are no channels at this address:** Something else is there, such as a web page.
 
 Now Playing shows what is on, how far it is, and the number and name of the channel.

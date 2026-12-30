@@ -311,7 +311,8 @@ impl Brain {
                 tracing::warn!("livetv: {e}");
                 // The one from before still does.
                 if self.list.is_none() {
-                    self.status.send_replace(status_of(&e));
+                    let status = if e.is_nobody() { Status::with(Health::Down, self.source.nobody()) } else { status_of(&e) };
+                    self.status.send_replace(status);
                 }
                 self.after(again_in(&e, self.tries), Done::Again);
                 self.tries += 1;
@@ -1035,5 +1036,7 @@ mod tests {
         let (address, _) = server(vec![("/list", b"no".to_vec())]).await;
         let wrong = LiveTv::start(&entry(&SPEC, &[(field::ADDRESS, &format!("{address}/list"))]));
         assert_eq!(until(&mut wrong.status(), |s| s.health != Health::Connecting).await.detail, "There are no channels at this address");
+        let nobody = LiveTv::start(&entry(&SPEC, &[(field::ADDRESS, "http://127.0.0.1:1")]));
+        assert_eq!(until(&mut nobody.status(), |s| s.health != Health::Connecting).await.detail, "Nothing answers at port 1");
     }
 }

@@ -75,6 +75,10 @@ fn places(typed: &str) -> Vec<String> {
     if port.is_none() && is_at_home(name) && is_server(&first) {
         all.insert(1, format!("http://{name}:{DISPATCHARR_PORT}"));
     }
+    // One with a name on the internet mostly stands behind a web server, which has no use for that port.
+    if port == Some(DISPATCHARR_PORT) && !is_at_home(name) {
+        all.push(format!("https://{name}"));
+    }
     // It may have been copied from the browser, with the page that was open there.
     if let Some((how, rest)) = first.split_once("://").filter(|_| !is_server(&first)) {
         all.push(format!("{how}://{}", rest.split(['/', '?']).next().unwrap_or_default()));
@@ -135,6 +139,16 @@ impl Source {
         }
         query.extend(more);
         Self::request(format!("{at}/player_api.php")).query(&query).within(LIST_WITHIN)
+    }
+
+    /// That nobody is there, in words that say where to look.
+    pub fn nobody(&self) -> String {
+        let url = base_url(&self.setup.address);
+        match name_and_port(&url).1 {
+            Some(port) => format!("Nothing answers at port {port}"),
+            None if is_server(Self::server(&url)) => "Nothing answers. Is a port missing?".into(),
+            None => "Nothing answers at this address".into(),
+        }
     }
 
     /// The channels, from the first of the places the address may mean that has some. If none has, what is wrong with the
@@ -298,7 +312,19 @@ mod tests {
         assert_eq!(why(Setup { address: at.clone(), login: me(), ..Default::default() }).await, Error::SignedOut);
         assert_eq!(why(Setup { address: format!("{at}/gone"), ..Default::default() }).await.to_string(), "The server answered 404");
         let nobody = why(Setup { address: "http://127.0.0.1:1".into(), login: me(), ..Default::default() }).await;
-        assert_eq!(nobody.why_unreachable(), Some("Nothing answers at this address"));
+        assert!(nobody.is_nobody());
+    }
+
+    #[test]
+    fn where_nobody_is_says_what_to_look_at() {
+        let said = |address: &str| Source::new(Setup { address: address.into(), ..Default::default() }).nobody();
+        for typed in ["tv.example.com:9191", "http://tv.example.com:9191/channels"] {
+            assert_eq!(said(typed), "Nothing answers at port 9191");
+        }
+        for typed in ["http://line.example.com", "line.example.com/", "http://line.example.com/get.php?username=a&password=b"] {
+            assert_eq!(said(typed), "Nothing answers. Is a port missing?");
+        }
+        assert_eq!(said("https://example.com/list.m3u"), "Nothing answers at this address");
     }
 
     fn me() -> Option<(String, String)> {
@@ -312,6 +338,8 @@ mod tests {
         assert_eq!(places("http://tv.local"), ["http://tv.local", "http://tv.local:9191"]);
         assert_eq!(places("line.example.com"), ["https://line.example.com", "http://line.example.com"]);
         assert_eq!(places("line.example.com:8080"), ["http://line.example.com:8080", "https://line.example.com:8080"]);
+        assert_eq!(places("tv.example.com:9191"), ["http://tv.example.com:9191", "https://tv.example.com:9191", "https://tv.example.com"], "behind a web server");
+        assert_eq!(places("https://tv.example.com:9191"), ["https://tv.example.com:9191", "https://tv.example.com"]);
         assert_eq!(places("http://192.0.2.5:9191/channels"), ["http://192.0.2.5:9191/channels", "http://192.0.2.5:9191"], "a page of its web site");
         for typed in ["http://x.example:80/get.php?username=a&password=b&type=m3u_plus", "http://x.example:80/player_api.php?username=a", "http://x.example:80/"] {
             assert_eq!(Source::server(typed), "http://x.example:80");
