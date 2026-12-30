@@ -486,6 +486,14 @@ impl Host {
         self.running.iter().filter(|_| !input.custom).find(|(_, r)| r.driver.activity().as_ref() == Some(&input.id)).map(|(id, _)| id.clone())
     }
 
+    /// The activity a hand-made `input` stands for, by id: the one that the device on its screen is watched with. Its steps
+    /// bring that device onto the TV, which picking a hand-made input does not. One that shows something else is another matter.
+    pub fn activity_of(&self, input: &Input) -> Option<String> {
+        let on_screen = input.ui.as_ref().filter(|_| input.custom && self.has_activities())?;
+        let activity = self.running.get(on_screen)?.driver.activity()?;
+        self.inputs().iter().any(|i| !i.custom && i.id == activity && i.ui.as_ref() == Some(on_screen)).then_some(activity)
+    }
+
     /// The driver with a screen that `input` is called after.
     fn called_after(&self, input: &Input) -> Option<String> {
         let provides = |id: &String| self.modules.drivers.get(id).and_then(|e| self.registry.spec(&e.kind)).map(|s| s.provides).filter(|p| p.ui);
@@ -1151,6 +1159,36 @@ mod tests {
         m.set_slot("Watch the aerial", Slot::Remote, Some(FAKE_OWN_KEYS.id.into()));
         host.apply(m);
         assert_eq!(of(&host, 0), pair(FAKE_PAIRABLE.id, FAKE_OWN_KEYS.id), "the user's word goes first");
+    }
+
+    #[tokio::test]
+    async fn a_hand_made_input_stands_for_the_activity_its_device_is_watched_with() {
+        use crate::config::NOTHING;
+        use crate::testing::{FAKE_OWN_KEYS, FAKE_PAIRABLE};
+        let (fakes, mut m) = (Fakes::default(), Modules::default());
+        let mut host = Host::new(fakes.registry(), m.clone());
+        for id in [FAKE_OWN_KEYS.id, FAKE_PAIRABLE.id] {
+            m.add_driver(id, Default::default());
+        }
+        m.bind(Role::Source, Some(Binding { driver: FAKE_OWN_KEYS.id.into(), target: String::new() }));
+        let made = m.add_input("Channels", None, Some(FAKE_PAIRABLE.id.into())).unwrap();
+        let plain = m.add_input("Radio", None, None).unwrap();
+        host.apply(m.clone());
+        let list = ["Watch the aerial", "Film night"].map(String::from).to_vec();
+        fakes.get(FAKE_OWN_KEYS.id).set_sources(Sources { current: list[1].clone(), list });
+        let of = |host: &Host, id: &str| host.activity_of(host.inputs().iter().find(|i| i.id == id).unwrap());
+        assert_eq!(of(&host, &made), None, "it is watched with none");
+        fakes.get(FAKE_PAIRABLE.id).set_activity(Some("Watch the aerial"));
+        assert_eq!(of(&host, &made).as_deref(), Some("Watch the aerial"));
+        assert_eq!((of(&host, &plain), of(&host, "Watch the aerial")), (None, None));
+        m.set_slot("Watch the aerial", Slot::Ui, Some(NOTHING.into()));
+        host.apply(m.clone());
+        assert_eq!(of(&host, &made), None, "there its screen would be gone");
+        m.set_slot("Watch the aerial", Slot::Ui, None);
+        host.apply(m);
+        assert!(of(&host, &made).is_some());
+        fakes.get(FAKE_PAIRABLE.id).set_activity(Some("One that is gone"));
+        assert_eq!(of(&host, &made), None);
     }
 
     #[tokio::test]

@@ -3,6 +3,18 @@
 R3ME, the Remote 3 Media Edition, began on 27 December 2026 as a fork of [r3cui](https://github.com/jackhric/r3cui) by jackhric, from its version 0.7.0. This is what changed since then.
 What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
+## 0.18.1 (30 December 2026)
+
+An input you made yourself for Local TV starts the activity that belongs to it.
+
+### Changed
+
+- **Activities:** One you pick is shown as coming on at once. With nothing else on, the screen said "Off" for a moment first.
+
+### Fixed
+
+- **Local TV:** An input you made yourself for Local TV did not start its activity. The receiver stayed on its old input, and with nothing else on, the screen went black and said "Off". It starts the activity now.
+
 ## 0.18.0 (30 December 2026)
 
 Local TV uses the activity you already have for its box.

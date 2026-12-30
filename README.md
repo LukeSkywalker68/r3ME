@@ -567,6 +567,8 @@ For a box with an aerial, or any other that only knows its own remote: a list of
 - **You have an activity for it in the original UI:** add [Activities](#activities), then **Local TV**, and pick the activity
   under **Activity**. Local TV uses the codes the box has there, so there is nothing to learn, and the activity opens with the list
   of channels. If the box lacks a digit there, Integrations says which: learn that one here, or add it in the web configurator.
+  An input you made yourself with Local TV for its **Screen** is then the same as that activity: picking it starts the activity,
+  which brings the TV and the receiver onto the right input. You no longer need both.
 - **You have none:** add **Local TV**, and learn its keys over [infrared](#infrared), the digits first. Then open the input the
   box is on, and pick Local TV for **Screen** and for **Remote**.
 

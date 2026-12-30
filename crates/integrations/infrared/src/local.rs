@@ -215,6 +215,7 @@ impl Brain {
 
     fn type_number(&mut self) {
         let Some((to, channel)) = self.wanted.take().and_then(|(to, _)| Some((to, self.channels.get(to)?))) else { return };
+        tracing::info!("local tv: channel {}", channel.number);
         let digits: Vec<char> = channel.number.chars().filter(char::is_ascii_digit).collect();
         self.free_at = tokio::time::Instant::now() + BETWEEN_DIGITS * digits.len().saturating_sub(1) as u32 + NUMBER_ENDS;
         if self.typed != Some(to) {

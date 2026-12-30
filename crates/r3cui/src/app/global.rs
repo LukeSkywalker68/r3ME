@@ -127,7 +127,9 @@ impl Global {
             self.picked = None;
             return false;
         }
-        let there = now.on && !now.switching && !host.under_way();
+        // What was asked for is only shown to be on.
+        let is_on = now.on && host.power().is_none_or(|p| p.on);
+        let there = is_on && !now.switching && !host.under_way();
         if there {
             self.picked = None;
         }
@@ -135,6 +137,10 @@ impl Global {
     }
 
     pub(crate) fn select_input(&mut self, host: &Host, id: String) {
+        // An activity turns on what it needs, so it is on its way from here: the screen does not say "Off" first.
+        if host.has_activities() && host.power().is_some_and(|p| !p.on) {
+            self.power.ask(true);
+        }
         self.input.ask(id.clone());
         host.send_source(SourceIntent::Select(id));
     }
@@ -427,7 +433,12 @@ mod tests {
         report("TV", false);
         assert!(!now(&mut global).1);
         global.select_input(&host, "Film".into());
-        assert_eq!(now(&mut global), ("Film".into(), false, true));
+        assert_eq!(now(&mut global), ("Film".into(), true, true), "it is coming on");
+        fake.set_progress(Some(Progress { run: 9, failed: Some("The TV does not answer".into()), ..Default::default() }));
+        assert_eq!(now(&mut global), ("TV".into(), false, false), "or not");
+        fake.set_progress(None);
+        now(&mut global);
+        global.select_input(&host, "Film".into());
         report("Film", true);
         assert_eq!(now(&mut global), ("Film".into(), true, false), "picking one brought it on: the off is over");
         report("TV", true);

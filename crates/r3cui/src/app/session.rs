@@ -259,9 +259,12 @@ impl Frontend {
     }
 
     /// An input picked on the screen. A hand-made one is only remembered here; the device is told nothing. Any other
-    /// goes to the device, and r3cui follows it again.
+    /// goes to the device, and r3cui follows it again; so does a hand-made one that stands for an activity.
     fn select(&mut self, id: String) {
-        let own = self.host.inputs().iter().any(|i| i.custom && i.id == id);
+        let made = self.host.inputs().into_iter().find(|i| i.custom && i.id == id);
+        let activity = made.as_ref().and_then(|i| self.host.activity_of(i));
+        let own = made.is_some() && activity.is_none();
+        let id = activity.unwrap_or(id);
         let mut modules = self.host.modules().clone();
         modules.current = own.then(|| id.clone());
         if modules != *self.host.modules() {
@@ -1399,6 +1402,17 @@ mod tests {
         front.arrive();
         assert_eq!((waker.apps_opened().len(), telly.apps_opened().len()), (2, 0));
         front.open_home_app(7);
+
+        // A hand-made input is only gone to, unless what is on its screen is watched with an activity: then it is that.
+        activities.source_intents();
+        let mut m = front.host.modules().clone();
+        let made = m.add_input("Channels", None, Some(FAKE_BOX.id.into())).unwrap();
+        front.apply(m);
+        front.select(made.clone());
+        assert_eq!((front.current().map(|i| i.id), activities.source_intents()), (Some(made.clone()), vec![]));
+        telly.set_activity(Some("Watch Telly"));
+        front.select(made);
+        assert_eq!((front.host.modules().current.clone(), activities.source_intents()), (None, vec![SourceIntent::Select("Watch Telly".into())]));
     }
 
     #[test]
