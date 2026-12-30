@@ -39,6 +39,8 @@ pub fn at_home_in(zone: &str) {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Logo {
     pub address: String,
+    /// Where else it is, if that leads nowhere.
+    pub or: String,
     /// It is this channel's. Otherwise it is that of the one it is called after: HBO's for "HBO 9".
     pub is_own: bool,
 }
@@ -108,17 +110,22 @@ fn logo(name: &str, set: Option<&str>, list: impl Fn(&'static str) -> Result<Arc
     for (country, name) in &readings {
         for folder in country.folders() {
             if let Some(address) = list(folder)?.own(name, folder == country.folder) {
-                return Ok(Some(Logo { address, is_own: true }));
+                return Ok(Some(Logo { or: elsewhere(&address), address, is_own: true }));
             }
         }
     }
     // The last one has the most taken off that is no name.
     for (country, name) in readings.iter().rev() {
         if let Some(address) = list(country.folder)?.called_after(name, country) {
-            return Ok(Some(Logo { address, is_own: false }));
+            return Ok(Some(Logo { or: elsewhere(&address), address, is_own: false }));
         }
     }
     Ok(None)
+}
+
+/// Where a second copy of the logo at this address is.
+fn elsewhere(address: &str) -> String {
+    COPIES.iter().find(|(of, _)| *of == address).map_or_else(String::new, |(_, copy)| copy.to_string())
 }
 
 /// The country of this name, or that has this folder.
@@ -201,11 +208,15 @@ const ALSO: &[(&str, &str)] = &[
 /// Channels the collection has no logo of, with the folder it would be in and where there is one. As soon as it has one that
 /// goes before.
 const MORE: &[(&str, &str, &str)] = &[
-    ("philippines", "Bilyonaryo News Channel", "https://upload.wikimedia.org/wikipedia/commons/c/ce/BilyonaryoNewsChannel_Logo_-_Black_%282024%29.png"),
+    ("philippines", "Bilyonaryo", BILYONARYO),
+    ("philippines", "Bilyonaryo News Channel", BILYONARYO),
     ("philippines", "Congress TV", "https://i.imgur.com/0wJdri5.png"),
     ("philippines", "PRTV Prime", "https://upload.wikimedia.org/wikipedia/commons/1/12/PRTV-PrimeMedia.png"),
     ("philippines", "PRTV Prime Media", "https://upload.wikimedia.org/wikipedia/commons/1/12/PRTV-PrimeMedia.png"),
 ];
+const BILYONARYO: &str = "https://upload.wikimedia.org/wikipedia/commons/c/ce/BilyonaryoNewsChannel_Logo_-_Black_%282024%29.png";
+/// Second copies of some of those.
+const COPIES: &[(&str, &str)] = &[(BILYONARYO, "https://i.imgur.com/iTH9Z0j.png")];
 /// How far off those are: before what is only called alike, and after anything of the name itself.
 const FROM_ELSEWHERE: usize = 100;
 /// How a logo differs from the plain one of its channel, the ones to rather have first.
@@ -525,7 +536,10 @@ mod tests {
         let ends = |name: &str, with: &str| assert!(found(name, Some("Philippines")).ends_with(with), "{name}: {}", found(name, Some("Philippines")));
         ends("CONGRESS TV HD", "0wJdri5.png");
         ends("BILYONARYO NEWS CHANNEL", "Black_%282024%29.png");
+        ends("Bilyonaryo TV", "Black_%282024%29.png");
         ends("PRTV PRIME", "PRTV-PrimeMedia.png");
+        let or = |name: &str| logo(name, Some("Philippines"), pages).unwrap().unwrap().or;
+        assert_eq!((or("BILYONARYO NEWS CHANNEL").ends_with("iTH9Z0j.png"), or("TV5")), (true, String::new()));
         ends("PRTV Prime Media HD", "PRTV-PrimeMedia.png");
         assert_eq!((found("US: Congress TV", None), found("Prime", Some("Philippines")), found("PRTV", Some("Philippines"))), Default::default());
         // One of the collection's own goes before it.

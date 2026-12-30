@@ -3,6 +3,15 @@
 R3ME, the Remote 3 Media Edition, began on 27 December 2026 as a fork of [r3cui](https://github.com/jackhric/r3cui) by jackhric, from its version 0.7.0. This is what changed since then.
 What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
+## 0.19.2 (30 December 2026)
+
+Two repairs in the list of channels.
+
+### Fixed
+
+- **Live TV and Local TV:** At the end of a list its top row was empty.
+- **Live TV and Local TV:** The logo of Bilyonaryo News Channel comes from a second place where the first does not answer.
+
 ## 0.19.1 (30 December 2026)
 
 Channel logos stand by themselves, and three more channels have one.

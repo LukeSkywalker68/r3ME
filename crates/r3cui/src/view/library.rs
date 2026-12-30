@@ -19,6 +19,8 @@ use std::time::{Duration, Instant};
 /// Rows given to the window over and under the highlighted one: more than it shows, so the wall can scroll to the next
 /// row before its titles change.
 const ROWS_OVER: usize = 4;
+/// The same where each row is one entry: at the end of such a list the highlight is at the foot.
+const ENTRIES_OVER: usize = 9;
 const ROWS_UNDER: usize = 9;
 /// Pictures fetched at a time. A server across the internet takes a while over each.
 const FETCHERS: usize = 4;
@@ -97,7 +99,8 @@ impl Wall {
 /// The titles the window gets while `at` is highlighted: whole rows.
 fn window(at: usize, len: usize, columns: usize) -> Range<usize> {
     let row = at / columns;
-    let first = row.saturating_sub(ROWS_OVER) * columns;
+    let over = if columns == 1 { ENTRIES_OVER } else { ROWS_OVER };
+    let first = row.saturating_sub(over) * columns;
     first.min(len)..((row + ROWS_UNDER + 1) * columns).min(len)
 }
 
@@ -383,7 +386,12 @@ impl Pictures {
                 while let Some((of, w, url)) = this.next() {
                     let fetch = || {
                         crate::art::fetch_image(&url).map(|img| w.cut.pixels(&img)).map_err(|e| {
-                            tracing::debug!("library picture {}: {e:#}", crate::art::shown(&url));
+                            // There are not many of these, and each is one the user looks for.
+                            if w.cut == Cut::Logo {
+                                tracing::info!("logo {}: {e:#}", crate::art::shown(&url));
+                            } else {
+                                tracing::debug!("library picture {}: {e:#}", crate::art::shown(&url));
+                            }
                             crate::art::may_come(&e)
                         })
                     };
@@ -447,6 +455,7 @@ pub(crate) mod tests {
         assert_eq!(window(239, 240, 3), 225..240);
         assert_eq!(window(13, 40, 2), 4..32);
         assert_eq!(window(0, 2, 3), 0..2);
+        assert_eq!((window(9, 10, 1), window(40, 100, 1)), (0..10, 31..50), "a list to its top row");
         assert_eq!(window(0, 0, 3), 0..0);
     }
 

@@ -274,14 +274,18 @@ impl Brain {
         }
     }
 
-    fn logo(&self, i: usize) -> String {
-        self.logos.borrow().get(i).cloned().flatten().map(|l| l.address).unwrap_or_default()
+    /// Where the logo of a channel is, and where else.
+    fn logo(&self, i: usize) -> (String, String) {
+        self.logos.borrow().get(i).cloned().flatten().map(|l| (l.address, l.or)).unwrap_or_default()
     }
 
     fn show(&mut self) {
         let was = self.stage.borrow().clone();
         let library = (self.listed && !self.channels.is_empty()).then(|| {
-            let items: Vec<LibraryItem> = self.channels.iter().enumerate().map(|(i, c)| LibraryItem { title: c.name.clone(), rating: c.number.clone(), poster: self.logo(i), on: self.on == Some(i), ..Default::default() }).collect();
+            let items: Vec<LibraryItem> = self.channels.iter().enumerate().map(|(i, c)| {
+                let (poster, poster_else) = self.logo(i);
+                LibraryItem { title: c.name.clone(), rating: c.number.clone(), poster, poster_else, on: self.on == Some(i), ..Default::default() }
+            }).collect();
             let known = was.library.as_ref().map(|l| l.list.clone()).filter(|l| l.items == items);
             let list = known.unwrap_or_else(|| {
                 self.revision += 1;
@@ -289,7 +293,7 @@ impl Brain {
             });
             Library { list, focus: self.focus, notice: String::new(), back: false }
         });
-        let media = self.on.and_then(|on| Some((self.logo(on), self.channels.get(on)?))).map(|(poster, c)| Media { subtitle: format!("{} · {}", c.number, self.name), poster_is_logo: !poster.is_empty(), poster, measured_at: was.media.as_ref().map_or_else(Instant::now, |m| m.measured_at), ..Media::titled(&c.name) });
+        let media = self.on.and_then(|on| Some((self.logo(on), self.channels.get(on)?))).map(|((poster, poster_else), c)| Media { subtitle: format!("{} · {}", c.number, self.name), poster_is_logo: !poster.is_empty(), poster, poster_else, measured_at: was.media.as_ref().map_or_else(Instant::now, |m| m.measured_at), ..Media::titled(&c.name) });
         let next = Stage { media, library, ..Stage::default() };
         if next != was {
             self.stage.send_replace(next);
@@ -382,7 +386,7 @@ mod tests {
         let (presses, pressed) = mpsc::unbounded_channel();
         let (stage, intents, ui) = port(Stage::default());
         let (remote, keys) = mpsc::unbounded_channel();
-        let logos = watch::channel(vec![Some(Logo { address: "http://x/first.png".into(), is_own: true })]).1;
+        let logos = watch::channel(vec![Some(Logo { address: "http://x/first.png".into(), or: "http://y/first.png".into(), is_own: true })]).1;
         let brain = Brain { name: "Aerial TV".into(), channels: channels(list), logos, _search: None, out: in_order(presses), stage, list: 0, revision: 0, focus: 0, on: None, typed: None, before: None, wanted: None, free_at: tokio::time::Instant::now(), listed: true, menu: None };
         tokio::spawn(brain.run(keys, intents));
         (remote, ui, pressed)
@@ -403,6 +407,7 @@ mod tests {
         let library = until(&mut stage, |s| s.library.is_some()).await.library.unwrap();
         assert_eq!((library.list.heading.as_str(), library.list.look, library.list.items[1].rating.as_str()), ("AERIAL TV", Look::Channels, "7.01"));
         assert_eq!((library.list.items[0].poster.as_str(), library.list.items[1].poster.as_str()), ("http://x/first.png", ""));
+        assert_eq!(library.list.items[0].poster_else, "http://y/first.png");
         remote.send(RemoteKey::Down).unwrap();
         remote.send(RemoteKey::Select).unwrap();
         assert_eq!(next(&mut pressed, 3).await, ["digit_7", "digit_0", "digit_1"]);

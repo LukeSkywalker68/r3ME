@@ -782,9 +782,9 @@ impl Brain {
     /// list's own, as does everything where the user wants that.
     fn logo(&self, i: usize, c: &Channel) -> (String, String) {
         let found = self.logos.get(i).and_then(Option::as_ref);
-        let address = found.map(|l| l.address.clone()).unwrap_or_default();
+        let (address, copy) = found.map(|l| (l.address.clone(), l.or.clone())).unwrap_or_default();
         let is_first = c.logo.is_empty() || found.is_some_and(|l| l.is_own) && !self.own_logos;
-        if is_first { (address, c.logo.clone()) } else { (c.logo.clone(), address) }
+        if is_first { (address, if c.logo.is_empty() { copy } else { c.logo.clone() }) } else { (c.logo.clone(), address) }
     }
 
     fn item(&self, i: usize, c: &Channel, now: Time) -> LibraryItem {
@@ -807,7 +807,7 @@ impl Brain {
         let on = self.on.as_ref()?;
         let Some(at) = on.at else {
             let (said, logo) = self.stranger.as_ref().and_then(|s| Some((&s.said, s.logo.as_ref()?)))?;
-            return Some(Media { poster: logo.address.clone(), poster_is_logo: true, on: Some(on.spot.clone()), ..said.clone() });
+            return Some(Media { poster: logo.address.clone(), poster_else: logo.or.clone(), poster_is_logo: true, on: Some(on.spot.clone()), ..said.clone() });
         };
         let c = self.channels().get(at)?;
         let (programme, _) = self.guide.at(&c.guide, now);
