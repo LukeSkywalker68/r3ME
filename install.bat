@@ -58,7 +58,7 @@ if not exist "%FILE%" (echo No file at %FILE%. & goto fail)
 
 echo Installing. This can take a minute...
 set "CODE=000"
-for /f %%c in ('curl.exe -sS -K "%CFG%" -o nul -w "%%{http_code}" "http://%IP%/api/system/install/ui?void_warranty=yes" --form "file=@%FILE%" 2^>nul') do set "CODE=%%c"
+for /f %%c in ('curl.exe -sS -K "%CFG%" -o nul -w "%%{http_code}" "http://%IP%/api/system/install/ui?void_warranty=yes" --form "file=@%FILE%;filename=r3me-%RANDOM%%RANDOM%.tar.gz" 2^>nul') do set "CODE=%%c"
 if "%CODE:~0,1%"=="2" (
   echo Installed. The remote switches to r3cui on its own; if it doesn't, restart the remote.
   echo To go back to the original UI, run uninstall.bat.

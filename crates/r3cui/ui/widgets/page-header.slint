@@ -1,4 +1,4 @@
-import { R3Wordmark, UcMark } from "../marks/brand.slint";
+import { R3Sign, UcMark } from "../marks/brand.slint";
 import { Glyph, Icons } from "../marks/icons.slint";
 import { RoundButton } from "round-button.slint";
 
@@ -8,7 +8,7 @@ export component PageHeader inherits Rectangle {
     in property <string> title;
     // The Unfolded Circle mark at the right: the page is about the remote itself.
     in property <bool> uc-mark;
-    // The r3cui wordmark there instead: the page is about r3cui.
+    // The app's sign there instead: the page is about the app.
     in property <bool> r3-mark;
     // A round button across from the title: its `Icons` path, empty for none.
     in property <string> action;
@@ -43,11 +43,10 @@ export component PageHeader inherits Rectangle {
         y: (root.height - self.height) / 2;
         wide: 36px;
     }
-    if root.r3-mark: R3Wordmark {
+    if root.r3-mark: R3Sign {
         x: root.width - Layout.margin - self.width;
         y: (root.height - self.height) / 2;
-        wide: Layout.wordmark-mark;
-        tint: Theme.t2;
+        tall: 30px;
     }
     if root.value != "": Text {
         x: root.width - Layout.margin - self.width;

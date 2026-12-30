@@ -92,7 +92,7 @@ jobs:
           tag="$TAG"
           # The self-update and the installers look for exactly this name.
           [ -f "release/r3cui-$VERSION.tar.gz" ] || { echo "::error::no release/r3cui-$VERSION.tar.gz to publish"; ls release; exit 1; }
-          title="r3cui $VERSION"
+          title="R3ME $VERSION"
           prerelease=false
           if [[ "$VERSION" == *-* ]]; then prerelease=true; fi
           latest=true

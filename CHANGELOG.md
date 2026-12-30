@@ -3,6 +3,20 @@
 R3ME, the Remote 3 Media Edition, began on 27 December 2026 as a fork of [r3cui](https://github.com/jackhric/r3cui) by jackhric, from its version 0.7.0. This is what changed since then.
 What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
+## 0.21.0 (31 December 2026)
+
+R3ME has its own logo on the remote.
+
+### Changed
+
+- **The logo:** R3ME's own is on the screen as the remote starts, under System, while it updates, in the first tour and in the web configurator, where r3cui's was. It is drawn anew: the remote is still the R, and the 3, the M and the E are one shape, turned three ways.
+- **The name:** The app calls itself R3ME on the remote and in the web configurator.
+
+### Fixed
+
+- **Updates:** After an update that broke off, the remote refused every later one with 422, as the file of the first was still there. Each has a name of its own now.
+- **Updates:** If the remote refuses an update, its own reason is shown, and not only a number.
+
 ## 0.20.0 (31 December 2026)
 
 Now Playing for the live channels in Silo, and channel logos that are easier to see.

@@ -6,6 +6,7 @@ use base64::Engine as _;
 use serde::de::DeserializeOwned;
 use std::fmt;
 use std::fs::File;
+use std::hash::{BuildHasher, Hasher};
 use std::io::Read;
 use std::path::Path;
 use std::time::Duration;
@@ -14,14 +15,14 @@ const USER: &str = "web-configurator";
 const INSTALL_UI_PATH: &str = "/api/system/install/ui";
 const BOUNDARY: &str = "r3cui-archive-boundary";
 const FILE_FIELD: &str = "file";
-/// Any name does: the remote reads the archive, not what it is called.
-const UPLOAD_NAME: &str = "archive.tar.gz";
 /// The flag is already set on a remote that runs r3cui; the endpoint wants it spelled out all the same.
 const ACKNOWLEDGE_WARRANTY: (&str, &str) = ("void_warranty", "yes");
 const DISABLE: (&str, &str) = ("enable", "false");
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(300);
 const JSON: &str = "application/json";
 const CALL_TIMEOUT: Duration = Duration::from_secs(30);
+/// There is room for about four lines of it.
+const LONGEST_REASON: usize = 160;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum RestError {
@@ -91,9 +92,10 @@ impl Rest {
     /// Posts an archive as the form's one file.
     pub(crate) fn upload(&self, path: &str, query: Option<(&str, &str)>, archive: &Path) -> Result<String, RestError> {
         let length = std::fs::metadata(archive).map_err(|e| RestError::Local(format!("{}: {e}", archive.display())))?.len();
-        let (head, tail) = (multipart_head(), multipart_tail());
-        let total = head.len() as u64 + length + tail.len() as u64;
+        let tail = multipart_tail();
         let answer = self.try_each(|base| {
+            let head = multipart_head(&upload_name());
+            let total = head.len() as u64 + length + tail.len() as u64;
             let file = File::open(archive).map_err(|e| Attempt::Local(format!("{}: {e}", archive.display())))?;
             let body = head.as_slice().chain(file).chain(tail.as_slice());
             let mut request = ureq::post(&format!("{base}{path}"));
@@ -167,13 +169,21 @@ impl Rest {
                 Ok(answer) => return Ok(answer),
                 Err(Attempt::Local(why)) => return Err(RestError::Local(why)),
                 Err(Attempt::Net(e)) => match *e {
-                    ureq::Error::Status(status, response) => return Err(RestError::Refused { status, what: response.status_text().to_string() }),
+                    ureq::Error::Status(status, response) => return Err(RestError::Refused { status, what: reason(response) }),
                     ureq::Error::Transport(t) => last = RestError::Unreachable(format!("{base}: {t}")),
                 },
             }
         }
         Err(last)
     }
+}
+
+/// Why the core says no, in its own words; without any, what its answer's number is called.
+fn reason(answer: ureq::Response) -> String {
+    let called = answer.status_text().to_string();
+    let said = text(answer).ok().and_then(|body| serde_json::from_str::<serde_json::Value>(&body).ok());
+    let said = said.as_ref().and_then(|body| body.get("message")?.as_str()).map(str::trim).filter(|m| !m.is_empty());
+    said.map_or(called, |m| m.chars().take(LONGEST_REASON).collect())
 }
 
 fn text(answer: ureq::Response) -> Result<String, RestError> {
@@ -185,8 +195,15 @@ fn parse<T: DeserializeOwned>(text: &str) -> Result<T, RestError> {
     serde_json::from_str(if text.trim().is_empty() { "null" } else { text }).map_err(|e| RestError::Unexpected(e.to_string()))
 }
 
-fn multipart_head() -> Vec<u8> {
-    format!("--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{FILE_FIELD}\"; filename=\"{UPLOAD_NAME}\"\r\nContent-Type: application/gzip\r\n\r\n").into_bytes()
+/// The core keeps an upload under the name it comes with, and refuses one that is there already. One that broke off stays there,
+/// so each has a name of its own.
+fn upload_name() -> String {
+    let n = std::collections::hash_map::RandomState::new().build_hasher().finish();
+    format!("r3me-{n:016x}.tar.gz")
+}
+
+fn multipart_head(name: &str) -> Vec<u8> {
+    format!("--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{FILE_FIELD}\"; filename=\"{name}\"\r\nContent-Type: application/gzip\r\n\r\n").into_bytes()
 }
 
 fn multipart_tail() -> Vec<u8> {
@@ -243,7 +260,19 @@ mod tests {
         assert_eq!(seen.header("authorization"), Some(expected.as_str()));
         assert!(seen.header("content-type").unwrap().starts_with("multipart/form-data; boundary="));
         let body = String::from_utf8_lossy(&seen.body);
-        assert!(body.contains("name=\"file\"; filename=\"archive.tar.gz\"") && body.contains("ARCHIVE-BYTES") && body.trim_end().ends_with("--"), "{body}");
+        assert!(body.contains("name=\"file\"; filename=\"r3me-") && body.contains(".tar.gz\"\r\n") && body.contains("ARCHIVE-BYTES") && body.trim_end().ends_with("--"), "{body}");
+        let _ = std::fs::remove_file(file);
+    }
+
+    /// What broke off before is still there under its name.
+    #[test]
+    fn no_upload_has_the_name_of_another() {
+        let http = FakeHttp::start(vec![Canned::answer("POST", INSTALL_UI_PATH, 201, "{}")]);
+        let file = archive("again.tar.gz", b"x");
+        (0..3).for_each(|_| rest(&http).install(&file).unwrap());
+        let name = |body: &[u8]| String::from_utf8_lossy(body).split("filename=\"").nth(1).and_then(|rest| rest.split('"').next()).unwrap().to_string();
+        let names: std::collections::HashSet<_> = http.requests().iter().map(|r| name(&r.body)).collect();
+        assert_eq!(names.len(), 3, "{names:?}");
         let _ = std::fs::remove_file(file);
     }
 
@@ -255,6 +284,21 @@ mod tests {
         assert_eq!(err.to_string(), "the remote did not accept the PIN");
         let http = FakeHttp::start(vec![Canned::answer("POST", INSTALL_UI_PATH, 507, "")]);
         assert!(matches!(rest(&http).install(&file), Err(RestError::Refused { status: 507, .. })));
+        let _ = std::fs::remove_file(file);
+    }
+
+    #[test]
+    fn why_the_core_says_no_is_told_in_its_own_words() {
+        let file = archive("refused.tar.gz", b"x");
+        let refused = |body: &str| {
+            let http = FakeHttp::start(vec![Canned::answer("POST", INSTALL_UI_PATH, 422, body)]);
+            rest(&http).install(&file).unwrap_err().to_string()
+        };
+        assert_eq!(refused(r#"{"code":"UNPROCESSABLE_ENTITY","message":" Battery too low "}"#), "the remote refused it (422 Battery too low)");
+        for nothing in ["", "<html>", r#"{"code":"X"}"#, r#"{"message":""}"#, "[]"] {
+            assert!(refused(nothing).starts_with("the remote refused it (422 ") && !refused(nothing).ends_with("(422 )"), "{nothing}: {}", refused(nothing));
+        }
+        assert_eq!(refused(&format!(r#"{{"message":"{}"}}"#, "é".repeat(500))).chars().filter(|c| *c == 'é').count(), LONGEST_REASON);
         let _ = std::fs::remove_file(file);
     }
 

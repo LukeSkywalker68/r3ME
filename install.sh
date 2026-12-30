@@ -132,7 +132,8 @@ fi
 [ -f "$file" ] || { echo "No file at $file." >&2; exit 1; }
 
 echo "Installing. This can take a minute..."
-code=$(remote -o /dev/null -w '%{http_code}' "http://$ip/api/system/install/ui?void_warranty=yes" --form "file=@$file")
+# The remote keeps an upload under its name and refuses one that is there already, as after a try that broke off.
+code=$(remote -o /dev/null -w '%{http_code}' "http://$ip/api/system/install/ui?void_warranty=yes" --form "file=@$file;filename=r3me-$(date +%s).tar.gz")
 case $code in
   2??) echo "Installed. The remote switches to r3cui on its own; if it doesn't, restart the remote." ;;
   400) echo "The remote says the file is not a valid r3cui package." >&2; exit 1 ;;

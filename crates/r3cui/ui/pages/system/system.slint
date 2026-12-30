@@ -2,7 +2,7 @@ import { Nav } from "../../globals/nav.slint";
 import { Configurator } from "../../globals/configurator.slint";
 import { Software } from "../../globals/software.slint";
 import { Statistics } from "../../globals/statistics.slint";
-import { R3Wordmark } from "../../marks/brand.slint";
+import { R3Wordmark, Brand } from "../../marks/brand.slint";
 import { Icons } from "../../marks/icons.slint";
 import { Theme, Layout, Type } from "../../theme.slint";
 import { Dot, PageId, UpdateState, VoiceSetup } from "../../types.slint";
@@ -25,11 +25,11 @@ export component SystemPage inherits Layer {
         act => { Nav.activate(Nav.header-action); }
     }
     PageBody {
-        // r3cui, its version and the commit it was built from: no more. Whether there is an update is the first tile's.
+        // The app, its version and the commit it was built from: no more. Whether there is an update is the first tile's.
         HorizontalLayout {
             alignment: center;
             spacing: Layout.lead-gap;
-            // The wordmark and the version's digits are both about 48 px tall: centred on each other, they share a line.
+            // The wordmark is about as tall as the version's digits: centred on each other, they share a line.
             VerticalLayout {
                 alignment: center;
                 R3Wordmark { }
@@ -112,7 +112,7 @@ export component SystemPage inherits Layer {
                 Tile {
                     row: 2;
                     col: 0;
-                    title: "r3cui bridge";
+                    title: Brand.name + " bridge";
                     value: Software.voice-line;
                     r3-mark: true;
                     dot: Software.voice-setup == VoiceSetup.ready ? Dot.up : Software.voice-setup == VoiceSetup.failed ? Dot.down : Dot.none;

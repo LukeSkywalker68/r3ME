@@ -61,11 +61,13 @@ export global Layout {
     out property <length> navbar-ink: 18px;
     // The glyphs' 24-unit box, whose paths span 16 units of it: drawn at this size they show navbar-ink tall.
     out property <length> navbar-glyph: 24px;
-    // A line icon in a tile's corner, and the r3cui wordmark when it stands there instead, about as tall as the UC mark.
+    // A line icon in a tile's corner, and the app's sign when it stands there instead.
     out property <length> glyph: 24px;
-    out property <length> wordmark-mark: 44px;
-    // The r3cui wordmark when a whole screen is about it, and the soft edge that uncovers it at boot, measured across.
-    out property <length> wordmark-hero: Layout.screen-w * 0.5;
+    out property <length> sign: 24px;
+    // The wordmark on a page, beside a version's digits, and when a whole screen is about it; and the soft edge that
+    // uncovers it at boot, measured across.
+    out property <length> wordmark: 184px;
+    out property <length> wordmark-hero: Layout.screen-w * 0.68;
     out property <length> boot-edge: 120px;
     // How far the tour's Remotes rise as they come in, always from below, and how far Next does as the tour opens from
     // the boot logo: from under the screen's edge.
