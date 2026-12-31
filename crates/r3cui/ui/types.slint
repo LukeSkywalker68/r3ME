@@ -416,8 +416,6 @@ export struct PinnedApp {
     tint: color,
     // Its logo as a wide button has it, the name written out; empty while there is none.
     wide: image,
-    // Its mark is that name itself, and this much as high as wide; 0 for one that is a sign.
-    word: float,
     // On the home screen: the box it opens on, where there are several.
     place: string,
 }
@@ -471,8 +469,10 @@ export struct Choice {
     tint: color,
     // A stroked glyph before the label, when there is no brand mark.
     glyph: RowGlyph,
-    // The mark stands large on a tile, in its own colour: a list to find an app in by its logo.
+    // The mark stands large on a tile, in its own colour: a list to find an app in by its logo. With its name written out,
+    // where there is one.
     large: bool,
+    wide: image,
     // The current choice: a tick.
     checked: bool,
     // Leads somewhere else: a chevron.

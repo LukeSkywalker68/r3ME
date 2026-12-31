@@ -2,6 +2,7 @@
 //! them to the driver that offers them (`Driver::activities`); what is made of them is the driver's.
 
 pub use crate::infrared::Answer;
+use std::time::{Duration, Instant};
 use tokio::sync::watch;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,6 +49,49 @@ pub struct Device {
     pub buttons: Vec<String>,
 }
 
+/// A media player in an activity, as the integration it belongs to tells the core of it: one set up in the web configurator, and
+/// none of ours.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Player {
+    pub id: String,
+    pub name: String,
+    pub plays: Plays,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    /// Where its picture is, or the picture itself in a `data:` address.
+    pub picture: String,
+    pub is_music: bool,
+    pub position: Duration,
+    /// When `position` was true.
+    pub measured_at: Instant,
+    /// Zero when it is not known.
+    pub length: Duration,
+    /// It can be told to pause, itself or by what the activity has on that key, and to go to another place.
+    pub pauses: bool,
+    pub seeks: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Plays {
+    /// Its integration does not reach it, or is not signed in.
+    Away,
+    /// It is off, or has nothing on.
+    #[default]
+    Nothing,
+    Playing,
+    Paused,
+}
+
+/// What a player can be told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Play {
+    /// To pause, or to go on.
+    Pause,
+    /// To go to this place.
+    Seek(Duration),
+}
+
 /// The activities as the core lists them, by name: none until it has, or why it did not.
 pub type List = Option<Result<Vec<Activity>, String>>;
 
@@ -75,4 +119,13 @@ pub trait Activities: Send + Sync {
     fn devices(&self, id: &str) -> Answer<Vec<Device>>;
     /// Sends a device one of its codes, whether or not its activity is on.
     fn send(&self, device: &str, code: &str) -> Answer<()>;
+    /// The players in the activity that is followed; `None` until they were read.
+    fn players(&self) -> watch::Receiver<Option<Vec<Player>>> {
+        watch::channel(None).1
+    }
+    /// Whose players to follow from now on: this activity's, or nobody's.
+    fn follow(&self, _id: Option<&str>) {}
+    fn play(&self, _player: &str, _what: Play) -> Answer<()> {
+        Box::pin(async { Ok(()) })
+    }
 }

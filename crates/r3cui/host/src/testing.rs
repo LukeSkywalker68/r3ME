@@ -60,7 +60,7 @@ pub static FAKE_DEVICE: Spec = Spec {
 };
 
 /// A device whose inputs bring their own buttons, as activities do.
-pub static FAKE_OWN_KEYS: Spec = Spec { id: "fake-own-keys", name: "Own keys", trademark: Trademark::None, icon: "", fields: &[], address: None, provides: Provides { remote: true, source: true, power: true, own_keys: true, ..Provides::NOTHING }, pairing: None, many: false, taught: None, apps: &[] };
+pub static FAKE_OWN_KEYS: Spec = Spec { id: "fake-own-keys", name: "Own keys", trademark: Trademark::None, icon: "", fields: &[], address: None, provides: Provides { remote: true, ui: true, source: true, power: true, own_keys: true, ..Provides::NOTHING }, pairing: None, many: false, taught: None, apps: &[] };
 
 /// A driver of an app that runs on boxes, as a media server's is.
 pub static FAKE_APP: Spec = Spec { id: "fake-app", name: "Films", trademark: Trademark::None, icon: "", fields: &[VIEWER_FIELD], address: None, provides: Provides { remote: true, ui: true, library: true, ..Provides::NOTHING }, pairing: None, many: false, taught: None, apps: &["org.example.films"] };

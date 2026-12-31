@@ -74,10 +74,32 @@ pub(super) fn app_tile(target: &str, name: &str, place: &str) -> PinnedApp {
         picture: ICONS.with_borrow(|all| all.get(target).cloned()).unwrap_or_default(),
         mark: mark.map_or("", |m| m.path).into(),
         tint: mark.map(|m| on_dark(m.rgb)).unwrap_or_default(),
-        wide: wide_name(name).and_then(|wide| ICONS.with_borrow(|all| all.get(&wide).cloned())).unwrap_or_default(),
-        word: marks::is_word(name).unwrap_or_default(),
+        wide: written(name).unwrap_or_default(),
         place: place.into(),
     }
+}
+
+/// The logo of an app with its name written out: one that comes along, or one that was fetched.
+pub(super) fn written(app: &str) -> Option<slint::Image> {
+    thread_local! {
+        static DRAWN: RefCell<HashMap<&'static [u8], slint::Image>> = RefCell::default();
+    }
+    let draw = |svg: &'static [u8]| DRAWN.with_borrow_mut(|all| all.entry(svg).or_insert_with(|| drawing(svg)).clone());
+    marks::wordmark(app).map(draw).or_else(|| ICONS.with_borrow(|all| all.get(&wide_name(app)?).cloned()))
+}
+
+/// A picture out of a file that comes along.
+fn drawing(svg: &[u8]) -> slint::Image {
+    slint::Image::load_from_svg_data(svg).unwrap_or_else(|e| {
+        tracing::warn!("a logo: {e}");
+        slint::Image::default()
+    })
+}
+
+/// The signs of TV apps in their own colours, for `Logo`.
+pub(crate) fn listen_for_signs(app: &AppWindow) {
+    let drawn: RefCell<HashMap<String, slint::Image>> = RefCell::default();
+    app.global::<crate::Art>().on_sign(move |art| drawn.borrow_mut().entry(art.to_string()).or_insert_with(|| marks::sign(&art).map(drawing).unwrap_or_default()).clone());
 }
 
 /// The icon of a pinned app is here, or its wide logo. It is shown with whatever is shown next, which is no more than a second away.
@@ -563,12 +585,14 @@ mod tests {
     fn a_wide_logo_comes_by_the_name_of_its_app() {
         let app = a_window();
         let named = |name: &str| model::PinnedApp { target: format!("app.wide.{name}"), name: name.into() };
-        let pages = model::Pages { apps: Some(["Netflix", "Plex", "Weatherbox"].map(named).into()), ..on("x", None, 0).pages };
+        let pages = model::Pages { apps: Some(["ESPN", "Plex", "Weatherbox"].map(named).into()), ..on("x", None, 0).pages };
         let m = Model { pages, ..on("Watch Wide", None, 0) };
-        icon_arrived(&app, "wide.netflix-int", Pixels::new(8, 2));
+        icon_arrived(&app, "wide.espn-us", Pixels::new(8, 2));
         apply(&app, &m);
         let row = |i: usize| app.global::<Pages>().get_apps().row_data(i).unwrap();
-        assert_eq!([row(0), row(1), row(2)].map(|a| (a.wide.size().width, a.word > 0.0)), [(8, false), (0, true), (0, false)]);
+        assert_eq!([row(0), row(2)].map(|a| a.wide.size().width), [8, 0]);
+        let plex = row(1).wide.size();
+        assert!(plex.width > 2 * plex.height, "it comes along, as wide as it is");
     }
 
     #[test]

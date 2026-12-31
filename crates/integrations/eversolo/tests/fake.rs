@@ -10,7 +10,7 @@ use std::time::Duration;
 /// Everything twenty times as fast as on the remote.
 fn quick() -> Tempo {
     let ms = Duration::from_millis;
-    Tempo { close: ms(50), idle: ms(250), away: ms(500), rousing: ms(60), after: ms(20), eager: ms(400), boot: ms(4000), stale: ms(150) }
+    Tempo { close: ms(50), idle: ms(250), away: ms(500), rousing: ms(60), after: ms(20), eager: ms(400), boot: ms(4000), fresh: ms(300), stale: ms(150) }
 }
 
 fn start(fake: &FakeStreamer, card: Option<&str>) -> Eversolo {
@@ -127,7 +127,7 @@ async fn the_buttons_play_and_the_rest_do_nothing() {
         (RemoteKey::Menu, "/ZidooMusicControl/v2/changVUDisplay?openType=0"),
         (RemoteKey::Menu, "/ZidooMusicControl/v2/changVUDisplay?openType=1"),
         (RemoteKey::Menu, "/ZidooMusicControl/v2/changVUDisplay?openType=0"),
-        (RemoteKey::Stop, "/ZidooControlCenter/RemoteControl/sendkey?key=Key.Stop"),
+        (RemoteKey::Stop, "/ZidooMusicControl/v2/playOrPause"),
     ];
     for key in [RemoteKey::Up, RemoteKey::Down, RemoteKey::Back, RemoteKey::Home, RemoteKey::ChannelUp, RemoteKey::ChannelDown, RemoteKey::Record] {
         keys.send(key).unwrap();
@@ -136,6 +136,10 @@ async fn the_buttons_play_and_the_rest_do_nothing() {
         keys.send(key).unwrap();
     }
     told(&fake, &all.map(|(_, path)| path)).await;
+    keys.send(RemoteKey::Stop).unwrap();
+    keys.send(RemoteKey::Next).unwrap();
+    let after = [&all.map(|(_, path)| path)[..], &["/ZidooMusicControl/v2/playNext"]].concat();
+    told(&fake, &after).await;
 }
 
 #[tokio::test]

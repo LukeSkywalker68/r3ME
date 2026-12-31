@@ -147,6 +147,7 @@ fn choice(r: &crate::app::integrations::Row, section: i32) -> Choice {
         icon: r.icon.into(),
         glyph: r.glyph,
         large: r.large,
+        wide: if r.large { pages::written(&r.label).unwrap_or_default() } else { slint::Image::default() },
         tint: if r.large { marks::colour(r.icon).map(pages::on_dark).unwrap_or_default() } else { slint::Color::default() },
         label: (&r.label).into(),
         detail: (&r.detail).into(),
@@ -415,6 +416,7 @@ pub(crate) fn apply_now(app: &AppWindow, m: &Model) {
     app.global::<Playback>().set_elapsed(times.as_ref().map_or_else(gone, |t| t.elapsed.as_str().into()));
     app.global::<Playback>().set_has_length(known || m.title.is_empty());
     app.global::<Playback>().set_can_seek(m.seekable);
+    app.global::<Playback>().set_runs_on(m.runs_on);
     app.global::<Playback>().set_has_audio(m.has_audio);
     app.global::<Playback>().set_has_subtitles(m.has_subtitles);
     app.global::<Playback>().set_time_left(times.as_ref().map_or_else(SharedString::new, |t| t.left.as_str().into()));

@@ -171,7 +171,7 @@ impl Board {
         self.list.iter().map(|a| a.id.clone()).zip(self.names()).collect()
     }
 
-    fn name(&self, id: &str) -> Option<String> {
+    pub fn name(&self, id: &str) -> Option<String> {
         self.all().into_iter().find(|(i, _)| i == id).map(|(_, name)| name)
     }
 

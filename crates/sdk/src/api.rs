@@ -309,6 +309,8 @@ pub struct Media {
     pub song: Option<Song>,
     /// The `poster` may be that of the song before: a cover that is found for this one goes before it.
     pub poster_in_doubt: bool,
+    /// It goes on whatever it is told, as a game does: there is nothing to pause.
+    pub runs_on: bool,
     /// Its picture is still being found out. The one before it stays that long, so that the screen does not go bare in between.
     pub poster_pending: bool,
 }
@@ -346,6 +348,7 @@ impl Media {
             viewer: String::new(),
             song: None,
             poster_in_doubt: false,
+            runs_on: false,
             poster_pending: false,
         }
     }
@@ -946,6 +949,8 @@ pub trait Driver: Send + Sync {
     fn remote(&self) -> Option<mpsc::UnboundedSender<RemoteKey>> {
         None
     }
+    /// Who takes the keys this one has nothing for, or nobody.
+    fn spare_keys(&self, _to: Option<mpsc::UnboundedSender<RemoteKey>>) {}
     fn ui(&self) -> Option<UiPort> {
         None
     }

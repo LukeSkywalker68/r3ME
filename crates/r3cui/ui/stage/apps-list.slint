@@ -2,7 +2,7 @@ import { Art, Glyph, Icons, Logo } from "../marks/icons.slint";
 import { Theme, Motion, Type } from "../theme.slint";
 import { AppsLook, PinnedApp } from "../types.slint";
 
-// What of an app fills a tile until its icon is there, or stands beside its name: that icon, its logo, or nothing.
+// What stands beside an app's name: its icon as its store has it, or its logo until that is there.
 component AppMark inherits Rectangle {
     in property <PinnedApp> app;
     in property <length> side;
@@ -10,13 +10,13 @@ component AppMark inherits Rectangle {
     width: root.side;
     height: root.side;
     // A logo of one colour needs no ground here.
-    if root.app.mark != "": Logo {
+    if !root.pictured && root.app.mark != "": Logo {
         size: root.side;
         alone: true;
         commands: root.app.mark;
         tint: root.app.tint;
     }
-    if root.app.mark == "" && root.pictured: Rectangle {
+    if root.pictured: Rectangle {
         border-radius: self.width * 0.24;
         clip: true;
         Image {
@@ -102,9 +102,7 @@ component AppButton inherits Rectangle {
     in property <bool> pressed;
     // One of two side by side, which is taller and has less room.
     in property <bool> half;
-    property <image> logo: root.app.wide.width > 0 ? root.app.wide : Art.wordmark(root.app.mark);
-    property <bool> has-logo: root.logo.width > 0;
-    property <bool> is-word: !root.has-logo && root.app.word > 0;
+    property <bool> has-logo: root.app.wide.width > 0;
     property <length> room-w: root.half ? 150px : 270px;
     property <length> room-h: root.half ? 50px : 54px;
     // The name in one line, for how long it is. In two lines it takes the room of its longer half, or it would stand to the left
@@ -129,19 +127,13 @@ component AppButton inherits Rectangle {
         animate transform-scale { duration: Motion.fade; easing: ease-out; }
         if root.has-logo: Image {
             // One that is nearly as high as wide has a second line, and needs a little more to be read as well.
-            property <bool> high: root.logo.width < root.logo.height * 2.2;
+            property <bool> high: root.app.wide.width < root.app.wide.height * 2.2;
             width: root.room-w;
             height: root.room-h + (self.high ? 8px : 0px);
             image-fit: contain;
-            source: root.logo;
+            source: root.app.wide;
         }
-        // The path has a square around it, of which the word is this much.
-        if root.is-word: Logo {
-            size: min(root.room-w * 0.74, root.room-h * 0.9 / root.app.word);
-            commands: root.app.mark;
-            tint: root.app.tint;
-        }
-        if !root.has-logo && !root.is-word: HorizontalLayout {
+        if !root.has-logo: HorizontalLayout {
             width: self.preferred-width;
             x: (parent.width - self.width) / 2;
             spacing: root.half ? 11px : 18px;

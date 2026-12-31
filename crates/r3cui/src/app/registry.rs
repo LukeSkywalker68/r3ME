@@ -37,7 +37,7 @@ mod tests {
     #[test]
     fn every_integration_has_a_mark_the_screen_can_draw() {
         for i in CARRIED {
-            assert!(i.spec.icon.starts_with(['M', 'm']) || [marks::SILO_ART, marks::NUVIO_ART, marks::EMBY_ART].contains(&i.spec.icon), "{}", i.spec.id);
+            assert!(i.spec.icon.starts_with(['M', 'm']) || [marks::SILO_ART, marks::NUVIO_ART, marks::EMBY_ART].contains(&i.spec.icon) || marks::sign(i.spec.icon).is_some(), "{}", i.spec.id);
         }
         for (spec, mark) in [(&silo::driver::SPEC, marks::SILO), (&plex::driver::SPEC, marks::PLEX), (&jellyfin::driver::JELLYFIN, marks::JELLYFIN), (&jellyfin::driver::EMBY, marks::EMBY), (&stremio::driver::STREMIO, marks::STREMIO), (&stremio::driver::NUVIO, marks::NUVIO)] {
             assert_eq!(spec.icon, mark.path, "{}", spec.id);

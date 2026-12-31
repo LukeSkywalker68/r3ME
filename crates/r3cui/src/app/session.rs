@@ -21,6 +21,7 @@ use crate::art::{backdrop_pixels, cover, fetch_image_or, poster_pixels, vibrant}
 use crate::hardware::feedback;
 use buttons::{Route, VolumeKey};
 use crate::input::slider;
+use crate::remote::activities::News;
 use crate::remote::health;
 use crate::remote::system::{load_settings, System};
 use crate::remote::link::Link;
@@ -712,6 +713,7 @@ impl Session<'_> {
             has_audio: media.is_some_and(|m| !m.audio.is_empty()),
             has_subtitles: media.is_some_and(|m| !m.subtitles.is_empty()),
             seekable: media.is_none_or(|m| m.seekable),
+            runs_on: media.is_some_and(|m| m.runs_on),
             pages: global::pages(host, current),
             home: self.front.home_screen(current),
             app: stage.app.as_ref().map(|a| a.name.clone()).unwrap_or_default(),
@@ -1088,7 +1090,8 @@ pub(crate) async fn serve(
                         software::run(commands, &link, &later_tx, weak);
                         session.show(weak);
                     }
-                    CoreEvent::ActivityChange(change) => drop(activity_news.send(change)),
+                    CoreEvent::ActivityChange(change) => drop(activity_news.send(News::Activity(change))),
+                    CoreEvent::PlayerChange(change) => drop(activity_news.send(News::Player(change))),
                     CoreEvent::Assistant(_) | CoreEvent::Other => {}
                 }
             }

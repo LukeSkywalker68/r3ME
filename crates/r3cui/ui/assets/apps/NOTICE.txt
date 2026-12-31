@@ -1,0 +1,34 @@
+The logos of TV apps
+====================
+
+These are the logos of the apps they are named after, as their owners have them for a dark ground. They are here only to refer
+to those apps: on the buttons that open them. The names and logos are trademarks of their owners, who have nothing to do with
+this project. No licence of this project covers them.
+
+The drawings are from Wikimedia Commons, where all but Jellyfin's are given as too simple for copyright. Nothing was
+changed but this: what a file has besides its shapes was taken out, and what is black in it is white, as the brands have it on
+black. Netflix's red is that of its brand guide, and Disney+ is white, as in its app.
+
+apple-music.svg         https://commons.wikimedia.org/wiki/File:Apple_Music_logo.svg
+crunchyroll.svg         https://commons.wikimedia.org/wiki/File:Crunchyroll_2024.svg
+disney-plus.svg         https://commons.wikimedia.org/wiki/File:Disney%2B_2024.svg
+hbo-max.svg             https://commons.wikimedia.org/wiki/File:HBO_Max_May_2025_(Horizontal).svg
+hulu.svg                https://commons.wikimedia.org/wiki/File:Hulu_logo_(2018).svg
+netflix.svg             https://commons.wikimedia.org/wiki/File:Netflix_2015_logo.svg
+netflix-icon.svg        https://commons.wikimedia.org/wiki/File:Netflix_2016_N_logo.svg
+paramount-plus.svg      https://commons.wikimedia.org/wiki/File:Paramount_Plus.svg
+plex.svg                https://commons.wikimedia.org/wiki/File:Plex_logo_2022.svg
+prime-video.svg         https://commons.wikimedia.org/wiki/File:Prime_Video_logo_(2024).svg
+spotify.svg             https://commons.wikimedia.org/wiki/File:Spotify_logo_with_text.svg
+tidal.svg               https://commons.wikimedia.org/wiki/File:Tidal_(service)_logo.svg
+tubi.svg                https://commons.wikimedia.org/wiki/File:Tubi_logo_2024.svg
+twitch.svg              https://commons.wikimedia.org/wiki/File:Twitch_logo_2019.svg
+youtube.svg             https://commons.wikimedia.org/wiki/File:YouTube_2024_(white_text).svg
+youtube-icon.svg        https://commons.wikimedia.org/wiki/File:YouTube_full-color_icon_(2024).svg
+youtube-music-icon.svg  https://commons.wikimedia.org/wiki/File:Youtube_Music_icon.svg
+
+jellyfin.svg            https://commons.wikimedia.org/wiki/File:Jellyfin_-_banner-dark.svg
+jellyfin-icon.svg       https://commons.wikimedia.org/wiki/File:Jellyfin_-_icon-transparent.svg
+                        By the Jellyfin project, under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)
+
+apple-tv.svg            The drawing of the simple-icons set (https://simpleicons.org, CC0), cut to its height

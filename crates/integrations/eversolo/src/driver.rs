@@ -65,7 +65,6 @@ mod path {
 mod key {
     pub const VOLUME_UP: &str = "Key.VolumeUp";
     pub const VOLUME_DOWN: &str = "Key.VolumeDown";
-    pub const STOP: &str = "Key.Stop";
     pub const SCREEN_ON: &str = "Key.Screen.ON";
     pub const SCREEN_OFF: &str = "Key.Screen.OFF";
 }
@@ -99,6 +98,8 @@ pub struct Tempo {
     pub after: Duration,
     pub eager: Duration,
     pub boot: Duration,
+    /// It answered so short a time ago that it is on. After that it may have been switched off elsewhere since.
+    pub fresh: Duration,
     /// A press that waited this long, for a slow answer or for it to be back, is no longer meant.
     pub stale: Duration,
 }
@@ -106,7 +107,7 @@ pub struct Tempo {
 impl Default for Tempo {
     fn default() -> Self {
         let ms = Duration::from_millis;
-        Self { close: ms(1000), idle: ms(5000), away: ms(10_000), rousing: ms(2000), after: ms(300), eager: ms(8000), boot: ms(90_000), stale: ms(1000) }
+        Self { close: ms(1500), idle: ms(5000), away: ms(10_000), rousing: ms(2000), after: ms(300), eager: ms(8000), boot: ms(90_000), fresh: ms(2500), stale: ms(1000) }
     }
 }
 
@@ -155,7 +156,7 @@ impl Eversolo {
                 wake_to,
                 tempo,
                 link: Link::Unknown,
-                misses: 0,
+                misses: 0, heard: Instant::now(),
                 leaving: false,
                 shown: false,
                 eager: Instant::now(),
@@ -313,7 +314,7 @@ struct Look {
 
 async fn look(player: Player, with_model: bool) -> Result<Look, Silence> {
     let asked = Instant::now();
-    let state = player.ask(path::STATE).await?;
+    let state = player.ask_patiently(path::STATE).await?;
     let heard = Instant::now();
     if !wire::is_state(&state) {
         return Err(Silence::Stranger("not an Eversolo's state".into()));
@@ -334,6 +335,8 @@ struct Brain {
     tempo: Tempo,
     link: Link,
     misses: u32,
+    /// When it last answered.
+    heard: Instant,
     /// It was told to switch off: the next silence is just that.
     leaving: bool,
     shown: bool,
@@ -445,7 +448,17 @@ impl Brain {
             RemoteKey::PlayPause | RemoteKey::Select => self.play_pause().await,
             RemoteKey::Next | RemoteKey::Right => self.go(path::NEXT, Vec::new()).await,
             RemoteKey::Previous | RemoteKey::Left => self.go(path::PREVIOUS, Vec::new()).await,
-            RemoteKey::Stop => self.go(path::KEY, vec![("key", key::STOP.into())]).await,
+            // It knows no stop: what plays is paused, and what is not is left as it is.
+            RemoteKey::Stop => {
+                if self.heard.elapsed() >= self.tempo.fresh {
+                    // It may have been paused elsewhere since, and would go on.
+                    let now = look(self.player.clone(), false).await;
+                    self.hear(now);
+                }
+                if self.views.stage.borrow().media.as_ref().is_some_and(|m| !m.paused) {
+                    self.play_pause().await;
+                }
+            }
             RemoteKey::Menu => self.command(self.next_display).await,
             RemoteKey::Up | RemoteKey::Down | RemoteKey::Back | RemoteKey::Home | RemoteKey::ChannelUp | RemoteKey::ChannelDown | RemoteKey::Record => {}
         }
@@ -523,7 +536,7 @@ impl Brain {
 
     async fn switch(&mut self, on: bool) {
         match (on, self.link) {
-            (true, Link::Here) if !self.leaving => {}
+            (true, Link::Here) if !self.leaving && self.misses == 0 && self.heard.elapsed() < self.tempo.fresh => {}
             (true, _) => match self.card {
                 Some(card) => {
                     if let Err(e) = wake::wake(card, self.wake_to).await {
@@ -578,7 +591,7 @@ impl Brain {
                 Waking::Unsaid => {}
             }
         }
-        (self.link, self.misses) = (Link::Here, 0);
+        (self.link, self.misses, self.heard) = (Link::Here, 0, Instant::now());
         self.loudness = Loudness::read(&look.state);
         let volume = self.loudness.map(|l| {
             let level = if l.muted && l.now == 0 { self.level.unwrap_or(0) } else { l.level() };

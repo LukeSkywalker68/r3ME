@@ -8,6 +8,7 @@ mod entities;
 mod events;
 mod infrared;
 pub mod messages;
+mod players;
 mod system;
 mod voice;
 #[cfg(any(test, feature = "testing"))]
@@ -16,6 +17,7 @@ pub mod testing;
 pub use entities::*;
 pub use events::*;
 pub use infrared::*;
+pub use players::*;
 pub use system::*;
 pub use voice::*;
 

@@ -4,5 +4,6 @@
 
 mod board;
 pub mod driver;
+mod playing;
 #[cfg(feature = "testing")]
 pub mod testing;

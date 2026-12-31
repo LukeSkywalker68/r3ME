@@ -76,7 +76,7 @@ pub struct Entity {
 
 /// A value that is not as expected is none: how far a sequence is must not get lost over a detail of it that another
 /// firmware writes in its own way.
-fn lenient<'de, D: Deserializer<'de>, T: for<'a> Deserialize<'a>>(d: D) -> Result<Option<T>, D::Error> {
+pub(crate) fn lenient<'de, D: Deserializer<'de>, T: for<'a> Deserialize<'a>>(d: D) -> Result<Option<T>, D::Error> {
     Ok(serde_json::from_value(Value::deserialize(d)?).ok())
 }
 
@@ -99,6 +99,8 @@ struct Mapping {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Included {
     pub entity_id: EntityId,
+    #[serde(default, deserialize_with = "lenient")]
+    pub entity_type: Option<String>,
     /// Not every firmware says them here.
     #[serde(default, deserialize_with = "lenient")]
     pub simple_commands: Option<Vec<String>>,
@@ -267,7 +269,7 @@ mod tests {
             {"entity_id": "avr", "simple_commands": 7},
             {"entity_type": "remote"},
         ]}})).unwrap();
-        assert_eq!(e.included(), [Included { entity_id: EntityId::new("box"), simple_commands: Some(vec!["NUMPAD_1".into(), "MENU".into()]) }, Included { entity_id: EntityId::new("avr"), simple_commands: None }]);
+        assert_eq!(e.included(), [Included { entity_id: EntityId::new("box"), entity_type: Some("remote".into()), simple_commands: Some(vec!["NUMPAD_1".into(), "MENU".into()]) }, Included { entity_id: EntityId::new("avr"), entity_type: None, simple_commands: None }]);
         let device: Entity = serde_json::from_value(json!({"options": {"simple_commands": ["UP"]}})).unwrap();
         assert_eq!((device.simple_commands(), device.included()), (vec!["UP".to_string()], vec![]));
         assert!(Entity::default().simple_commands().is_empty());

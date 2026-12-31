@@ -475,10 +475,17 @@ impl Host {
     }
 
     /// The driver that has the screen of `input` while the user set none: the one that is watched with it, the one it is called
-    /// after ("Watch Shield"), or else the one its keys were given to.
+    /// after ("Watch Shield"), or else the one its keys were given to. An activity with none of these has what plays in it told by
+    /// the integrations of the original configurator.
     pub fn own_screen(&self, input: &Input) -> Option<String> {
         let has_screen = |id: &String| self.modules.drivers.get(id).and_then(|e| self.registry.spec(&e.kind)).is_some_and(|s| s.provides.ui);
-        self.watched_with(input).or_else(|| self.called_after(input)).or_else(|| input.keys.clone().filter(has_screen))
+        let of_activity = || self.modules.global.source.as_ref().filter(|_| !input.custom).map(|b| b.driver.clone()).filter(|id| self.is_activities(id) && has_screen(id));
+        self.watched_with(input).or_else(|| self.called_after(input)).or_else(|| input.keys.clone().filter(has_screen)).or_else(of_activity)
+    }
+
+    /// Its inputs are activities, whose screen it has only where nobody else does.
+    fn is_activities(&self, id: &str) -> bool {
+        self.modules.drivers.get(id).and_then(|e| self.registry.spec(&e.kind)).is_some_and(|s| s.provides.own_keys)
     }
 
     /// The driver for which the user picked the activity `input` is.
@@ -496,7 +503,7 @@ impl Host {
 
     /// The driver with a screen that `input` is called after.
     fn called_after(&self, input: &Input) -> Option<String> {
-        let provides = |id: &String| self.modules.drivers.get(id).and_then(|e| self.registry.spec(&e.kind)).map(|s| s.provides).filter(|p| p.ui);
+        let provides = |id: &String| self.modules.drivers.get(id).and_then(|e| self.registry.spec(&e.kind)).map(|s| s.provides).filter(|p| p.ui && !p.own_keys);
         let called = |id: &&String| {
             let name = self.name_of(id);
             is_called_after(&input.id, &name) || is_called_after(&input.name, &name)
@@ -601,7 +608,7 @@ impl Host {
     /// The devices that play something themselves: the boxes, and players of music. A list of channels only knows which one was
     /// picked here last.
     fn players(&self) -> impl Iterator<Item = &String> {
-        let plays = |s: &Spec| s.provides.ui && !s.provides.library && !s.provides.channels && s.apps.is_empty();
+        let plays = |s: &Spec| s.provides.ui && !s.provides.own_keys && !s.provides.library && !s.provides.channels && s.apps.is_empty();
         self.running.iter().filter(move |(_, r)| plays(r.driver.spec())).map(|(id, _)| id)
     }
 
@@ -625,9 +632,11 @@ impl Host {
     /// is paused is told of only while it was the last to play.
     pub fn elsewhere(&mut self, input: Option<&Input>) -> Option<Elsewhere> {
         let (own, seat) = (input.and_then(|i| i.ui.as_deref()), self.seat_of(input));
+        let here = self.stage(input).media.map(|m| m.title).filter(|_| own.is_some_and(|id| self.is_activities(id)));
         let plays = |id: &String| {
             let media = self.guest_on(id).map(|(_, stage)| stage).or_else(|| self.stage_of(id))?.media?;
-            (!media.title.is_empty()).then(|| (id.clone(), media))
+            // An activity may show the very device by another way.
+            (!media.title.is_empty() && here.as_ref() != Some(&media.title)).then(|| (id.clone(), media))
         };
         let all: Vec<(String, Media)> = self.players().filter(|id| Some(id.as_str()) != own && Some(*id) != seat.as_ref()).filter_map(plays).collect();
         let last = |id: &String| self.elsewhere.as_ref() == Some(id);
@@ -665,7 +674,13 @@ impl Host {
         // Not every box has keys for channels: what has them beside its screen knows a way on each.
         let channels = self.beside_of(input).map(|b| b.driver.clone()).filter(|id| matches!(key, RemoteKey::ChannelUp | RemoteKey::ChannelDown) && self.has_channels(id));
         let to = channels.or_else(|| input?.remote.clone());
-        let remote = to.and_then(|id| self.running.get(&id)?.driver.remote());
+        let driver = to.as_ref().and_then(|id| self.running.get(id)).map(|r| r.driver.clone());
+        if let Some(own) = driver.as_ref().filter(|d| d.spec().provides.own_keys) {
+            // An activity may have nothing on a key that the device on its screen has.
+            let screen = input.and_then(|i| i.ui.as_ref()).filter(|id| Some(*id) != to.as_ref()).and_then(|id| self.running.get(id));
+            own.spare_keys(screen.and_then(|r| r.driver.remote()));
+        }
+        let remote = driver.and_then(|d| d.remote());
         remote.is_some_and(|r| r.send(key).is_ok())
     }
 
@@ -930,15 +945,18 @@ impl Host {
         self.modules.global.holds.iter().map(|(key, h)| KeyHold { key: *key, name: h.name.clone(), mark: mark(&h.mark) }).collect()
     }
 
-    /// Runs what holding `button` is set to. `false` when it has no action, or its driver is gone or gives no port.
-    pub fn run_hold(&self, button: Button) -> bool {
-        let Some(hold) = self.modules.global.holds.get(&button) else { return false };
-        let Binding { driver, target } = &hold.binding;
+    /// Has a driver do what a held key is set to. `false` when it is gone, or cannot.
+    fn run(&self, Binding { driver, target }: &Binding) -> bool {
         let Some(port) = self.running.get(driver).and_then(|r| r.driver.activate(target)) else {
-            tracing::warn!("{button:?} held: {driver} cannot run {target}");
+            tracing::warn!("{driver} cannot run {target}");
             return false;
         };
         port.send(Activate).is_ok()
+    }
+
+    /// Runs what holding `button` is set to. `false` when it has no action, or its driver is gone or gives no port.
+    pub fn run_hold(&self, button: Button) -> bool {
+        self.modules.global.holds.get(&button).is_some_and(|hold| self.run(&hold.binding))
     }
 
     /// Whether global control or `input` relies on the driver `id`.
@@ -1177,7 +1195,9 @@ mod tests {
             (i.ui.unwrap_or_default(), i.remote.unwrap_or_default())
         };
         let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
-        assert_eq!((of(&host, 0), of(&host, 1)), (pair("", FAKE_OWN_KEYS.id), pair(FAKE_PAIRABLE.id, FAKE_OWN_KEYS.id)), "an activity has its own buttons");
+        assert_eq!((of(&host, 0), of(&host, 1)), (pair(FAKE_OWN_KEYS.id, FAKE_OWN_KEYS.id), pair(FAKE_PAIRABLE.id, FAKE_OWN_KEYS.id)), "an activity has its own buttons, and a screen where nobody else has one");
+        let elsewhere: Vec<_> = host.players().cloned().collect();
+        assert!(!elsewhere.contains(&FAKE_OWN_KEYS.id.to_string()), "what plays in an activity is no device of its own");
         fakes.get(FAKE_PAIRABLE.id).set_activity(Some("Watch the aerial"));
         assert_eq!(of(&host, 0), pair(FAKE_PAIRABLE.id, FAKE_PAIRABLE.id));
         assert_eq!(host.own_keys(&host.inputs()[0]), None);

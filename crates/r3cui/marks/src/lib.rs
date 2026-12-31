@@ -14,6 +14,7 @@ mod consoles;
 mod general;
 mod linux;
 mod media;
+mod official;
 mod pc;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -103,7 +104,8 @@ impl Section {
     }
 }
 
-pub use apps::{app, colour, is_word, wide, App, ANY_APP};
+pub use apps::{app, colour, wide, App, ANY_APP};
+pub use official::{sign, wordmark};
 pub use consoles::{PLAYSTATION, XBOX};
 pub use general::{CONTROLLER, TV};
 pub use media::{EMBY, JELLYFIN, KODI, NUVIO, PLEX, SILO, STREMIO};

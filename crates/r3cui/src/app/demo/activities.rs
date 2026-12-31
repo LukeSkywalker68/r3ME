@@ -1,10 +1,10 @@
 //! The demo's activities: their steps switch nothing, and take as long as such steps do. The first try at one of them
 //! fails, so that this can be seen too.
 
-use r3cui_sdk::activities::{Activities, Activity, Answer, Device, List, State, Step};
+use r3cui_sdk::activities::{Activities, Activity, Answer, Device, List, Play, Player, Plays, State, Step};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::watch;
 use tokio::task::AbortHandle;
 
@@ -24,6 +24,7 @@ pub(crate) struct Room(Arc<Own>);
 
 struct Own {
     list: watch::Sender<List>,
+    players: watch::Sender<Option<Vec<Player>>>,
     under_way: Mutex<Option<AbortHandle>>,
     failed: AtomicBool,
 }
@@ -31,7 +32,7 @@ struct Own {
 impl Default for Room {
     fn default() -> Self {
         let all = MADE_UP.iter().map(|(name, _)| Activity { id: name.to_string(), name: name.to_string(), state: State::Off }).collect();
-        Self(Arc::new(Own { list: watch::channel(Some(Ok(all))).0, under_way: Mutex::default(), failed: AtomicBool::new(false) }))
+        Self(Arc::new(Own { list: watch::channel(Some(Ok(all))).0, players: watch::channel(None).0, under_way: Mutex::default(), failed: AtomicBool::new(false) }))
     }
 }
 
@@ -67,7 +68,48 @@ impl Room {
     }
 }
 
+/// What plays in one of them: a game on the console, which tells no more than its name.
+fn in_it(id: &str) -> Vec<Player> {
+    let console = |title: &str| Player {
+        id: "console".into(),
+        name: "PlayStation 5".into(),
+        plays: Plays::Playing,
+        title: title.into(),
+        artist: "PS5".into(),
+        album: String::new(),
+        picture: std::env::var("R3CUI_DEMO_GAME").unwrap_or_default(),
+        is_music: false,
+        position: Duration::ZERO,
+        measured_at: Instant::now(),
+        length: Duration::ZERO,
+        pauses: false,
+        seeks: false,
+    };
+    if id == "Play a game" { vec![console("Sky Harbour")] } else { Vec::new() }
+}
+
 impl Activities for Room {
+    fn players(&self) -> watch::Receiver<Option<Vec<Player>>> {
+        self.0.players.subscribe()
+    }
+
+    fn follow(&self, id: Option<&str>) {
+        self.0.players.send_if_modified(|all| {
+            let now = id.map(in_it);
+            let ids = |of: &Option<Vec<Player>>| of.as_ref().map(|all| all.iter().map(|p| p.id.clone()).collect::<Vec<_>>());
+            let is_new = ids(all) != ids(&now);
+            if is_new {
+                *all = now;
+            }
+            is_new
+        });
+    }
+
+    fn play(&self, player: &str, what: Play) -> Answer<()> {
+        tracing::info!("demo: {what:?} on {player}");
+        Box::pin(async { Ok(()) })
+    }
+
     fn list(&self) -> watch::Receiver<List> {
         self.0.list.subscribe()
     }

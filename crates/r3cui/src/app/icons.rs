@@ -81,7 +81,7 @@ impl Icons {
 /// Makes of a picture what is kept.
 type Make = fn(&image::DynamicImage) -> image::RgbaImage;
 
-/// What the wide logo of the app of this name is kept as, if there is one: "wide.netflix-int".
+/// What the wide logo of the app of this name is kept as, if there is one: "wide.espn-us".
 pub(crate) fn wide_name(app: &str) -> Option<String> {
     let place = marks::wide(app)?;
     Some(format!("wide.{}", place.rsplit('/').next()?.trim_end_matches(".png")))
@@ -167,8 +167,8 @@ mod tests {
 
     #[test]
     fn a_wide_logo_is_kept_as_wide_as_it_is_under_a_name_of_its_own() {
-        assert_eq!((wide_name("netflix").as_deref(), wide_name("Weatherbox")), (Some("wide.netflix-int"), None));
-        assert!(file(Path::new("/data"), &wide_name("Netflix").unwrap()).is_some());
+        assert_eq!((wide_name("espn").as_deref(), wide_name("Weatherbox")), (Some("wide.espn-us"), None));
+        assert!(file(Path::new("/data"), &wide_name("ESPN").unwrap()).is_some());
         // A word with much around it that is empty.
         let mut img = image::RgbaImage::new(500, 300);
         (100..400).for_each(|x| (130..170).for_each(|y| img.put_pixel(x, y, image::Rgba([229, 9, 20, 255]))));

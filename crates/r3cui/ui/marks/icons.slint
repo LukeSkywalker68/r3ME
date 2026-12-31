@@ -83,17 +83,19 @@ export component Glyph inherits Path {
 
 // Logos that are pictures, named `art:<name>` in a path's place. Silo's are its own files, unchanged
 // (assets/silo/NOTICE.txt), and nothing here may tint, dim, turn or cover them: what Silo asks is at
-// https://siloserver.org/brand#usage. Nuvio's and Emby's (see the notice beside each) and those the user uploaded are drawn
-// the same way, as they are.
+// https://siloserver.org/brand#usage. Nuvio's and Emby's, those of TV apps (assets/apps; see the notice beside each) and those
+// the user uploaded are drawn the same way, as they are.
 export global Art {
     // An uploaded logo by its id, large or for 64px and under; an empty picture for any other icon.
     pure callback own(string, bool) -> image;
+    // The sign of a TV app in its own colours (`marks::sign`); an empty picture for any other icon.
+    pure callback sign(string) -> image;
     pure public function is-own(icon: string) -> bool { Art.own(icon, true).width > 0 }
-    pure public function is(icon: string) -> bool { icon == "art:silo" || icon == "art:nuvio" || icon == "art:emby" || Art.is-own(icon) }
+    pure public function is(icon: string) -> bool { icon == "art:silo" || icon == "art:nuvio" || icon == "art:emby" || Art.sign(icon).width > 0 || Art.is-own(icon) }
     pure function brand(icon: string) -> image {
-        icon == "art:nuvio" ? @image-url("../assets/nuvio/nuvio-mark.png") : @image-url("../assets/emby/emby-mark.svg")
+        icon == "art:nuvio" ? @image-url("../assets/nuvio/nuvio-mark.png") : icon == "art:emby" ? @image-url("../assets/emby/emby-mark.svg") : Art.sign(icon)
     }
-    pure function is-brand(icon: string) -> bool { icon == "art:nuvio" || icon == "art:emby" }
+    pure function is-brand(icon: string) -> bool { icon == "art:nuvio" || icon == "art:emby" || Art.sign(icon).width > 0 }
     // The square icon, for lists and other small places: Silo's brings its own ground and clear space.
     pure public function tile(icon: string) -> image {
         icon == "art:silo" ? @image-url("../assets/silo/silo-project-icon.svg") : Art.is-brand(icon) ? Art.brand(icon) : Art.own(icon, true)
@@ -102,10 +104,6 @@ export global Art {
     // on: the ground of Silo's icon. Its square would show its corners there.
     pure public function has-ground(icon: string) -> bool { icon == "art:silo" }
     pure public function ground(icon: string) -> color { icon == "art:silo" ? #010D9F : transparent }
-    // The logo with its name written out, for a wide button: only Silo's is here. It is made for a dark ground.
-    pure public function wordmark(icon: string) -> image {
-        icon == "art:silo" ? @image-url("../assets/silo/silo-wordmark-white.svg") : @image-url("")
-    }
     // The mark alone, for 48px and up. Silo's needs a fifth of its width clear on every side.
     pure public function mark(icon: string) -> image {
         icon == "art:silo" ? @image-url("../assets/silo/silo-mark.svg") : Art.is-brand(icon) ? Art.brand(icon) : Art.own(icon, false)

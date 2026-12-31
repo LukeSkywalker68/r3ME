@@ -1,11 +1,11 @@
 //! The activities set up in the remote's own web configurator, for the driver that offers them: its core's list, kept
 //! up with its events, and its commands.
 
-use coreapi::{localized, messages, ActivityAttributes, CallError, ChangeKind, Core, Entity, EntityChange, EntityId, ExecuteEntityCommand, GetEntity, Included, SequenceState};
-use r3cui_sdk::activities::{Activities, Activity, Answer, Device, List, State, Step};
+use coreapi::{localized, messages, ActivityAttributes, CallError, ChangeKind, Core, Entity, EntityChange, EntityId, ExecuteEntityCommand, GetEntity, GetPlayer, Included, PlayerAttributes, PlayerChange, PlayerState, SequenceState};
+use r3cui_sdk::activities::{Activities, Activity, Answer, Device, List, Play, Player, Plays, State, Step};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, watch};
 
 /// A list that could not be read is asked for again after this long, and each time after twice as long.
@@ -19,6 +19,38 @@ const TAKE_UP: Duration = Duration::from_millis(1500);
 
 type Buttons = HashMap<String, ExecuteEntityCommand>;
 
+/// A player tells every second or so how far it is. As long as it is about where it is expected, nothing has changed.
+const IN_STEP: Duration = Duration::from_secs(3);
+
+/// What the core tells that matters here.
+#[derive(Debug)]
+pub(crate) enum News {
+    Activity(EntityChange),
+    Player(PlayerChange),
+}
+
+/// The players of the activity that is followed.
+#[derive(Default)]
+struct Followed {
+    /// The activity.
+    of: Option<String>,
+    /// Tells one reading of them from the next.
+    reading: u64,
+    /// All of them were read.
+    complete: bool,
+    players: Vec<Known>,
+    /// What the activity has on the key that pauses.
+    pause: Option<ExecuteEntityCommand>,
+}
+
+struct Known {
+    id: String,
+    /// It was read, and is a player. What is told of it before that is kept until then.
+    read: bool,
+    player: coreapi::Player,
+    measured_at: Instant,
+}
+
 pub(crate) struct CoreActivities(Arc<Inner>);
 
 struct Inner {
@@ -28,6 +60,9 @@ struct Inner {
     buttons: Mutex<HashMap<String, Arc<Buttons>>>,
     /// Counts what was changed in the web configurator.
     edits: watch::Sender<u64>,
+    followed: Mutex<Followed>,
+    /// `None` until they were read.
+    players: watch::Sender<Option<Vec<Player>>>,
 }
 
 fn refused(e: CallError) -> String {
@@ -95,14 +130,14 @@ fn by_name(all: &mut [Activity]) {
 
 impl CoreActivities {
     /// The core's activities, followed until `changes`, its events about them, ends.
-    pub(crate) fn follow(core: Core, changes: mpsc::UnboundedReceiver<EntityChange>) -> Self {
-        let inner = Arc::new(Inner { core, list: watch::channel(None).0, buttons: Mutex::default(), edits: watch::channel(0).0 });
+    pub(crate) fn follow(core: Core, changes: mpsc::UnboundedReceiver<News>) -> Self {
+        let inner = Arc::new(Inner { core, list: watch::channel(None).0, buttons: Mutex::default(), edits: watch::channel(0).0, followed: Mutex::default(), players: watch::channel(None).0 });
         tokio::spawn(follow(inner.clone(), changes));
         Self(inner)
     }
 }
 
-async fn follow(this: Arc<Inner>, mut changes: mpsc::UnboundedReceiver<EntityChange>) {
+async fn follow(this: Arc<Inner>, mut changes: mpsc::UnboundedReceiver<News>) {
     let mut wait = TRY_AGAIN;
     loop {
         // What changes meanwhile waits its turn, and is taken in on top of the list.
@@ -114,6 +149,7 @@ async fn follow(this: Arc<Inner>, mut changes: mpsc::UnboundedReceiver<EntityCha
                 this.buttons.lock().unwrap().clear();
                 this.list.send_replace(Some(Ok(all)));
                 this.edits.send_modify(|n| *n += 1);
+                this.read_players();
                 wait = TRY_AGAIN;
             }
             Err(e) => {
@@ -127,9 +163,18 @@ async fn follow(this: Arc<Inner>, mut changes: mpsc::UnboundedReceiver<EntityCha
             }
         }
         loop {
-            let Some(change) = changes.recv().await else { return };
-            if !this.take_in(change) {
-                break;
+            match changes.recv().await {
+                None => return,
+                Some(News::Player(change)) => this.take_in_player(change),
+                Some(News::Activity(change)) => {
+                    let before = *this.edits.borrow();
+                    if !this.take_in(change) {
+                        break;
+                    }
+                    if *this.edits.borrow() != before {
+                        this.read_players();
+                    }
+                }
             }
         }
         tokio::time::sleep(GATHER).await;
@@ -185,6 +230,103 @@ impl Inner {
         known == Some(true) || change.entity_type.is_none()
     }
 
+    /// Reads the players of the activity that is followed, if one is.
+    fn read_players(self: &Arc<Self>) {
+        let (of, reading) = {
+            let mut followed = self.followed.lock().unwrap();
+            followed.reading += 1;
+            (followed.of.clone(), followed.reading)
+        };
+        let Some(of) = of else { return };
+        let this = self.clone();
+        tokio::spawn(async move {
+            if let Err(e) = this.players_of(&of, reading).await {
+                tracing::info!("the players of {of}: {e}");
+            }
+        });
+    }
+
+    async fn players_of(&self, id: &str, reading: u64) -> Result<(), CallError> {
+        let activity = self.core.call(&GetEntity { entity_id: EntityId::new(id) }).await?;
+        let (included, pause) = (activity.included(), activity.buttons().into_iter().find(|(button, _)| button == PAUSE).map(|(_, command)| command));
+        // Not every firmware says of what kind each is.
+        let may_be = |i: &Included| i.entity_type.as_deref().is_none_or(|kind| kind == MEDIA_PLAYER);
+        let ids: Vec<(EntityId, bool)> = included.into_iter().filter(may_be).map(|i| (i.entity_id, i.entity_type.is_some())).collect();
+        // From here on what is told of them is kept.
+        if !self.if_still(reading, |f| (f.complete, f.pause, f.players) = (false, pause, ids.iter().map(|(id, _)| Known { id: id.0.clone(), read: false, player: coreapi::Player::default(), measured_at: Instant::now() }).collect())) {
+            return Ok(());
+        }
+        for (id, is_said) in ids {
+            let player = match self.core.call(&GetPlayer { entity_id: id.clone() }).await {
+                Ok(player) => Some(player).filter(|p| is_said || p.is_one()),
+                // One that was removed stays in the activity until that is edited. And one that tells what nobody understands
+                // does not take the others with it.
+                Err(e) => {
+                    tracing::info!("in the activity: {}: {e}", id.0);
+                    None
+                }
+            };
+            let goes_on = self.if_still(reading, |f| match (player, f.players.iter_mut().find(|k| k.id == id.0)) {
+                (Some(player), Some(known)) => {
+                    let told = std::mem::replace(&mut known.player, player).attributes;
+                    known.player.attributes.update(told);
+                    (known.read, known.measured_at) = (true, Instant::now());
+                }
+                _ => f.players.retain(|k| k.id != id.0),
+            });
+            if !goes_on {
+                return Ok(());
+            }
+        }
+        self.if_still(reading, |f| f.complete = true);
+        self.show_players();
+        for p in self.players.borrow().iter().flatten() {
+            tracing::info!("in the activity: {} ({:?})", p.name, p.plays);
+        }
+        Ok(())
+    }
+
+    /// Does this to the players, unless they are read anew by now or nobody asks for them any more.
+    fn if_still(&self, reading: u64, f: impl FnOnce(&mut Followed)) -> bool {
+        let mut followed = self.followed.lock().unwrap();
+        let is_still = followed.reading == reading;
+        if is_still {
+            f(&mut followed);
+        }
+        is_still
+    }
+
+    fn take_in_player(&self, change: PlayerChange) {
+        {
+            let mut followed = self.followed.lock().unwrap();
+            let Some(at) = followed.players.iter().position(|k| k.id == change.entity_id.0) else { return };
+            if change.event_type == ChangeKind::Delete {
+                followed.players.remove(at);
+            } else {
+                let Some(new) = change.new_state else { return };
+                followed.players[at].take_in(new.attributes);
+            }
+        }
+        self.show_players();
+    }
+
+    fn show_players(&self) {
+        let now = {
+            let followed = self.followed.lock().unwrap();
+            // While they are read again what is known of them stays.
+            if followed.of.is_some() && !followed.complete {
+                return;
+            }
+            let can_pause = followed.pause.is_some();
+            followed.of.is_some().then(|| followed.players.iter().map(|k| k.shown(can_pause)).collect())
+        };
+        self.players.send_if_modified(|shown| {
+            let is_new = *shown != now;
+            *shown = now;
+            is_new
+        });
+    }
+
     async fn command(&self, id: &str, command: &str) -> Result<(), CallError> {
         self.core.call(&ExecuteEntityCommand { entity_id: EntityId::new(id), cmd_id: command.into(), params: None }).await.map(drop)
     }
@@ -234,11 +376,11 @@ impl Inner {
         let buttons = activity.buttons();
         for (_, command) in &buttons {
             if all.iter().all(|i| i.entity_id != command.entity_id) {
-                all.push(Included { entity_id: command.entity_id.clone(), simple_commands: None });
+                all.push(Included { entity_id: command.entity_id.clone(), entity_type: None, simple_commands: None });
             }
         }
         let mut devices = Vec::with_capacity(all.len());
-        for Included { entity_id, simple_commands } in all {
+        for Included { entity_id, simple_commands, .. } in all {
             let codes = match simple_commands.filter(|c| !c.is_empty()) {
                 Some(codes) => codes,
                 None => self.codes_of(&entity_id).await?,
@@ -250,7 +392,122 @@ impl Inner {
     }
 }
 
+/// The entity type of a player.
+const MEDIA_PLAYER: &str = "media_player";
+/// The core's name for the key that pauses.
+const PAUSE: &str = "PLAY";
+/// A picture given as it is and not by where it is: longer than any address that is none.
+const PICTURE_ITSELF: usize = 200;
+
+/// Where a player's picture is, as the app can fetch it; empty for one of the core's own, which it cannot.
+fn picture(said: &str) -> String {
+    if ["http://", "https://", "data:"].iter().any(|start| said.starts_with(start)) {
+        return said.to_string();
+    }
+    let is_itself = said.len() > PICTURE_ITSELF && said.bytes().all(|b| b.is_ascii_alphanumeric() || b"+/=\r\n".contains(&b));
+    if is_itself { format!("data:image;base64,{said}") } else { String::new() }
+}
+
+impl Known {
+    fn plays(&self) -> Plays {
+        match self.player.attributes.state.unwrap_or_default() {
+            PlayerState::Unavailable => Plays::Away,
+            PlayerState::Playing | PlayerState::Buffering => Plays::Playing,
+            PlayerState::Paused => Plays::Paused,
+            PlayerState::Off | PlayerState::Standby | PlayerState::On | PlayerState::Unknown => Plays::Nothing,
+        }
+    }
+
+    fn position(&self) -> f64 {
+        self.player.attributes.media_position.unwrap_or_default()
+    }
+
+    fn take_in(&mut self, new: PlayerAttributes) {
+        let goes_on = if self.plays() == Plays::Playing { self.measured_at.elapsed().as_secs_f64() } else { 0.0 };
+        let expected = self.position() + goes_on;
+        let mut now = new;
+        // How far it is counts from when that was said. As long as it is where it should be, that stays as it was.
+        let in_step = |at: f64| (at - expected).abs() < IN_STEP.as_secs_f64();
+        if now.media_position.is_some_and(in_step) && self.read {
+            now.media_position = None;
+        }
+        let before = (self.plays(), self.player.attributes.media_title.clone());
+        let moved = now.media_position.is_some();
+        self.player.attributes.update(now);
+        if !moved && before != (self.plays(), self.player.attributes.media_title.clone()) {
+            let same = before.1 == self.player.attributes.media_title;
+            // One that never said how far it is does not get to say so by this.
+            self.player.attributes.media_position = Some(if same && self.position() > 0.0 { expected } else { 0.0 });
+            self.measured_at = Instant::now();
+        }
+        if moved {
+            self.measured_at = Instant::now();
+        }
+    }
+
+    /// `can_pause` is whether the activity has something on the key for that.
+    fn shown(&self, can_pause: bool) -> Player {
+        let a = &self.player.attributes;
+        let text = |t: &Option<String>| t.as_deref().unwrap_or_default().trim().to_string();
+        let time = |s: Option<f64>| Duration::try_from_secs_f64(s.unwrap_or_default()).unwrap_or_default();
+        Player {
+            id: self.id.clone(),
+            name: self.player.name.as_ref().and_then(spoken).unwrap_or(&self.id).to_string(),
+            plays: self.plays(),
+            title: text(&a.media_title),
+            artist: text(&a.media_artist),
+            album: text(&a.media_album),
+            picture: picture(a.media_image_url.as_deref().unwrap_or_default().trim()),
+            is_music: a.media_type.as_deref().is_some_and(|t| t.to_uppercase().contains("MUSIC")),
+            position: time(a.media_position),
+            measured_at: self.measured_at,
+            length: time(a.media_duration),
+            pauses: can_pause || self.player.can("play_pause"),
+            seeks: self.player.can("seek"),
+        }
+    }
+}
+
 impl Activities for CoreActivities {
+    fn players(&self) -> watch::Receiver<Option<Vec<Player>>> {
+        self.0.players.subscribe()
+    }
+
+    fn follow(&self, id: Option<&str>) {
+        {
+            let mut followed = self.0.followed.lock().unwrap();
+            if followed.of.as_deref() == id {
+                return;
+            }
+            *followed = Followed { of: id.map(str::to_string), reading: followed.reading + 1, ..Followed::default() };
+        }
+        // Those of another activity are nobody's any more.
+        self.0.players.send_if_modified(|p| p.take().is_some());
+        self.0.read_players();
+    }
+
+    fn play(&self, player: &str, what: Play) -> Answer<()> {
+        let order = |cmd: &str, params| ExecuteEntityCommand { entity_id: EntityId::new(player), cmd_id: cmd.into(), params };
+        let order = {
+            let mut followed = self.0.followed.lock().unwrap();
+            let pause = followed.pause.clone();
+            let known = followed.players.iter_mut().find(|k| k.id == player);
+            match what {
+                Play::Pause => pause.filter(|_| known.is_some_and(|k| !k.player.can("play_pause"))).unwrap_or_else(|| order("media_player.play_pause", None)),
+                Play::Seek(to) => {
+                    // It is taken to be there at once: the next step counts from there.
+                    if let Some(known) = known {
+                        (known.player.attributes.media_position, known.measured_at) = (Some(to.as_secs_f64()), Instant::now());
+                    }
+                    order("media_player.seek", Some(serde_json::json!({ "media_position": to.as_secs() })))
+                }
+            }
+        };
+        self.0.show_players();
+        let this = self.0.clone();
+        Box::pin(async move { this.core.call(&order).await.map(drop).map_err(refused) })
+    }
+
     fn list(&self) -> watch::Receiver<List> {
         self.0.list.subscribe()
     }
@@ -315,9 +572,12 @@ mod tests {
         let (news, changes) = mpsc::unbounded_channel();
         tokio::spawn(async move {
             while let Some(event) = events.recv().await {
-                if let CoreEvent::ActivityChange(change) = event.typed() {
-                    let _ = news.send(change);
-                }
+                let change = match event.typed() {
+                    CoreEvent::ActivityChange(change) => News::Activity(change),
+                    CoreEvent::PlayerChange(change) => News::Player(change),
+                    _ => continue,
+                };
+                let _ = news.send(change);
             }
         });
         Remote { activities: CoreActivities::follow(link, changes), server, core }
@@ -488,5 +748,82 @@ mod tests {
         assert_eq!(remote.activities.press("tv", "VOLUME_UP").await, Err("The remote did not answer".into()));
         assert_eq!(remote.activities.set("tv", false).await, Err("The remote did not answer".into()));
         assert_eq!(remote.is("tv", |_| true).await, State::Unknown);
+    }
+
+    /// "Play PS5" with the console, the receiver and a lamp in it.
+    fn game() -> Vec<Value> {
+        let included = json!([{"entity_id": "psn.ps5", "entity_type": "media_player"}, {"entity_id": "denon.avr"}, {"entity_id": "gone"}, {"entity_id": "lamp", "entity_type": "light"}]);
+        let player = |id: &str, name: &str, attributes: Value| json!({"entity_id": id, "entity_type": "media_player", "name": {"en": name}, "features": ["play_pause", "seek"], "attributes": attributes});
+        vec![
+            json!({"entity_id": "ps5", "entity_type": "activity", "name": {"en": "Play PS5"}, "attributes": {"state": "ON"}, "options": {"included_entities": included}}),
+            player("psn.ps5", "PS5 PRO", json!({"state": "PLAYING", "media_title": "Astro Bot", "media_artist": "PS5", "media_image_url": "https://x/a.png"})),
+            player("denon.avr", "Denon AVR", json!({"state": "ON", "volume": 40})),
+            json!({"entity_id": "lamp", "entity_type": "light", "name": {"en": "Lamp"}, "attributes": {"state": "ON"}}),
+        ]
+    }
+
+    impl Remote {
+        async fn playing(&self, ok: impl Fn(&[Player]) -> bool) -> Vec<Player> {
+            until(&mut self.activities.players(), |all| all.as_ref().is_some_and(|all| ok(all))).await.unwrap()
+        }
+
+        fn told(&self, id: &str, attributes: Value) {
+            self.say(json!({"event_type": "CHANGE", "entity_type": "media_player", "entity_id": id, "new_state": {"attributes": attributes}}));
+        }
+    }
+
+    #[tokio::test]
+    async fn the_players_of_the_activity_that_is_followed_are_read_and_kept_up_with() {
+        let remote = remote(game()).await;
+        remote.listed(|all| all.len() == 1).await;
+        remote.told("psn.ps5", json!({"media_title": "Nobody follows it"}));
+        remote.activities.follow(Some("ps5"));
+        let all = remote.playing(|all| !all.is_empty()).await;
+        let seen: Vec<_> = all.iter().map(|p| (p.name.as_str(), p.plays, p.title.as_str(), p.picture.as_str())).collect();
+        assert_eq!(seen, [("PS5 PRO", Plays::Playing, "Astro Bot", "https://x/a.png"), ("Denon AVR", Plays::Nothing, "", "")], "neither the lamp nor what was removed");
+
+        remote.told("psn.ps5", json!({"media_title": "Returnal", "media_image_url": ""}));
+        remote.playing(|all| all[0].title == "Returnal" && all[0].picture.is_empty() && all[0].artist == "PS5").await;
+        remote.told("psn.ps5", json!({"state": "UNAVAILABLE"}));
+        remote.playing(|all| all[0].plays == Plays::Away).await;
+
+        remote.activities.play("denon.avr", Play::Pause).await.unwrap();
+        remote.activities.play("denon.avr", Play::Seek(Duration::from_secs(75))).await.unwrap();
+        assert_eq!(remote.commands(), [pair("denon.avr", "media_player.play_pause"), pair("denon.avr", "media_player.seek")]);
+        remote.playing(|all| all[1].position.as_secs() == 75).await;
+
+        // Edited, it is read again.
+        let without: Vec<Value> = game().into_iter().filter(|e| e["entity_id"] != "denon.avr").collect();
+        remote.core.lock().unwrap().entities = without;
+        remote.say(json!({"event_type": "CHANGE", "entity_type": "activity", "entity_id": "ps5", "new_state": {"options": {}}}));
+        remote.playing(|all| all.len() == 1).await;
+        remote.activities.follow(None);
+        assert_eq!(*remote.activities.players().borrow(), None);
+    }
+
+    #[test]
+    fn a_player_that_goes_on_as_expected_changes_nothing() {
+        let attributes = |v: Value| serde_json::from_value::<PlayerAttributes>(v).unwrap();
+        let mut known = Known { id: "x".into(), read: true, player: coreapi::Player { attributes: attributes(json!({"state": "PLAYING", "media_title": "One", "media_position": 10, "media_duration": 200})), ..Default::default() }, measured_at: Instant::now() };
+        let before = known.shown(false);
+        known.take_in(attributes(json!({"media_position": 11})));
+        assert_eq!(known.shown(false), before);
+        known.take_in(attributes(json!({"media_position": 90})));
+        assert_eq!(known.shown(false).position.as_secs(), 90, "somebody went on to there");
+        known.take_in(attributes(json!({"state": "PAUSED"})));
+        assert_eq!((known.shown(true).plays, known.shown(true).position.as_secs(), known.shown(true).pauses, known.shown(false).pauses), (Plays::Paused, 90, true, false));
+        known.take_in(attributes(json!({"media_title": "Two"})));
+        assert_eq!(known.shown(false).position.as_secs(), 0, "another begins at its beginning");
+        // A game never says how far it is.
+        known.measured_at = Instant::now().checked_sub(Duration::from_secs(600)).unwrap();
+        known.take_in(attributes(json!({"state": "PLAYING"})));
+        assert_eq!(known.shown(false).position, Duration::ZERO);
+    }
+
+    #[test]
+    fn a_picture_is_an_address_or_itself() {
+        assert_eq!((picture("https://x/a.png"), picture("icon://uc:music"), picture("")), ("https://x/a.png".to_string(), String::new(), String::new()));
+        let own = "iVBORw0KGgo".repeat(30);
+        assert_eq!((picture(&own), picture("a word or two")), (format!("data:image;base64,{own}"), String::new()));
     }
 }

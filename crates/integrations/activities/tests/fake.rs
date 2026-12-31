@@ -2,7 +2,7 @@
 
 use activities::driver::{field, Activities, SPEC};
 use activities::testing::FakeActivities;
-use r3cui_sdk::activities::{State, Step};
+use r3cui_sdk::activities::{Play, Player, Plays, State, Step};
 use r3cui_sdk::api::*;
 use r3cui_sdk::testing::{entry, until};
 use std::sync::Arc;
@@ -89,6 +89,78 @@ async fn the_buttons_are_the_ones_the_activity_has() {
     volume.send(VolumeIntent::Mute(true));
     assert_eq!(core.presses(5).await[3..], on(&["VOLUME_UP", "MUTE"]));
     until(&mut volume.view, |v| v.as_ref().is_some_and(|v| v.muted)).await;
+}
+
+fn player(name: &str, title: &str) -> Player {
+    Player {
+        id: name.to_lowercase(),
+        name: name.into(),
+        plays: Plays::Playing,
+        title: title.into(),
+        artist: "PS5".into(),
+        album: String::new(),
+        picture: "https://x/game.png".into(),
+        is_music: false,
+        position: std::time::Duration::ZERO,
+        measured_at: std::time::Instant::now(),
+        length: std::time::Duration::ZERO,
+        pauses: false,
+        seeks: false,
+    }
+}
+
+#[tokio::test]
+async fn what_plays_in_the_activity_that_is_on_is_on_its_screen_while_that_is_looked_at() {
+    let (driver, core) = driver(None).await;
+    core.lists(&["Play PS5", "Music"]);
+    core.plays("play ps5", vec![player("Denon AVR", "HDMI 1"), player("PS5 PRO", "Astro Bot")]);
+    core.plays("music", vec![Player { pauses: true, seeks: true, length: std::time::Duration::from_secs(200), ..player("Streamer", "Oye Como Va") }]);
+    let mut ui = driver.ui().unwrap();
+    ui.send(UiIntent::Shown(true));
+    driver.source("").unwrap().send(SourceIntent::Select("Play PS5".into()));
+    core.orders(1).await;
+    let stage = until(&mut ui.view, |s| s.media.is_some()).await;
+    let media = stage.media.unwrap();
+    assert_eq!((media.title.as_str(), media.subtitle.as_str(), media.poster.as_str(), stage.app.unwrap().name.as_str()), ("Astro Bot", "PS5", "https://x/game.png", "PS5 PRO"));
+    assert!(ui.get().media.unwrap().runs_on, "nothing can pause it");
+
+    core.set_state("play ps5", State::Off);
+    driver.source("").unwrap().send(SourceIntent::Select("Music".into()));
+    until(&mut ui.view, |s| s.media.as_ref().is_some_and(|m| m.title == "Oye Como Va" && m.seekable)).await;
+    ui.send(UiIntent::PlayPause);
+    ui.send(UiIntent::Seek(30));
+    driver.remote().unwrap().send(RemoteKey::PlayPause).unwrap();
+    let told = core.told(3).await;
+    assert_eq!((told[0].clone(), told[2].clone()), (("streamer".into(), Play::Pause), ("streamer".into(), Play::Pause)), "nothing is on that key");
+    assert!(matches!(told[1].1, Play::Seek(to) if (30..33).contains(&to.as_secs())));
+
+    // Nobody looks, or nothing is on: nobody is followed. What was on the screen is there when somebody looks again.
+    ui.send(UiIntent::Shown(false));
+    until(&mut core.followed(), Option::is_none).await;
+    assert!(ui.get().media.is_some());
+    ui.send(UiIntent::Shown(true));
+    until(&mut core.followed(), |f| f.as_deref() == Some("music")).await;
+    core.set_state("music", State::Off);
+    until(&mut core.followed(), Option::is_none).await;
+    until(&mut ui.view, |s| s.media.is_none()).await;
+}
+
+#[tokio::test]
+async fn a_key_the_activity_has_nothing_on_goes_to_who_has_the_screen() {
+    let (driver, core) = driver(None).await;
+    core.put_on("music", &["DPAD_UP"]);
+    driver.source("").unwrap().send(SourceIntent::Select("Music".into()));
+    core.orders(1).await;
+    let (to, mut spare) = tokio::sync::mpsc::unbounded_channel();
+    driver.spare_keys(Some(to));
+    for key in [RemoteKey::Up, RemoteKey::Select, RemoteKey::Menu] {
+        driver.remote().unwrap().send(key).unwrap();
+    }
+    assert_eq!((spare.recv().await, spare.recv().await), (Some(RemoteKey::Select), Some(RemoteKey::Menu)));
+    driver.spare_keys(None);
+    driver.remote().unwrap().send(RemoteKey::Select).unwrap();
+    core.presses(4).await;
+    assert!(spare.try_recv().is_err());
 }
 
 #[tokio::test]

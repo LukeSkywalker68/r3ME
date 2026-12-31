@@ -42,7 +42,7 @@ impl Link {
 
     /// The activities of the remote's original screen, and where the core's news of them goes; the demo makes some up,
     /// and needs no news.
-    pub(crate) fn activities(&self) -> (std::sync::Arc<dyn r3cui_sdk::activities::Activities>, UnboundedSender<coreapi::EntityChange>) {
+    pub(crate) fn activities(&self) -> (std::sync::Arc<dyn r3cui_sdk::activities::Activities>, UnboundedSender<crate::remote::activities::News>) {
         let (news, changes) = tokio::sync::mpsc::unbounded_channel();
         match self {
             Self::Core(core) => (std::sync::Arc::new(crate::remote::activities::CoreActivities::follow(core.clone(), changes)), news),

@@ -1,7 +1,7 @@
 //! Stand-in for the remote's core, for tests: it has the activities it is given, takes orders, and goes through their
 //! steps only as the test says.
 
-use r3cui_sdk::activities::{Activities, Activity, Answer, Device, List, State};
+use r3cui_sdk::activities::{Activities, Activity, Answer, Device, List, Play, Player, State};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -24,12 +24,17 @@ struct Own {
     slow: Mutex<Option<(&'static str, Duration)>>,
     /// Why the next order is refused.
     refusal: Mutex<Option<String>>,
+    /// The players in each activity, those of the one that is followed, and what they were told.
+    in_it: Mutex<BTreeMap<String, Vec<Player>>>,
+    followed: watch::Sender<Option<String>>,
+    players: watch::Sender<Option<Vec<Player>>>,
+    told: watch::Sender<Vec<(String, Play)>>,
 }
 
 impl Default for FakeActivities {
     /// Nothing is listed yet.
     fn default() -> Self {
-        Self(Arc::new(Own { list: watch::channel(None).0, orders: watch::channel(Vec::new()).0, presses: watch::channel(Vec::new()).0, buttons: Mutex::default(), devices: Mutex::default(), sent: watch::channel(Vec::new()).0, edits: watch::channel(0).0, slow: Mutex::default(), refusal: Mutex::default() }))
+        Self(Arc::new(Own { list: watch::channel(None).0, orders: watch::channel(Vec::new()).0, presses: watch::channel(Vec::new()).0, buttons: Mutex::default(), devices: Mutex::default(), sent: watch::channel(Vec::new()).0, edits: watch::channel(0).0, slow: Mutex::default(), refusal: Mutex::default(), in_it: Mutex::default(), followed: watch::channel(None).0, players: watch::channel(None).0, told: watch::channel(Vec::new()).0 }))
     }
 }
 
@@ -100,6 +105,24 @@ impl FakeActivities {
         *self.0.refusal.lock().unwrap() = Some(why.into());
     }
 
+    /// These are the players in it from now on.
+    pub fn plays(&self, id: &str, players: Vec<Player>) {
+        self.0.in_it.lock().unwrap().insert(id.into(), players.clone());
+        if self.0.followed.borrow().as_deref() == Some(id) {
+            self.0.players.send_replace(Some(players));
+        }
+    }
+
+    /// Whose players are followed.
+    pub fn followed(&self) -> watch::Receiver<Option<String>> {
+        self.0.followed.subscribe()
+    }
+
+    /// Waits until players were told `n` things, and returns them.
+    pub async fn told(&self, n: usize) -> Vec<(String, Play)> {
+        at_least(&self.0.told, n).await
+    }
+
     /// Waits until `n` orders were taken, and returns them: which, and whether to start it.
     pub async fn orders(&self, n: usize) -> Vec<(String, bool)> {
         at_least(&self.0.orders, n).await
@@ -117,6 +140,22 @@ impl FakeActivities {
 }
 
 impl Activities for FakeActivities {
+    fn players(&self) -> watch::Receiver<Option<Vec<Player>>> {
+        self.0.players.subscribe()
+    }
+
+    fn follow(&self, id: Option<&str>) {
+        if self.0.followed.borrow().as_deref() != id {
+            self.0.followed.send_replace(id.map(str::to_string));
+            self.0.players.send_replace(id.map(|id| self.0.in_it.lock().unwrap().get(id).cloned().unwrap_or_default()));
+        }
+    }
+
+    fn play(&self, player: &str, what: Play) -> Answer<()> {
+        self.0.told.send_modify(|t| t.push((player.into(), what)));
+        Box::pin(async { Ok(()) })
+    }
+
     fn list(&self) -> watch::Receiver<List> {
         self.0.list.subscribe()
     }

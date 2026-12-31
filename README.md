@@ -96,7 +96,7 @@ voice, and updating on the remote itself. R3ME makes a media remote of it, for w
 | **Libraries on the remote** | Kodi | Silo, Plex, Jellyfin, Emby, Stremio, Nuvio |
 | **Now playing** | Kodi, an Apple TV, and what is cast to an Android TV | Those libraries, the apps on a Shield, Android TV or Apple TV, and music on a Denon or Eversolo |
 | **Apps on the TV** | No | Pinned, and opened with a tap or a held key |
-| **Activities of the original UI** | No | Yes, with their buttons |
+| **Activities of the original UI** | No | Yes, with their buttons and what plays in them |
 | **Infrared** | No | Yes, learned on the remote |
 | **Receivers and streamers** | Through Home Assistant | Denon, Marantz and Eversolo directly, others through Home Assistant |
 | **A held key** | Runs a script, scene or button of Home Assistant | That, or opens an app, switches an output, sends a command |
@@ -278,8 +278,8 @@ the remote, such as Netflix, your apps are the second page.
   does not guess then, as it may be a TV in another room. Give the TV a name on the server that has a word of its name here in it,
   such as "Android" or "Shield". The other way round, with two Shields of which only one is set up here, give the other one a name
   there without that word, such as "Bedroom": the remote may take it for this one otherwise.
-- The icons come from the Apple TV itself, or else once from Google Play or the App Store. The wide logos of some apps, such as
-  Netflix and Disney+, come once from [tv-logos](https://github.com/tv-logo/tv-logos). An app without one has its icon and its name on
+- The icons come from the Apple TV itself, or else once from Google Play or the App Store. The wide logos of the best
+  known apps come along with R3ME, and those of a few more once from [tv-logos](https://github.com/tv-logo/tv-logos). An app without one has its icon and its name on
   the button.
 - The names are mostly those the TV shows under its own icons. A Shield or another Android TV tells them from Android 11 on, with
   [Developer access](#nvidia-shield); without that the remote knows several hundred by itself, and asks Google Play for the others you
@@ -430,7 +430,11 @@ Then:
 - **Hold Home and pick one** to start it. The screen shows each step; any key puts that away, and the activity goes on. If a
   device does not answer, the screen says which one. Pick the activity again to try once more.
 - **Hold Power** to turn off everything that is on. Held again, it starts the activity you used last.
-- **The buttons** do what they do in the activity. Under **Integrations**, **Inputs** you can send them elsewhere, and give the
+- **The screen** shows what plays: a game with its picture, for example, if the activity has a PlayStation from the
+  [PlayStation Network integration](https://github.com/JackJPowell/uc-intg-psn) of the original UI. It takes that from a media player in
+  the activity, before others from the one the activity is called after. A device that is also set up in R3ME has its own screen there.
+- **The buttons** do what they do in the activity. A key it has nothing on goes to the device on its screen, if that is set up in R3ME.
+  Under **Integrations**, **Inputs** you can send them elsewhere, and give the
   activity another **Screen**: Silo, for example, for the library and what plays.
 - **Volume** can stay with your receiver, which also shows how loud it is. Pick Activities for it to use the activity's own
   volume buttons.
@@ -440,6 +444,8 @@ Good to know:
 
 - Activities still run through the integrations you set up in the original UI, so leave those as they are.
 - You make and change activities in the remote's web configurator, as before. R3ME notices by itself.
+- If the screen shows nothing while something plays, look in the web configurator whether that device is **unavailable** there: its
+  integration may have to be signed in again.
 - A long press set up in an activity, and its own pages with buttons, are not shown in R3ME.
 - An activity can be set, in its options in the web configurator, to keep the remote from sleeping. It then does so for as long
   as it is on, and empties the battery within hours.
@@ -507,7 +513,7 @@ ones you removed there are left out.
 For the DMP streamers. Enter the address the streamer shows in its network settings; the port stays 9529. It can be global
 volume, inputs and power. An input or activity named after it shows the track with its whole cover, its format and the time left.
 
-- The keys play, pause and change tracks; **Menu** switches the streamer's display between its meters.
+- The keys play, pause and change tracks, and **Stop** pauses; **Menu** switches the streamer's display between its meters.
 - The remote switches it on over the network, with an address it learns the first time the two talk. That only works on the
   same network.
 - Held keys can switch the output, or the display on and off.
@@ -757,8 +763,9 @@ What was added here learned from:
   [python-plexapi](https://github.com/pushingkarmaorg/python-plexapi) for the account and the players
 - [Stremio](https://github.com/Stremio): its [add-on documentation](https://github.com/Stremio/stremio-addon-sdk) and
   [stremio-core](https://github.com/Stremio/stremio-core), and [Nuvio](https://github.com/NuvioMedia/NuvioTV) by its TV app
-- [Simple Icons](https://simpleicons.org): the logos of the TV apps
-- [tv-logos](https://github.com/tv-logo/tv-logos): the logos of the TV channels and the wide ones of some apps, which the remote fetches from there. A few that it
+- [Simple Icons](https://simpleicons.org) and [Wikimedia Commons](https://commons.wikimedia.org): the logos of the TV apps, which belong
+  to their owners. [Where each is from](crates/r3cui/ui/assets/apps/NOTICE.txt)
+- [tv-logos](https://github.com/tv-logo/tv-logos): the logos of the TV channels and the wide ones of a few apps, which the remote fetches from there. A few that it
   does not have come from [Wikimedia Commons](https://commons.wikimedia.org) and from the list of
   [iptv-org](https://github.com/iptv-org/database)
 - [Denon AVR](https://github.com/unfoldedcircle/integration-denonavr), [Android TV](https://github.com/unfoldedcircle/integration-androidtv),

@@ -56,6 +56,7 @@ pub(crate) struct Model {
     pub has_subtitles: bool,
     /// It can be told to go to another place in it.
     pub seekable: bool,
+    pub runs_on: bool,
     /// What there is beside the input's own screen.
     pub pages: Pages,
     pub home: HomeScreen,

@@ -3,6 +3,25 @@
 R3ME, the Remote 3 Media Edition, began on 27 December 2026 as a fork of [r3cui](https://github.com/jackhric/r3cui) by jackhric, from its version 0.7.0. This is what changed since then.
 What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
+## 0.23.0 (31 December 2026)
+
+Activities show what plays in them, and the apps have their official logos.
+
+### New
+
+- **Activities:** Their screen shows what plays on a device in them that is not set up in R3ME, such as the game on a PlayStation with its picture. It comes from the integration the device has in the original UI, which has to be signed in there.
+- **Activities:** A key the activity has nothing on goes to the device on its screen. So OK, the arrows, Menu and Stop work on an Eversolo in an activity without being set up there.
+
+### Changed
+
+- **Eversolo:** The Stop key pauses what plays.
+
+### Fixed
+
+- **Pinned apps:** Plex, YouTube, Spotify and others had a logo in one colour, or their name in plain letters. They have their official logos now, on the buttons and in the list to pick apps from.
+- **Eversolo:** One that was slow to answer was taken to be off. The remote waits longer for it now.
+- **Eversolo:** Switched off elsewhere, it could not be switched on from the remote for some seconds.
+
 ## 0.22.0 (31 December 2026)
 
 Your pinned apps can have large logos on wide buttons.

@@ -90,6 +90,7 @@ export component PlayingScreen inherits Rectangle {
     in property <bool> has-length: true;
     // It can be told to go to another place in it.
     in property <bool> can-seek: true;
+    in property <bool> runs-on;
     // There are tracks to pick from; music has none.
     in property <bool> has-audio: true;
     in property <bool> has-subtitles: true;
@@ -416,7 +417,7 @@ export component PlayingScreen inherits Rectangle {
             if (root.bare) { root.touched(); }
         }
     }
-    if root.buttons: PlayButton {
+    if root.buttons && !root.runs-on: PlayButton {
         x: (Layout.screen-w - self.width) / 2;
         y: root.play-y;
         size: root.play-size;
