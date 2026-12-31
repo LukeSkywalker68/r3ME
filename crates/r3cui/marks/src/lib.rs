@@ -105,9 +105,9 @@ impl Section {
     }
 }
 
-pub use apple_tv::{apple_tv, apple_tv_name};
+pub use apple_tv::{apple_tv, apple_tv_name, pictured_by_icon};
 pub use apps::{app, colour, names as app_names, App, ANY_APP};
-pub use official::{sign, wordmark};
+pub use official::{is_png, sign, wordmark};
 pub use consoles::{PLAYSTATION, XBOX};
 pub use general::{CONTROLLER, TV};
 pub use media::{EMBY, JELLYFIN, KODI, NUVIO, PLEX, SILO, STREMIO};

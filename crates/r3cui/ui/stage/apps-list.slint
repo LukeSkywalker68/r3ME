@@ -136,20 +136,24 @@ export component AppButton inherits Rectangle {
     in property <length> radius: min(self.height / 2, 44px);
     property <bool> has-picture: root.app.tv.width > 0;
     property <bool> has-logo: !root.has-picture && root.app.wide.width > 0;
-    property <length> room-w: root.half ? 150px : 270px;
-    property <length> room-h: root.half ? 50px : 54px;
+    // As large as the logos on the pictures are.
+    property <length> room-w: root.half ? 174px : 210px;
+    property <length> room-h: 60px;
     // The name in one line, for how long it is. In two lines it takes the room of its longer half, or it would stand to the left
     // with nothing after it.
     whole := Text {
         visible: false;
         text: root.adds ? @tr("Add") : root.app.name;
-        font-size: root.half ? 20px : root.adds ? 26px : 32px;
+        font-size: root.half ? (root.marked ? 20px : 24px) : root.adds ? 26px : 32px;
         font-weight: root.adds ? 400 : 500;
     }
     // Beside a mark there is less of it.
     property <bool> marked: root.adds || root.app.mark != "" || root.app.picture.width > 0;
-    property <length> room: root.half ? (root.marked ? 134px : 176px) : root.marked ? 312px : 380px;
-    property <bool> two-lines: root.half && whole.preferred-width > root.room;
+    property <length> side: root.adds ? 32px : root.height * (root.stacked ? 0.52 : root.half ? 0.54 : 0.62);
+    // Where the button is high enough the name is below.
+    property <bool> stacked: root.half && root.marked && !root.adds && whole.text != "" && root.height > 110px;
+    property <length> room: root.stacked || !root.marked ? root.width - 38px : root.width - root.side - (root.half ? 43px : 66px);
+    property <bool> two-lines: root.half && !root.stacked && whole.preferred-width > root.room;
     Rectangle {
         border-radius: root.radius;
         clip: true;
@@ -175,7 +179,26 @@ export component AppButton inherits Rectangle {
             border-width: 1px;
             border-color: root.edge;
         }
-        if !root.has-picture && !root.has-logo: HorizontalLayout {
+        if !root.has-picture && !root.has-logo && root.stacked: VerticalLayout {
+            alignment: center;
+            spacing: 7px;
+            HorizontalLayout {
+                alignment: center;
+                AppMark {
+                    app: root.app;
+                    side: root.side;
+                }
+            }
+            Text {
+                horizontal-alignment: center;
+                overflow: elide;
+                text: whole.text;
+                font-size: whole.font-size;
+                font-weight: whole.font-weight;
+                color: Theme.text;
+            }
+        }
+        if !root.has-picture && !root.has-logo && !root.stacked: HorizontalLayout {
             width: self.preferred-width;
             x: (parent.width - self.width) / 2;
             spacing: root.half ? 11px : 18px;
@@ -192,11 +215,11 @@ export component AppButton inherits Rectangle {
                 AppMark {
                     app: root.app;
                     // Alone it stands for its name too.
-                    side: (root.half ? 38px : 50px) + (whole.text == "" ? 10px : 0px);
+                    side: root.side + (whole.text == "" ? 10px : 0px);
                 }
             }
             if whole.text != "": Text {
-                width: root.two-lines ? root.room - 20px : min(whole.preferred-width, root.room);
+                width: root.two-lines ? root.room - 8px : min(whole.preferred-width, root.room);
                 horizontal-alignment: root.marked ? left : center;
                 vertical-alignment: center;
                 overflow: elide;

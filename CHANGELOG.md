@@ -3,6 +3,21 @@
 R3ME, the Remote 3 Media Edition, began on 27 December 2026 as a fork of [r3cui](https://github.com/jackhric/r3cui) by jackhric, from its version 0.7.0. This is what changed since then.
 What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
+## 0.24.2 (31 December 2026)
+
+Larger logos for the apps that had a small one.
+
+### Changed
+
+- **Pinned apps:** In **Wide buttons** and **Two in a row**, Stremio, Nuvio, Kodi and YouTube Music have their own logo with the name written out, about as large as the pictures of the other apps. Before, there was a small icon beside the name. The Apple TV app's logo is larger too.
+- **Pinned apps:** TiviMate fills its button with what its icon shows.
+- **Pinned apps:** An app of which there is only an icon, such as GeForce NOW, has a larger one. In **Two in a row** the name is below it. An app without an icon has its name in larger letters there.
+- **Your own pages:** The same logos and sizes are on the half and wide buttons.
+
+### Fixed
+
+- **Pinned apps:** VidHub had the picture of another app of that name.
+
 ## 0.24.1 (31 December 2026)
 
 The apps look alike in size.

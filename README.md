@@ -266,7 +266,7 @@ the remote, such as Netflix, your apps are the second page.
   the Shield or Apple TV, under **Integrations**: open **System**, **Configure** on the remote.
 - **To have larger logos**, tap the sign at the end of the heading **Apps**, or open **Apps** in the menu, and pick **Wide buttons** or
   **Two in a row** in place of **Icons**. You see your own apps in each before you go back. There each app has the picture its maker
-  drew for the Apple TV, all in the same size and shape.
+  drew for the Apple TV, all in the same size and shape. One without such a picture has its logo, or its icon and its name, as large.
 - A Shield or Android TV lists the apps it really has once [Developer access](#nvidia-shield) is on, and the usual ones until then.
 - **Some apps only open with Developer access** on a Shield or Android TV: those without a link of their own, such as Jellyfin,
   Twitch, and Kodi before its version 22. The Play Store opened these for other devices until an update of August 2026.

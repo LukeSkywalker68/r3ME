@@ -260,7 +260,7 @@ async fn route(r: Request, sitting: &Shared, actions: &mpsc::UnboundedSender<UiA
         },
         ("GET", ["app-looks"]) => Response::json(200, &app_looks()),
         ("GET", ["app-logo", name]) => match marks::wordmark(&decode(name)) {
-            Some(svg) => Response { status: 200, kind: "image/svg+xml", body: svg.to_vec() },
+            Some(logo) => Response { status: 200, kind: if marks::is_png(logo) { "image/png" } else { "image/svg+xml" }, body: logo.to_vec() },
             None => Response::error(404, "There is no logo for this app"),
         },
         // An app by its target and its name: `/api/app-picture/app.com.netflix.ninja?name=Netflix`.

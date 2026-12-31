@@ -137,7 +137,7 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--te
 .tile, .slot { position: absolute; left: calc((20 + 75 * var(--at)) * var(--u)); top: calc(96 * var(--row) * var(--u)); width: calc((75 * var(--parts) - 10) * var(--u)); height: calc(86 * var(--u)); border-radius: calc(43 * var(--u)); transition: left .16s, top .16s, width .16s; }
 .tile { --g: #1A1B1E; font: 500 calc(26 * var(--u)) var(--sans); color: var(--text); background: var(--g); border: 1px solid var(--hair); padding: 0; cursor: grab; display: flex; align-items: center; justify-content: center; gap: calc(14 * var(--u)); overflow: hidden; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .tile.small { border-radius: calc(28 * var(--u)); flex-direction: column; gap: calc(5 * var(--u)); font-size: calc(17 * var(--u)); }
-.tile.half { font-size: calc(20 * var(--u)); }
+.tile.half { font-size: calc(20 * var(--u)); } .tile.half:is(.run, .input):not(:has(.sign)) { font-size: calc(24 * var(--u)); }
 .tile.coloured { --g: color-mix(in srgb, var(--c) 50%, #101010); }
 .tile.gap { background: none; border-style: dashed; color: var(--t3); }
 .tile.lamp { background: linear-gradient(90deg, color-mix(in srgb, var(--c, #FFD08A) 42%, #101010) 40%, var(--g) 40%); }
@@ -145,10 +145,13 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--te
 .tile[aria-pressed="true"] { outline: 2px solid var(--off); outline-offset: -2px; }
 .tile.lifted { opacity: 0; }
 .tile span { max-width: 88%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tile img.word { width: calc(270 * var(--u)); height: calc(54 * var(--u)); object-fit: contain; pointer-events: none; }
-.tile.half img.word { width: calc(150 * var(--u)); height: calc(50 * var(--u)); } .tile.small img.word { width: calc(108 * var(--u)); height: calc(42 * var(--u)); }
+.tile img.word { width: calc(210 * var(--u)); height: calc(60 * var(--u)); object-fit: contain; pointer-events: none; }
+.tile.half img.word { width: calc(174 * var(--u)); } .tile.small img.word { width: calc(108 * var(--u)); height: calc(42 * var(--u)); }
 .tile .sign { width: calc(46 * var(--u)); height: calc(46 * var(--u)); flex: none; display: grid; place-items: center; }
 .tile.half .sign { width: calc(38 * var(--u)); height: calc(38 * var(--u)); } .tile.small .sign { width: calc(34 * var(--u)); height: calc(34 * var(--u)); }
+/* of an app or a command, as `AppButton` in ui/stage/apps-list.slint has it */
+.tile.wide:is(.run, .input) .sign { width: calc(53 * var(--u)); height: calc(53 * var(--u)); }
+.tile.half:is(.run, .input) { padding: 0 calc(16 * var(--u)); } .tile.half:is(.run, .input) .sign { width: calc(46 * var(--u)); height: calc(46 * var(--u)); } .tile.half:is(.run, .input) .sign + span { white-space: normal; text-align: left; }
 .sign svg.brand, .sign img { width: 100%; height: 100%; fill: currentColor; object-fit: contain; pointer-events: none; } .sign img.store { border-radius: 24%; }
 /* the picture of an app, and what is at its edges on to both sides: `TvPicture` in ui/stage/apps-list.slint */
 .tile.pic::before { --side: calc((75 * var(--parts) - 178) / 2 * var(--u)); content: ""; position: absolute; inset: calc(-7.3 * var(--u)) 0; border: 0 solid transparent; border-width: 0 var(--side); border-image: var(--pic) 0 2 fill / 0 var(--side) stretch; }

@@ -144,8 +144,12 @@ pub(super) fn written(app: &str) -> Option<slint::Image> {
 }
 
 /// A picture out of a file that comes along.
-fn drawing(svg: &[u8]) -> slint::Image {
-    slint::Image::load_from_svg_data(svg).unwrap_or_else(|e| {
+fn drawing(logo: &[u8]) -> slint::Image {
+    if marks::is_png(logo) {
+        // About as large as a button shows it, or its edges would be rough.
+        return image::load_from_memory(logo).map(|img| slint::Image::from_rgba8(crate::art::pixels(img.resize(240, 80, image::imageops::FilterType::Triangle).to_rgba8()))).unwrap_or_default();
+    }
+    slint::Image::load_from_svg_data(logo).unwrap_or_else(|e| {
         tracing::warn!("a logo: {e}");
         slint::Image::default()
     })
@@ -290,6 +294,16 @@ mod tests {
         let pictured = |shows, colour| own_tile(&model::Tile { name: "Plex".into(), target: "app.x".into(), shows, colour, ..model::Tile::default() }, (0, 0)).app.tv.size().width > 0;
         assert_eq!((pictured(TileShows::Logo, None), pictured(TileShows::Icon, None), pictured(TileShows::Name, None)), (true, false, false));
         assert!(!pictured(TileShows::Logo, Some((1, 2, 3))), "it would cover the colour");
+    }
+
+    #[test]
+    fn every_logo_that_comes_along_can_be_drawn() {
+        let _app = a_window();
+        let logos: Vec<_> = marks::app_names().filter_map(|name| Some((name, written(name)?.size()))).collect();
+        assert!(logos.iter().any(|(name, _)| *name == "Stremio"), "a PNG file");
+        for (name, size) in logos {
+            assert!(size.width > size.height && size.height > 0, "{name}: {size:?}");
+        }
     }
 
     #[test]

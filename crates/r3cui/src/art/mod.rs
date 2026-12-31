@@ -340,8 +340,15 @@ pub(crate) fn app_icon(img: &image::DynamicImage) -> image::RgbaImage {
 }
 
 /// The picture an app has on an Apple TV, as the remote keeps it: all in one size, a little more than the largest button draws.
+/// One made of an icon has that in the middle, a little of its upper and lower edge cut off, and its sides go on.
 pub(crate) fn tv_picture(img: &image::DynamicImage) -> image::RgbaImage {
-    img.resize_to_fill(240, 144, image::imageops::FilterType::Triangle).to_rgba8()
+    const ICON: u32 = 148;
+    let (width, height, filter) = (240, 144, image::imageops::FilterType::Triangle);
+    if !NEARLY.contains(&(img.width() as f32 / img.height().max(1) as f32)) {
+        return img.resize_to_fill(width, height, filter).to_rgba8();
+    }
+    let icon = img.resize_to_fill(ICON, ICON, filter).to_rgba8();
+    image::RgbaImage::from_fn(width, height, |x, y| *icon.get_pixel((x + ICON / 2).saturating_sub(width / 2).min(ICON - 1), y + (ICON - height) / 2))
 }
 
 /// Monochrome film grain to lay over the backdrop: white and black specks, mostly transparent.

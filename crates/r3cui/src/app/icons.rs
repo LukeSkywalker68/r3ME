@@ -63,6 +63,12 @@ impl Icons {
         if self.is_new(target) {
             self.fetch(weak, target.to_string(), host.app_icon(on, target), app_icon);
         }
+        if is_pictured && marks::pictured_by_icon(name) {
+            if let Some(what) = picture_name(target, name).filter(|what| self.is_new(what)) {
+                self.fetch(weak, what, host.app_icon(on, target), tv_picture);
+            }
+            return;
+        }
         // Another box's own name for an app says nothing to Apple.
         let is_apples = || host.modules().drivers.get(on).is_some_and(|d| d.kind == appletv::driver::SPEC.id);
         if let Some(id) = apple_id(target, name).filter(|_| is_pictured && (marks::apple_tv(name).is_some() || is_apples())).map(str::to_string) {
@@ -220,6 +226,7 @@ mod tests {
         assert!(file(Path::new("/data"), &of("app.com.netflix.ninja", "Netflix").unwrap()).is_some());
         let renamed = |name: &str| picture_on_tile("app.com.netflix.Netflix", name);
         assert_eq!((renamed("Netflix"), renamed("Kids")), (of("app.com.netflix.ninja", "Netflix"), None), "the name would be nowhere");
+        assert_eq!((picture_on_tile("app.ar.tvplayer.tv", "TiviMate"), picture_on_tile("app.ar.tvplayer.tv", "Channels at home")), (of("app.ar.tvplayer.tv", "TiviMate"), None));
         for (w, h) in [(480, 288), (800, 480), (300, 300)] {
             let kept = tv_picture(&image::RgbaImage::new(w, h).into());
             assert_eq!((kept.width(), kept.height()), (240, 144));

@@ -91,7 +91,8 @@ const APPS: &[(&str, &str)] = &[
     ("Twitch", "tv.twitch"),
     ("UFC", "com.ufc.UFCTV"),
     ("Videoland", "nl.rtl.videoland.v2"),
-    ("VidHub", "vidhub.app"),
+    // Another app of this name is there too: "vidhub.app".
+    ("VidHub", "com.mac.utility.media.hub"),
     ("Vimeo", "com.vimeo"),
     ("Viva One", "com.viva.vivaone"),
     ("Vivamax", "com.vivamax.vivamaxph"),
@@ -106,6 +107,15 @@ const APPS: &[(&str, &str)] = &[
     ("YouTube TV", "com.google.ios.youtubeunplugged"),
 ];
 
+/// An app that is on no Apple TV, by its name and what an Android TV calls it. The icon its store shows has its whole logo on it, so
+/// that is its picture.
+const BY_ICON: (&str, &str) = ("TiviMate", "ar.tvplayer.tv");
+
+/// Whether the picture of the app of this name is made of its icon.
+pub fn pictured_by_icon(name: &str) -> bool {
+    BY_ICON.0.eq_ignore_ascii_case(name)
+}
+
 /// The bundle identifier on an Apple TV of the app of this name.
 pub fn apple_tv(name: &str) -> Option<&'static str> {
     APPS.iter().find(|(app, _)| app.eq_ignore_ascii_case(name)).map(|(_, id)| *id)
@@ -113,7 +123,7 @@ pub fn apple_tv(name: &str) -> Option<&'static str> {
 
 /// The name of the app that is called this there.
 pub fn apple_tv_name(id: &str) -> Option<&'static str> {
-    APPS.iter().find(|(_, known)| *known == id).map(|(app, _)| *app)
+    APPS.iter().chain([&BY_ICON]).find(|(_, known)| *known == id).map(|(app, _)| *app)
 }
 
 #[cfg(test)]
@@ -124,6 +134,7 @@ mod tests {
     fn an_app_is_found_by_its_name_and_is_there_once() {
         assert_eq!((apple_tv("netflix"), apple_tv("Weatherbox")), (Some("com.netflix.Netflix"), None));
         assert_eq!((apple_tv_name("com.netflix.Netflix"), apple_tv_name("com.example")), (Some("Netflix"), None));
+        assert_eq!((apple_tv("TiviMate"), apple_tv_name("ar.tvplayer.tv"), pictured_by_icon("tivimate")), (None, Some("TiviMate"), true));
         let names: std::collections::BTreeSet<String> = APPS.iter().map(|(name, _)| name.to_lowercase()).collect();
         assert_eq!(names.len(), APPS.len());
     }

@@ -3,7 +3,10 @@
 
 macro_rules! file {
     ($name:literal) => {
-        include_bytes!(concat!("../../ui/assets/apps/", $name, ".svg"))
+        file!($name, ".svg")
+    };
+    ($name:literal, $kind:literal) => {
+        include_bytes!(concat!("../../ui/assets/apps/", $name, $kind))
     };
 }
 
@@ -17,15 +20,19 @@ const WORDMARKS: &[(&str, &[u8])] = &[
     ("HBO Max", file!("hbo-max")),
     ("Hulu", file!("hulu")),
     ("Jellyfin", file!("jellyfin")),
+    ("Kodi", file!("kodi", ".png")),
     ("Netflix", file!("netflix")),
+    ("Nuvio", file!("nuvio", ".png")),
     ("Paramount+", file!("paramount-plus")),
     ("Plex", file!("plex")),
     ("Prime Video", file!("prime-video")),
     ("Spotify", file!("spotify")),
+    ("Stremio", file!("stremio", ".png")),
     ("TIDAL", file!("tidal")),
     ("Tubi", file!("tubi")),
     ("Twitch", file!("twitch")),
     ("YouTube", file!("youtube")),
+    ("YouTube Music", file!("youtube-music")),
 ];
 
 /// The sign alone, by what stands in a path's place for it.
@@ -38,7 +45,12 @@ const SIGNS: &[(&str, &[u8])] = &[
     ("art:youtube-music", file!("youtube-music-icon")),
 ];
 
-/// The logo of the app of this name with that name written out, as an SVG file.
+/// Whether a logo is a PNG file. The others are SVG files.
+pub fn is_png(logo: &[u8]) -> bool {
+    logo.starts_with(b"\x89PNG")
+}
+
+/// The logo of the app of this name with that name written out, as an SVG or PNG file.
 pub fn wordmark(app: &str) -> Option<&'static [u8]> {
     WORDMARKS.iter().find(|(name, _)| name.eq_ignore_ascii_case(app)).map(|(_, svg)| *svg)
 }
@@ -60,6 +72,9 @@ mod tests {
     #[test]
     fn every_logo_is_a_drawing_of_its_own() {
         for (name, svg) in WORDMARKS.iter().chain(SIGNS) {
+            if is_png(svg) {
+                continue;
+            }
             let text = std::str::from_utf8(svg).unwrap();
             assert!(text.contains("<svg") && text.contains("viewBox") && !text.contains("<script") && !text.contains("href=\"http"), "{name}");
         }

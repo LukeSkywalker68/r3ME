@@ -5,7 +5,7 @@ These are the logos of the apps they are named after, as their owners have them 
 to those apps: on the buttons that open them. The names and logos are trademarks of their owners, who have nothing to do with
 this project. No licence of this project covers them.
 
-The drawings are from Wikimedia Commons, where all but Jellyfin's are given as too simple for copyright. Nothing was
+Most of the drawings are from Wikimedia Commons, where all but Jellyfin's are given as too simple for copyright. Nothing was
 changed but this: what a file has besides its shapes was taken out, and what is black in it is white, as the brands have it on
 black. Netflix's red is that of its brand guide, and Disney+ is white, as in its app.
 
@@ -30,5 +30,13 @@ youtube-music-icon.svg  https://commons.wikimedia.org/wiki/File:Youtube_Music_ic
 jellyfin.svg            https://commons.wikimedia.org/wiki/File:Jellyfin_-_banner-dark.svg
 jellyfin-icon.svg       https://commons.wikimedia.org/wiki/File:Jellyfin_-_icon-transparent.svg
                         By the Jellyfin project, under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)
+
+youtube-music.svg       https://music.youtube.com/img/on_platform_logo_dark.svg
+
+Out of the apps' own published source, unchanged:
+
+stremio.png             assets/images/logo.png in https://github.com/Stremio/stremio-web
+nuvio.png               app/src/main/res/drawable-nodpi/app_logo_wordmark.png in https://github.com/NuvioMedia/NuvioTV
+kodi.png                media/vendor_logo.png in https://github.com/xbmc/xbmc
 
 apple-tv.svg            The drawing of the simple-icons set (https://simpleicons.org, CC0), cut to its height
