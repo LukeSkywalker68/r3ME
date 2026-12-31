@@ -1,3 +1,4 @@
+import { Glyph } from "../marks/icons.slint";
 import { Theme, Layout, Type } from "../theme.slint";
 
 // What a page beside the input's own screen is, and what it is about.
@@ -6,6 +7,10 @@ export component PageHeading inherits Rectangle {
     in property <string> about;
     // It is over a picture, where the grey for the black would drown.
     in property <bool> pictured;
+    // What a touch at its end does, as an `Icons` path; none for nothing.
+    in property <string> action;
+    callback act();
+    property <length> action-w: root.action == "" ? 0px : 44px;
     x: 24px;
     y: Layout.navbar-h + 10px;
     width: Layout.screen-w - 48px;
@@ -20,7 +25,7 @@ export component PageHeading inherits Rectangle {
     }
     Text {
         x: name.width + 16px;
-        width: parent.width - self.x;
+        width: parent.width - self.x - root.action-w;
         height: 100%;
         horizontal-alignment: right;
         vertical-alignment: center;
@@ -28,5 +33,22 @@ export component PageHeading inherits Rectangle {
         text: root.about;
         font-size: Type.small;
         color: root.pictured ? Theme.text : Theme.t2;
+    }
+    if root.action != "": Rectangle {
+        // Larger than it looks, for a finger.
+        x: parent.width - 34px;
+        y: -8px;
+        width: 58px;
+        height: 60px;
+        Glyph {
+            x: 6px;
+            size: 28px;
+            commands: root.action;
+            tint: touch.pressed || root.pictured ? Theme.text : Theme.t2;
+        }
+        touch := TouchArea {
+            mouse-cursor: Theme.cursor;
+            clicked => { root.act(); }
+        }
     }
 }

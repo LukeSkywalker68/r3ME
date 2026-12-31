@@ -15,7 +15,7 @@ msgstr "Kezdőképernyő"
 msgid "Now Playing"
 msgstr "Most játszott"
 
-#: ui/globals/backgrounds.slint ui/stage/apps-page.slint src/app/integrations.rs
+#: ui/globals/backgrounds.slint ui/globals/menu.slint ui/pages/apps-look.slint ui/stage/apps-page.slint src/app/integrations.rs
 msgid "Apps"
 msgstr "Alkalmazások"
 
@@ -110,6 +110,30 @@ msgstr "Alvó mód"
 #: ui/globals/power-saving.slint
 msgid "Wake on pick-up"
 msgstr "Ébresztés felemeléskor"
+
+#: ui/globals/prefs.slint
+msgid "Icons"
+msgstr ""
+
+#: ui/globals/prefs.slint
+msgid "Wide buttons"
+msgstr ""
+
+#: ui/globals/prefs.slint
+msgid "Two in a row"
+msgstr ""
+
+#: ui/globals/prefs.slint
+msgid "Small, with their names under them."
+msgstr ""
+
+#: ui/globals/prefs.slint
+msgid "The largest logos, one under the other."
+msgstr ""
+
+#: ui/globals/prefs.slint
+msgid "Large logos, and more of them at once."
+msgstr ""
 
 #: ui/globals/prefs.slint
 msgid "Tiles"
@@ -795,7 +819,7 @@ msgstr "Beállítások"
 msgid "Band"
 msgstr "Sáv"
 
-#: ui/stage/apps-page.slint
+#: ui/stage/apps-list.slint
 msgid "Add"
 msgstr "Hozzáadás"
 

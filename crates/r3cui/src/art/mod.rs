@@ -338,6 +338,16 @@ pub(crate) fn app_icon(img: &image::DynamicImage) -> image::RgbaImage {
         }
     })
 }
+
+/// The largest a wide logo of an app is kept: twice what a wide button has room for.
+const WIDE_LOGO: (u32, u32) = (540, 124);
+
+/// An app's logo with its name written out, as the remote keeps it: cut to what can be seen of it.
+pub(crate) fn wide_logo(img: &image::DynamicImage) -> image::RgbaImage {
+    let bare = bare_logo(img);
+    bare.as_ref().unwrap_or(img).resize(WIDE_LOGO.0, WIDE_LOGO.1, image::imageops::FilterType::Triangle).to_rgba8()
+}
+
 /// Monochrome film grain to lay over the backdrop: white and black specks, mostly transparent.
 /// Drawn once, a speck to a pixel of the screen; a fixed seed keeps it the same from run to run.
 pub(crate) fn grain() -> slint::Image {

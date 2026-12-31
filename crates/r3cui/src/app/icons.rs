@@ -1,8 +1,8 @@
 //! The icons of the apps pinned for a TV box. Each is asked for once, of the box or of the app's store, whichever its
-//! integration knows, and kept as a file in the data folder.
+//! integration knows, and kept as a file in the data folder. So are the wide logos some have, for the wide buttons.
 
 use crate::app::session::data_dir;
-use crate::art::{app_icon, fetch_image, Pixels};
+use crate::art::{app_icon, fetch_image, may_come, wide_logo, Pixels};
 use crate::view::{pages, ui};
 use crate::AppWindow;
 use host::{Host, Pin};
@@ -39,22 +39,37 @@ impl Icons {
 
     /// Sees to it that the icons of the apps pinned for the box `on` get on the screen. Within a tokio runtime.
     pub(crate) fn want(&self, weak: &slint::Weak<AppWindow>, host: &Host, on: &str) {
-        for Pin { target, .. } in host.modules().pins(on) {
-            let known = self.asked().get(target).is_some_and(|failed| failed.is_none_or(|at| at.elapsed() < AGAIN));
-            if known {
-                continue;
+        for Pin { target, name } in host.modules().pins(on) {
+            if self.is_new(target) {
+                self.fetch(weak, target.clone(), host.app_icon(on, target), app_icon);
             }
-            self.asked().insert(target.clone(), None);
-            let (asked, weak, target, from) = (self.clone(), weak.clone(), target.clone(), host.app_icon(on, target));
-            tokio::spawn(async move {
-                match get(&data_dir(), &target, from).await {
-                    Ok(Some(icon)) => ui(&weak, move |app| pages::icon_arrived(&app, &target, icon)),
-                    // There is none.
-                    Ok(None) => {}
-                    Err(NoAnswer) => drop(asked.asked().insert(target, Some(Instant::now()))),
-                }
-            });
+            if let Some(wide) = wide_name(name).filter(|wide| self.is_new(wide)) {
+                let address = marks::wide(name).map(lookup::channels::at);
+                self.fetch(weak, wide, Some(Box::pin(async move { Ok(address) })), wide_logo);
+            }
         }
+    }
+
+    /// Whether this is to be asked for now. It counts as asked for from here on.
+    fn is_new(&self, what: &str) -> bool {
+        let mut asked = self.asked();
+        let known = asked.get(what).is_some_and(|failed| failed.is_none_or(|at| at.elapsed() < AGAIN));
+        if !known {
+            asked.insert(what.to_string(), None);
+        }
+        !known
+    }
+
+    fn fetch(&self, weak: &slint::Weak<AppWindow>, what: String, from: Option<Picture>, make: Make) {
+        let (asked, weak) = (self.clone(), weak.clone());
+        tokio::spawn(async move {
+            match get(&data_dir(), &what, from, make).await {
+                Ok(Some(icon)) => ui(&weak, move |app| pages::icon_arrived(&app, &what, icon)),
+                // There is none.
+                Ok(None) => {}
+                Err(NoAnswer) => drop(asked.asked().insert(what, Some(Instant::now()))),
+            }
+        });
     }
 
     /// The files are gone: whatever is wanted from here on is asked for anew.
@@ -63,8 +78,17 @@ impl Icons {
     }
 }
 
+/// Makes of a picture what is kept.
+type Make = fn(&image::DynamicImage) -> image::RgbaImage;
+
+/// What the wide logo of the app of this name is kept as, if there is one: "wide.netflix-int".
+pub(crate) fn wide_name(app: &str) -> Option<String> {
+    let place = marks::wide(app)?;
+    Some(format!("wide.{}", place.rsplit('/').next()?.trim_end_matches(".png")))
+}
+
 /// The icon of an app: the one kept, or else the one to be had `from` somewhere, which is kept then.
-async fn get(dir: &Path, target: &str, from: Option<Picture>) -> Result<Option<Pixels>, NoAnswer> {
+async fn get(dir: &Path, target: &str, from: Option<Picture>, make: Make) -> Result<Option<Pixels>, NoAnswer> {
     let Some(path) = file(dir, target) else { return Ok(None) };
     let kept = {
         let path = path.clone();
@@ -75,13 +99,19 @@ async fn get(dir: &Path, target: &str, from: Option<Picture>) -> Result<Option<P
     }
     let Some(address) = from.ok_or(NoAnswer)?.await? else { return Ok(None) };
     let fetched = tokio::task::spawn_blocking(move || {
-        let icon = fetch_image(&address).map(|img| app_icon(&img)).map_err(|e| tracing::info!("an app's icon, {}: {e:#}", crate::art::shown(&address))).ok()?;
+        let icon = match fetch_image(&address) {
+            Ok(img) => make(&img),
+            Err(e) => {
+                tracing::info!("an app's icon, {}: {e:#}", crate::art::shown(&address));
+                return if may_come(&e) { Err(NoAnswer) } else { Ok(None) };
+            }
+        };
         if let Err(e) = keep(&path, &icon) {
             tracing::warn!("{}: {e}", path.display());
         }
-        Some(crate::art::pixels(icon))
+        Ok(Some(crate::art::pixels(icon)))
     });
-    fetched.await.ok().flatten().map(Some).ok_or(NoAnswer)
+    fetched.await.map_err(|_| NoAnswer)?
 }
 
 fn keep(path: &Path, icon: &image::RgbaImage) -> std::io::Result<()> {
@@ -112,12 +142,12 @@ mod tests {
         let mut png = std::io::Cursor::new(Vec::new());
         image::RgbaImage::from_pixel(50, 30, image::Rgba([200, 0, 0, 255])).write_to(&mut png, image::ImageFormat::Png).unwrap();
         let address = format!("data:image;base64,{}", base64::engine::general_purpose::STANDARD.encode(png.get_ref()));
-        assert_eq!(get(&dir, "app.com.example.films", None).await.err(), Some(NoAnswer), "its box may come back");
-        assert!(get(&dir, "app.com.example.films", Some(Box::pin(async { Ok(None) }))).await.unwrap().is_none(), "its store has none");
+        assert_eq!(get(&dir, "app.com.example.films", None, app_icon).await.err(), Some(NoAnswer), "its box may come back");
+        assert!(get(&dir, "app.com.example.films", Some(Box::pin(async { Ok(None) })), app_icon).await.unwrap().is_none(), "its store has none");
         let from: Picture = Box::pin(async move { Ok(Some(address)) });
-        let icon = get(&dir, "app.com.example.films", Some(from)).await.unwrap().unwrap();
+        let icon = get(&dir, "app.com.example.films", Some(from), app_icon).await.unwrap().unwrap();
         assert_eq!(icon.width(), icon.height(), "wide as it was");
-        let again = get(&dir, "app.com.example.films", Some(Box::pin(async { panic!("it is there") }))).await.unwrap().unwrap();
+        let again = get(&dir, "app.com.example.films", Some(Box::pin(async { panic!("it is there") })), app_icon).await.unwrap().unwrap();
         assert_eq!(again.as_bytes(), icon.as_bytes());
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -133,6 +163,17 @@ mod tests {
         tidy(&dir);
         assert!(!dir.join(FORMER).exists() && dir.join(FOLDER).join("app.com.example.films.png").exists());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_wide_logo_is_kept_as_wide_as_it_is_under_a_name_of_its_own() {
+        assert_eq!((wide_name("netflix").as_deref(), wide_name("Weatherbox")), (Some("wide.netflix-int"), None));
+        assert!(file(Path::new("/data"), &wide_name("Netflix").unwrap()).is_some());
+        // A word with much around it that is empty.
+        let mut img = image::RgbaImage::new(500, 300);
+        (100..400).for_each(|x| (130..170).for_each(|y| img.put_pixel(x, y, image::Rgba([229, 9, 20, 255]))));
+        let kept = wide_logo(&img.into());
+        assert_eq!((kept.width(), kept.height()), (540, 72));
     }
 
     #[test]

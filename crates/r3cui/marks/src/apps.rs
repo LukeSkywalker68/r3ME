@@ -68,6 +68,36 @@ const APPS: &[App] = &[
     App { name: "Google Play Store", path: "M22.018 13.298l-3.919 2.218-3.515-3.493 3.543-3.521 3.891 2.202a1.49 1.49 0 0 1 0 2.594zM1.337.924a1.486 1.486 0 0 0-.112.568v21.017c0 .217.045.419.124.6l11.155-11.087L1.337.924zm12.207 10.065l3.258-3.238L3.45.195a1.466 1.466 0 0 0-.946-.179l11.04 10.973zm0 2.067l-11 10.933c.298.036.612-.016.906-.183l13.324-7.54-3.23-3.21z", rgb: (65, 65, 65) },
 ];
 
+/// The logos that are the name itself, and how high each is for its width of the square it is in.
+const WORDS: &[(&str, f32)] = &[("Plex", 0.42), ("HBO Max", 0.42), ("Apple TV", 0.5), ("YouTube TV", 0.2), ("SKY", 0.6), ("STARZ", 0.24), ("Tubi", 0.36), ("F1 TV", 0.26)];
+
+/// Wide logos, with the name written out, in the collection the logos of TV channels are from (`lookup::channels`).
+const WIDE: &[(&str, &str)] = &[
+    ("Netflix", "international/netflix-int.png"),
+    ("Disney+", "international/disney-plus-int.png"),
+    ("HBO Max", "united-states/hbo-max-hz-us.png"),
+    ("Paramount+", "united-states/paramount-plus-us.png"),
+    ("ESPN", "united-states/espn-us.png"),
+    ("CNN", "united-states/cnn-us.png"),
+    ("MGM+", "united-states/mgm-plus-us.png"),
+    ("SHOWTIME", "united-states/showtime-us.png"),
+    ("STARZ", "united-states/starz-us.png"),
+];
+
+fn of<T: Copy>(all: &[(&str, T)], name: &str) -> Option<T> {
+    all.iter().find(|(app, _)| app.eq_ignore_ascii_case(name)).map(|(_, it)| *it)
+}
+
+/// Whether the logo of the app of this name is that name, and then how high for its width.
+pub fn is_word(name: &str) -> Option<f32> {
+    of(WORDS, name)
+}
+
+/// Where in that collection the wide logo of the app of this name is.
+pub fn wide(name: &str) -> Option<&'static str> {
+    of(WIDE, name)
+}
+
 /// The app of this name, if there is a logo for it.
 pub fn app(name: &str) -> Option<&'static App> {
     APPS.iter().find(|a| a.name.eq_ignore_ascii_case(name))
@@ -113,5 +143,7 @@ mod tests {
         }
         assert_eq!(app("netflix").map(|a| a.rgb), Some((229, 9, 20)));
         assert_eq!(app("Weatherbox"), None);
+        assert!(WORDS.iter().all(|(name, high)| app(name).is_some() && (0.1..=1.0).contains(high)));
+        assert_eq!((wide("netflix"), wide("Weatherbox"), is_word("Plex").is_some(), is_word("Netflix")), (Some("international/netflix-int.png"), None, true, None));
     }
 }

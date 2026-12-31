@@ -30,7 +30,7 @@ export component Row inherits Rectangle {
 
     property <bool> down: root.choice.dot == Dot.down;
     property <bool> compact: root.size == RowSize.compact;
-    property <length> mark-w: root.choice.icon != "" ? 32px : root.uc-mark ? 27px : root.glyph != "" ? 24px : root.choice.dot != Dot.none ? Layout.dot-size : 0px;
+    property <length> mark-w: root.choice.large ? Layout.large-mark : root.choice.icon != "" ? 32px : root.uc-mark ? 27px : root.glyph != "" ? 24px : root.choice.dot != Dot.none ? Layout.dot-size : 0px;
     property <length> lead: root.mark-w > 0 ? Layout.margin + root.mark-w + Layout.lead-gap : Layout.margin;
     property <bool> dot-in-detail: root.choice.dot != Dot.none && root.choice.detail != "" && Art.is(root.choice.icon);
     property <length> bars-shift: root.bars-flush ? Layout.value-edge - (Layout.bars-x + 3 * Layout.bar-pitch + Layout.bar-w) : 0px;
@@ -62,7 +62,25 @@ export component Row inherits Rectangle {
         opacity: root.focused || root.down ? 1 : 0;
         animate opacity { duration: Motion.fade; }
     }
-    if root.choice.icon != "": Logo {
+    if root.choice.large: Rectangle {
+        x: Layout.margin;
+        width: Layout.large-mark;
+        height: Layout.large-mark;
+        border-radius: 18px;
+        background: Art.has-ground(root.choice.icon) ? Art.ground(root.choice.icon) : root.choice.tint.alpha > 0 ? root.choice.tint.mix(#101010, 0.16) : Theme.raised-hi;
+        if root.choice.icon == "": Glyph {
+            size: 34px;
+            commands: root.glyph;
+            tint: Theme.t2;
+        }
+        if root.choice.icon != "": Logo {
+            size: Art.is(root.choice.icon) ? 48px : 40px;
+            alone: true;
+            commands: root.choice.icon;
+            tint: root.choice.tint.alpha > 0 ? root.choice.tint : Theme.t2;
+        }
+    }
+    if root.choice.icon != "" && !root.choice.large: Logo {
         x: Layout.margin;
         commands: root.choice.icon;
         tint: root.focused ? Theme.text : Theme.t2;
@@ -74,7 +92,7 @@ export component Row inherits Rectangle {
         wide: 27px;
         tint: root.focused ? Theme.text : Theme.text-dim;
     }
-    if root.glyph != "": Glyph {
+    if root.glyph != "" && !root.choice.large: Glyph {
         x: Layout.margin;
         commands: root.glyph;
         tint: root.danger ? Theme.off : root.focused ? Theme.text : Theme.t2;

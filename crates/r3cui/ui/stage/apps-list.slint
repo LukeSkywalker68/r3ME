@@ -1,0 +1,272 @@
+import { Art, Glyph, Icons, Logo } from "../marks/icons.slint";
+import { Theme, Motion, Type } from "../theme.slint";
+import { AppsLook, PinnedApp } from "../types.slint";
+
+// What of an app fills a tile until its icon is there, or stands beside its name: that icon, its logo, or nothing.
+component AppMark inherits Rectangle {
+    in property <PinnedApp> app;
+    in property <length> side;
+    property <bool> pictured: root.app.picture.width > 0;
+    width: root.side;
+    height: root.side;
+    // A logo of one colour needs no ground here.
+    if root.app.mark != "": Logo {
+        size: root.side;
+        alone: true;
+        commands: root.app.mark;
+        tint: root.app.tint;
+    }
+    if root.app.mark == "" && root.pictured: Rectangle {
+        border-radius: self.width * 0.24;
+        clip: true;
+        Image {
+            width: 100%;
+            height: 100%;
+            image-fit: cover;
+            source: root.app.picture;
+        }
+    }
+}
+
+// An app as a home screen shows it: its icon, or its logo or first letter while there is none, and its name.
+component AppIcon inherits Rectangle {
+    in property <PinnedApp> app;
+    in property <bool> adds;
+    in property <bool> over;
+    in property <bool> pressed;
+    property <length> side: 112px;
+    property <bool> pictured: root.app.picture.width > 0;
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 0;
+        width: root.side;
+        height: root.side;
+        border-radius: 26px;
+        clip: true;
+        background: root.pictured || root.app.mark == "" ? Theme.raised-hi : Art.has-ground(root.app.mark) ? Art.ground(root.app.mark) : root.app.tint.mix(#101010, 0.16);
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        transform-scale: root.pressed ? 0.93 : 1;
+        animate transform-scale { duration: Motion.fade; easing: ease-out; }
+        if root.pictured: Image {
+            width: 100%;
+            height: 100%;
+            image-fit: cover;
+            source: root.app.picture;
+        }
+        if !root.pictured && root.app.mark != "": Logo {
+            size: 56px;
+            alone: true;
+            commands: root.app.mark;
+            tint: root.app.tint;
+        }
+        if !root.pictured && root.app.mark == "" && !root.adds: Text {
+            text: root.app.name;
+            width: parent.width - 16px;
+            height: parent.height - 16px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            overflow: elide;
+            font-size: 18px;
+            font-weight: 500;
+            color: Theme.text;
+        }
+        if root.adds: Glyph {
+            size: 44px;
+            commands: Icons.add;
+            tint: Theme.t2;
+        }
+        // A black icon has an edge too.
+        Rectangle {
+            border-radius: parent.border-radius;
+            border-width: 1px;
+            border-color: Theme.hair;
+        }
+    }
+    Text {
+        y: root.side + 9px;
+        width: parent.width;
+        horizontal-alignment: center;
+        overflow: elide;
+        text: root.adds ? @tr("Add") : root.app.name;
+        font-size: Type.small;
+        color: root.over ? Theme.text : root.adds ? Theme.t2 : Theme.text-dim;
+    }
+}
+
+// An app as a wide button: the logo that is its name, or else what stands for it and its name, as large as there is room.
+component AppButton inherits Rectangle {
+    in property <PinnedApp> app;
+    in property <bool> adds;
+    in property <bool> over;
+    in property <bool> pressed;
+    // One of two side by side, which is taller and has less room.
+    in property <bool> half;
+    property <image> logo: root.app.wide.width > 0 ? root.app.wide : Art.wordmark(root.app.mark);
+    property <bool> has-logo: root.logo.width > 0;
+    property <bool> is-word: !root.has-logo && root.app.word > 0;
+    property <length> room-w: root.half ? 150px : 270px;
+    property <length> room-h: root.half ? 50px : 54px;
+    // The name in one line, for how long it is. In two lines it takes the room of its longer half, or it would stand to the left
+    // with nothing after it.
+    whole := Text {
+        visible: false;
+        text: root.adds ? @tr("Add") : root.app.name;
+        font-size: root.half ? 20px : root.adds ? 26px : 32px;
+        font-weight: root.adds ? 400 : 500;
+    }
+    // Beside a mark there is less of it.
+    property <bool> marked: root.adds || root.app.mark != "" || root.app.picture.width > 0;
+    property <length> room: root.half ? (root.marked ? 134px : 176px) : root.marked ? 312px : 380px;
+    property <bool> two-lines: root.half && whole.preferred-width > root.room;
+    Rectangle {
+        border-radius: min(self.height / 2, 44px);
+        background: root.adds ? transparent : root.over ? #1A1B1EE8 : #1A1B1E;
+        border-width: root.adds ? 2px : 1px;
+        border-color: root.adds ? Theme.raised-on : Theme.hair;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        transform-scale: root.pressed ? 0.96 : 1;
+        animate transform-scale { duration: Motion.fade; easing: ease-out; }
+        if root.has-logo: Image {
+            // One that is nearly as high as wide has a second line, and needs a little more to be read as well.
+            property <bool> high: root.logo.width < root.logo.height * 2.2;
+            width: root.room-w;
+            height: root.room-h + (self.high ? 8px : 0px);
+            image-fit: contain;
+            source: root.logo;
+        }
+        // The path has a square around it, of which the word is this much.
+        if root.is-word: Logo {
+            size: min(root.room-w * 0.74, root.room-h * 0.9 / root.app.word);
+            commands: root.app.mark;
+            tint: root.app.tint;
+        }
+        if !root.has-logo && !root.is-word: HorizontalLayout {
+            width: self.preferred-width;
+            x: (parent.width - self.width) / 2;
+            spacing: root.half ? 11px : 18px;
+            if root.adds: VerticalLayout {
+                alignment: center;
+                Glyph {
+                    size: root.half ? 32px : 36px;
+                    commands: Icons.add;
+                    tint: root.over ? Theme.text : Theme.t2;
+                }
+            }
+            if !root.adds && (root.app.mark != "" || root.app.picture.width > 0): VerticalLayout {
+                alignment: center;
+                AppMark {
+                    app: root.app;
+                    side: root.half ? 38px : 50px;
+                }
+            }
+            Text {
+                width: root.two-lines ? root.room - 20px : min(whole.preferred-width, root.room);
+                horizontal-alignment: root.marked ? left : center;
+                vertical-alignment: center;
+                overflow: elide;
+                wrap: root.two-lines ? word-wrap : no-wrap;
+                text: whole.text;
+                font-size: whole.font-size;
+                font-weight: whole.font-weight;
+                color: root.adds && !root.over ? Theme.t2 : Theme.text;
+            }
+        }
+    }
+}
+
+// One place in the list, whichever way it looks.
+component AppPlace inherits Rectangle {
+    in property <PinnedApp> app;
+    // Nothing pinned: the place to add one.
+    in property <bool> adds;
+    // It is over a picture.
+    in property <bool> over;
+    in property <AppsLook> look;
+    callback tapped();
+    callback held();
+    if root.look == AppsLook.icons: AppIcon {
+        app: root.app;
+        adds: root.adds;
+        over: root.over;
+        pressed: touch.pressed;
+    }
+    if root.look != AppsLook.icons: AppButton {
+        app: root.app;
+        adds: root.adds;
+        over: root.over;
+        half: root.look == AppsLook.pairs;
+        pressed: touch.pressed;
+    }
+    touch := TouchArea {
+        // A long touch is no tap as well, nor is one that went on to scroll or turn the page.
+        property <bool> was-held;
+        property <bool> still: Motion.is-still(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y);
+        mouse-cursor: Theme.cursor;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) { self.was-held = false; }
+        }
+        clicked => {
+            if (!self.was-held && self.still) { root.tapped(); }
+        }
+    }
+    Timer {
+        interval: Motion.touch-hold;
+        // There is no more to do with the place to add one.
+        running: !root.adds && touch.pressed && touch.still && !touch.was-held;
+        triggered => {
+            touch.was-held = true;
+            root.held();
+        }
+    }
+}
+
+// The pinned apps in one of their looks, with a place to pin more at the end.
+export component AppsList inherits Rectangle {
+    in property <AppsLook> look;
+    in property <[PinnedApp]> apps;
+    // Whose they are.
+    in property <string> box;
+    // They are over a picture.
+    in property <bool> over;
+    callback opened(int);
+    callback held(int);
+    callback add();
+    property <bool> small: root.look == AppsLook.icons;
+    property <int> columns: root.small ? 3 : root.look == AppsLook.pairs ? 2 : 1;
+    property <length> edge: root.small ? 12px : 20px;
+    property <length> gap: root.small ? 0px : root.columns == 2 ? 12px : 10px;
+    property <length> across: (self.width - 2 * root.edge + root.gap) / root.columns;
+    property <length> down: root.small ? 160px : root.columns == 2 ? 116px : 96px;
+    property <length> tall: root.small ? 150px : root.down - root.gap;
+    property <int> count: root.apps.length + 1;
+    property <length> whole-h: ceil(root.count / root.columns) * root.down;
+    // Another look, or another box, begins at its first row.
+    changed look => { list.content-y = 0px; }
+    changed box => { list.content-y = 0px; }
+    list := Flickable {
+        content-height: max(root.whole-h, self.height);
+        interactive: root.whole-h > self.height;
+        for app[i] in root.apps: AppPlace {
+            x: root.edge + mod(i, root.columns) * root.across;
+            y: floor(i / root.columns) * root.down;
+            width: root.across - root.gap;
+            height: root.tall;
+            app: app;
+            over: root.over;
+            look: root.look;
+            tapped => { root.opened(i); }
+            held => { root.held(i); }
+        }
+        AppPlace {
+            x: root.edge + mod(root.count - 1, root.columns) * root.across;
+            y: floor((root.count - 1) / root.columns) * root.down;
+            width: root.across - root.gap;
+            height: root.tall;
+            adds: true;
+            over: root.over;
+            look: root.look;
+            tapped => { root.add(); }
+        }
+    }
+}

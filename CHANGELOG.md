@@ -3,6 +3,19 @@
 R3ME, the Remote 3 Media Edition, began on 27 December 2026 as a fork of [r3cui](https://github.com/jackhric/r3cui) by jackhric, from its version 0.7.0. This is what changed since then.
 What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
+## 0.22.0 (31 December 2026)
+
+Your pinned apps can have large logos on wide buttons.
+
+### New
+
+- **Pinned apps:** They have three looks to choose from: Icons, Wide buttons and Two in a row. Tap the sign at the end of the heading, or open Apps in the menu; you see your own apps in each look before you go back.
+- **Pinned apps:** Some apps, such as Silo, Netflix, Disney+ and HBO Max, have their wide logo on these buttons. The others have their icon and their name, in large letters.
+
+### Changed
+
+- **Pinned apps:** The list to pick apps from has larger logos, in their own colours.
+
 ## 0.21.1 (31 December 2026)
 
 Now Playing on an Apple TV knows the channels of iMPlayer and of Silo.

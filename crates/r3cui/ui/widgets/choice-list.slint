@@ -33,7 +33,7 @@ export component ChoiceList inherits Rectangle {
     property <length> room: Layout.screen-h - Layout.bottom-inset - root.top;
     // Rows shrink to fit a short list on screen, but never below a comfortable touch target;
     // a longer list scrolls instead.
-    property <length> row-h: clamp(root.room / max(1, root.rows.length), Layout.row-min, Layout.row-max);
+    property <length> row-h: root.rows.length > 0 && root.rows[0].large ? Layout.row-large : clamp(root.room / max(1, root.rows.length), Layout.row-min, Layout.row-max);
     // The captions that start a section each take a strip, so a row's place is its own count of rows and sections.
     property <length> list-h: root.rows.length * root.row-h + (root.rows.length > 0 ? root.rows[root.rows.length - 1].section : 0) * Layout.section-h;
     property <bool> scrolls: root.list-h > root.room;

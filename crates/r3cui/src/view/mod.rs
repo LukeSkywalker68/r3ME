@@ -146,6 +146,8 @@ fn choice(r: &crate::app::integrations::Row, section: i32) -> Choice {
     Choice {
         icon: r.icon.into(),
         glyph: r.glyph,
+        large: r.large,
+        tint: if r.large { marks::colour(r.icon).map(pages::on_dark).unwrap_or_default() } else { slint::Color::default() },
         label: (&r.label).into(),
         detail: (&r.detail).into(),
         value: (&r.value).into(),

@@ -103,7 +103,7 @@ impl Section {
     }
 }
 
-pub use apps::{app, colour, App, ANY_APP};
+pub use apps::{app, colour, is_word, wide, App, ANY_APP};
 pub use consoles::{PLAYSTATION, XBOX};
 pub use general::{CONTROLLER, TV};
 pub use media::{EMBY, JELLYFIN, KODI, NUVIO, PLEX, SILO, STREMIO};

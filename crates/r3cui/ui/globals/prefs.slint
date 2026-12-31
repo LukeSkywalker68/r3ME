@@ -1,4 +1,4 @@
-import { HomeLook, NowLook, OpensOn } from "../types.slint";
+import { AppsLook, HomeLook, NowLook, OpensOn } from "../types.slint";
 
 export global Prefs {
     // The Display & Lighting page's rows.
@@ -29,6 +29,24 @@ export global Prefs {
     in-out property <NowLook> look;
     out property <[NowLook]> looks: [NowLook.edge, NowLook.whole, NowLook.picture];
     out property <int> look-row: self.look == NowLook.edge ? 0 : self.look == NowLook.whole ? 1 : 2;
+    // How the pinned apps look, in the order that is offered.
+    in-out property <AppsLook> apps;
+    out property <[AppsLook]> apps-looks: [AppsLook.icons, AppsLook.wide, AppsLook.pairs];
+    out property <int> apps-look-row: self.apps == AppsLook.icons ? 0 : self.apps == AppsLook.wide ? 1 : 2;
+    pure public function apps-look-name(look: AppsLook) -> string {
+        look == AppsLook.icons ? @tr("Icons") : look == AppsLook.wide ? @tr("Wide buttons") : @tr("Two in a row")
+    }
+    pure public function apps-look-about(look: AppsLook) -> string {
+        look == AppsLook.icons ? @tr("Small, with their names under them.")
+            : look == AppsLook.wide ? @tr("The largest logos, one under the other.")
+            : @tr("Large logos, and more of them at once.")
+    }
+    // The page with them was opened from the apps themselves, not from the menu.
+    in-out property <bool> apps-looks-from-stage;
+    public function pick-apps-look(row: int) {
+        Prefs.apps = Prefs.apps-looks[row];
+        Prefs.toggled();
+    }
     // What holding Home opens.
     in-out property <HomeLook> home;
     out property <bool> tiled: self.home == HomeLook.tiles;

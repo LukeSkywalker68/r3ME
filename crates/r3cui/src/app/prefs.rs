@@ -2,7 +2,7 @@
 //! place the remote lets r3cui write. `settings.json` comes with the archive and is never written; it only says
 //! what a switch is before the user has touched it.
 
-use crate::{HomeLook, NowLook, OpensOn};
+use crate::{AppsLook, HomeLook, NowLook, OpensOn};
 use crate::app::settings::Settings;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -35,6 +35,36 @@ impl From<NowLook> for Look {
             NowLook::Edge => Self::Edge,
             NowLook::Whole => Self::Whole,
             NowLook::Picture => Self::Picture,
+        }
+    }
+}
+
+/// How the pinned apps look: `AppsLook` in the window.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum Apps {
+    #[default]
+    Icons,
+    Wide,
+    Pairs,
+}
+
+impl From<Apps> for AppsLook {
+    fn from(apps: Apps) -> Self {
+        match apps {
+            Apps::Icons => Self::Icons,
+            Apps::Wide => Self::Wide,
+            Apps::Pairs => Self::Pairs,
+        }
+    }
+}
+
+impl From<AppsLook> for Apps {
+    fn from(apps: AppsLook) -> Self {
+        match apps {
+            AppsLook::Icons => Self::Icons,
+            AppsLook::Wide => Self::Wide,
+            AppsLook::Pairs => Self::Pairs,
         }
     }
 }
@@ -105,12 +135,14 @@ pub(crate) struct Prefs {
     pub home: Home,
     #[serde(default)]
     pub opens: Opens,
+    #[serde(default)]
+    pub apps: Apps,
 }
 
 impl Prefs {
     /// As r3cui comes: silent, with haptics, unless `settings.json` says otherwise.
     pub(crate) fn first(settings: &Settings) -> Self {
-        Self { sound: settings.sound_enabled.unwrap_or(false), haptics: settings.haptics_enabled.unwrap_or(true), look: Look::default(), home: Home::default(), opens: Opens::default() }
+        Self { sound: settings.sound_enabled.unwrap_or(false), haptics: settings.haptics_enabled.unwrap_or(true), look: Look::default(), home: Home::default(), opens: Opens::default(), apps: Apps::default() }
     }
 
     /// What was saved in `dir`, or else `first`. A file that does not parse is said so and passed over.
@@ -143,13 +175,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("r3cui-prefs-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let first = Prefs::first(&Settings::default());
-        assert_eq!(first, Prefs { sound: false, haptics: true, look: Look::Edge, home: Home::Tiles, opens: Opens::HomeScreen });
+        assert_eq!(first, Prefs { sound: false, haptics: true, look: Look::Edge, home: Home::Tiles, opens: Opens::HomeScreen, apps: Apps::Icons });
         assert_eq!(Prefs::load(&dir, first), first, "nothing saved yet");
-        let left = Prefs { sound: true, haptics: false, look: Look::Whole, home: Home::Cards, opens: Opens::NowPlaying };
+        let left = Prefs { sound: true, haptics: false, look: Look::Whole, home: Home::Cards, opens: Opens::NowPlaying, apps: Apps::Wide };
         left.save(&dir).unwrap();
         assert_eq!(Prefs::load(&dir, first), left);
         std::fs::write(dir.join(FILE), r#"{"sound":true,"haptics":false}"#).unwrap();
-        assert_eq!(Prefs::load(&dir, first), Prefs { look: Look::Edge, home: Home::Tiles, opens: Opens::HomeScreen, ..left }, "from before there was a look to choose");
+        assert_eq!(Prefs::load(&dir, first), Prefs { look: Look::Edge, home: Home::Tiles, opens: Opens::HomeScreen, apps: Apps::Icons, ..left }, "from before there was a look to choose");
         std::fs::write(dir.join(FILE), "not json").unwrap();
         assert_eq!(Prefs::load(&dir, first), first, "a broken file is passed over");
         let _ = std::fs::remove_dir_all(&dir);

@@ -28,6 +28,7 @@ export enum MenuItem {
     now-playing,
     home-screen,
     opens-on,
+    apps,
     backgrounds,
     language,
     system,
@@ -84,8 +85,9 @@ export enum PageId {
     time-region,
     time-zone,
     set-time,
-    // The look of Now Playing.
+    // The look of Now Playing, and that of the pinned apps.
     look,
+    apps-look,
     // The user's own pictures: the pages that can have one, and the choice for one of them.
     backgrounds,
     background,
@@ -382,6 +384,10 @@ export struct AirChoice {
 // lower part, the whole picture with everything under it, or the picture alone, with the buttons once it is touched.
 export enum NowLook { edge, whole, picture }
 
+// How the apps pinned for a TV box look: icons with their names under them, wide buttons one under the other, or two of those
+// side by side.
+export enum AppsLook { icons, wide, pairs }
+
 // A page that can have a picture of the user's own behind it.
 export enum BackgroundOf { home, playing, apps, library, inputs, menus }
 
@@ -408,6 +414,10 @@ export struct PinnedApp {
     picture: image,
     mark: string,
     tint: color,
+    // Its logo as a wide button has it, the name written out; empty while there is none.
+    wide: image,
+    // Its mark is that name itself, and this much as high as wide; 0 for one that is a sign.
+    word: float,
     // On the home screen: the box it opens on, where there are several.
     place: string,
 }
@@ -461,6 +471,8 @@ export struct Choice {
     tint: color,
     // A stroked glyph before the label, when there is no brand mark.
     glyph: RowGlyph,
+    // The mark stands large on a tile, in its own colour: a list to find an app in by its logo.
+    large: bool,
     // The current choice: a tick.
     checked: bool,
     // Leads somewhere else: a chevron.

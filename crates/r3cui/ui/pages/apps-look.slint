@@ -1,0 +1,119 @@
+import { Backgrounds } from "../globals/backgrounds.slint";
+import { Nav } from "../globals/nav.slint";
+import { Pages } from "../globals/pages.slint";
+import { Prefs } from "../globals/prefs.slint";
+import { Tiles } from "../globals/tiles.slint";
+import { AppsList } from "../stage/apps-list.slint";
+import { Theme, Layout, Motion, Type } from "../theme.slint";
+import { AppsLook, BackgroundOf, PageId } from "../types.slint";
+import { Layer } from "../widgets/layer.slint";
+import { PageHeader } from "../widgets/page-header.slint";
+
+// How the pinned apps look: the user's own in the look that is on or in focus, as the page itself draws them, and the names of
+// the looks under it.
+export component AppsLookPage inherits Layer {
+    page: PageId.apps-look;
+    PageHeader {
+        title: @tr("Apps");
+        back => { Nav.back(); }
+    }
+    // On its way out the page keeps the look that is on: the focus is another page's by then.
+    property <int> shown: Nav.page == PageId.apps-look ? clamp(Nav.focus, 0, Prefs.apps-looks.length - 1) : Prefs.apps-look-row;
+    property <AppsLook> look: Prefs.apps-looks[root.shown];
+    preview := Rectangle {
+        property <float> small: 0.66;
+        // The part of the page that has the apps: what is over it is the same in all.
+        x: (Layout.screen-w - self.width) / 2;
+        y: Layout.list-top - 8px;
+        width: Layout.screen-w * self.small;
+        height: 668px * self.small;
+        border-radius: 22px;
+        clip: true;
+        background: Theme.bg;
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: Layout.screen-w;
+            height: 668px;
+            transform-origin: { x: 0px, y: 0px };
+            transform-scale: preview.small;
+            // As behind the page itself, of which this begins 112px down.
+            if root.visible && Backgrounds.has(BackgroundOf.apps): Image {
+                x: 0;
+                y: -112px;
+                width: Layout.screen-w;
+                height: Layout.screen-h;
+                source: Backgrounds.of(BackgroundOf.apps).picture;
+                image-fit: cover;
+                Rectangle {
+                    background: #000000;
+                    opacity: Backgrounds.of(BackgroundOf.apps).shade;
+                }
+            }
+            // Only while it is looked at: the rest of the time it costs nothing.
+            if root.visible: AppsList {
+                y: 24px;
+                width: 100%;
+                height: parent.height - self.y;
+                look: root.look;
+                apps: Pages.apps.length > 0 ? Pages.apps : Tiles.apps;
+                over: Backgrounds.has(BackgroundOf.apps);
+            }
+        }
+        // Only to be looked at.
+        TouchArea { }
+        Rectangle {
+            border-radius: parent.border-radius;
+            border-width: 1px;
+            border-color: Theme.hair;
+        }
+    }
+    property <length> under: preview.y + preview.height + Layout.gap-m;
+    Rectangle {
+        x: 20px;
+        y: root.under;
+        width: Layout.screen-w - 40px;
+        height: 64px;
+        border-radius: 20px;
+        background: Theme.raised;
+        for look[i] in Prefs.apps-looks: Rectangle {
+            property <bool> on: Prefs.apps == look;
+            property <length> across: (parent.width - 8px) / Prefs.apps-looks.length;
+            x: 4px + i * self.across;
+            y: 4px;
+            width: self.across;
+            height: parent.height - 8px;
+            border-radius: 16px;
+            background: self.on ? Theme.text : transparent;
+            border-width: Nav.focus == i ? 3px : 0px;
+            border-color: Theme.accent;
+            animate background { duration: Motion.fade; }
+            Text {
+                width: parent.width - 12px;
+                height: 100%;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                wrap: word-wrap;
+                overflow: elide;
+                text: Prefs.apps-look-name(look);
+                font-size: 18px;
+                font-weight: parent.on ? 600 : 400;
+                color: parent.on ? Theme.bg : Theme.text;
+            }
+            TouchArea {
+                mouse-cursor: Theme.cursor;
+                clicked => { Nav.activate(i); }
+            }
+        }
+    }
+    Text {
+        x: Layout.margin;
+        y: root.under + 64px + 12px;
+        width: Layout.content-w;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+        text: Prefs.apps-look-about(root.look);
+        font-size: Type.small;
+        color: Theme.t2;
+    }
+}

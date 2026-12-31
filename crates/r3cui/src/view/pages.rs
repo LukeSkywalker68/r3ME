@@ -1,5 +1,6 @@
 //! The pages beside an input's own screen: whose library there is, and the apps pinned for its TV box.
 
+use crate::app::icons::wide_name;
 use crate::app::model::{self, Model};
 use crate::art::Pixels;
 use crate::{AppWindow, Owner, Pages, PinnedApp};
@@ -17,6 +18,12 @@ thread_local! {
 
 pub(super) fn colour((r, g, b): (u8, u8, u8)) -> slint::Color {
     slint::Color::from_rgb_u8(r, g, b)
+}
+
+/// The colour an app's logo is drawn in on a dark tile or button: its own, or white for one that would not be seen there.
+pub(super) fn on_dark(rgb: (u8, u8, u8)) -> slint::Color {
+    const SEEN: u8 = 160;
+    colour(if rgb.0.max(rgb.1).max(rgb.2) < SEEN { (241, 243, 243) } else { rgb })
 }
 
 pub(super) fn show(app: &AppWindow, m: &Model) {
@@ -66,12 +73,14 @@ pub(super) fn app_tile(target: &str, name: &str, place: &str) -> PinnedApp {
         name: name.into(),
         picture: ICONS.with_borrow(|all| all.get(target).cloned()).unwrap_or_default(),
         mark: mark.map_or("", |m| m.path).into(),
-        tint: mark.map(|m| colour(m.rgb)).unwrap_or_default(),
+        tint: mark.map(|m| on_dark(m.rgb)).unwrap_or_default(),
+        wide: wide_name(name).and_then(|wide| ICONS.with_borrow(|all| all.get(&wide).cloned())).unwrap_or_default(),
+        word: marks::is_word(name).unwrap_or_default(),
         place: place.into(),
     }
 }
 
-/// The icon of a pinned app is here. It is shown with whatever is shown next, which is no more than a second away.
+/// The icon of a pinned app is here, or its wide logo. It is shown with whatever is shown next, which is no more than a second away.
 pub(crate) fn icon_arrived(_: &AppWindow, target: &str, icon: Pixels) {
     ICONS.with_borrow_mut(|all| all.insert(target.to_string(), slint::Image::from_rgba8(icon)));
 }
@@ -81,7 +90,7 @@ mod tests {
     use super::*;
     use crate::view::library::tests::{a_window, finger};
     use crate::view::{apply, screen::Screen, stage::library_beside};
-    use crate::{Control, Lib, LibItem, NowLook, PageId, Prefs};
+    use crate::{AppsLook, Control, Lib, LibItem, Menu, MenuItem, Nav, NowLook, PageId, Prefs};
     use std::rc::Rc;
 
     /// An input with the screen of a TV box: whose library there is, and how many `apps` are pinned.
@@ -438,6 +447,128 @@ mod tests {
         assert!(!app.get_lava_on());
         app.global::<Pages>().invoke_turn(0);
         assert!(app.get_lava_on());
+    }
+
+    /// A finger that goes up or down, as fast as one does that looks for something further on.
+    fn scrolls(app: &AppWindow, from: f32, to: f32, rests: u64) {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        let at = |y: f32| slint::LogicalPosition::new(240.0, y);
+        let pass = |ms: u64| i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(ms));
+        app.window().dispatch_event(WindowEvent::PointerPressed { position: at(from), button: PointerEventButton::Left });
+        for step in 1..=20 {
+            pass(16);
+            app.window().dispatch_event(WindowEvent::PointerMoved { position: at(from + (to - from) * step as f32 / 20.0) });
+        }
+        pass(rests);
+        app.window().dispatch_event(WindowEvent::PointerReleased { position: at(to), button: PointerEventButton::Left });
+        pass(900);
+    }
+
+    #[test]
+    fn the_apps_are_where_they_look_to_be_in_every_look() {
+        let app = a_window();
+        apply(&app, &on("Watch Shield", None, 11));
+        app.go_to(PageId::Home, 0);
+        let (g, prefs, done) = (app.global::<Pages>(), app.global::<Prefs>(), noted(&app));
+        g.invoke_turn(1);
+        did(&done);
+        // The second app, the fifth, and where the list is after it was scrolled by 400: which one is at its top then.
+        for (look, second, fifth, scrolled) in [
+            (AppsLook::Icons, (240.0, 190.0), (240.0, 350.0), None),
+            (AppsLook::Wide, (240.0, 275.0), (240.0, 563.0), Some("app 4")),
+            (AppsLook::Pairs, (360.0, 190.0), (120.0, 420.0), Some("app 2")),
+        ] {
+            prefs.set_apps(look);
+            i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(100));
+            for (at, i) in [(second, 1), (fifth, 4)] {
+                finger(&app, at, 120, at);
+                assert_eq!(did(&done), [format!("app {i}")], "{look:?}");
+                finger(&app, at, 700, at);
+                assert_eq!(did(&done), [format!("edit {i}")], "{look:?}");
+            }
+            if let Some(first) = scrolled {
+                scrolls(&app, 700.0, 300.0, 300);
+                assert_eq!(did(&done), [] as [&str; 0], "{look:?}: a scroll opens nothing");
+                finger(&app, (120.0, 200.0), 120, (120.0, 200.0));
+                assert_eq!(did(&done), [first], "{look:?}: scrolled");
+                // As far down as it goes, with one quick stroke: the place to add another is the last.
+                scrolls(&app, 700.0, 200.0, 0);
+                scrolls(&app, 700.0, 200.0, 0);
+                let last = if look == AppsLook::Wide { (240.0, 720.0) } else { (360.0, 710.0) };
+                finger(&app, last, 120, last);
+                assert_eq!(did(&done), ["pick 0"], "{look:?}: at its end");
+            }
+        }
+    }
+
+    #[test]
+    fn the_look_of_the_apps_is_picked_from_the_menu_or_from_beside_them() {
+        let app = a_window();
+        apply(&app, &on("Watch Shield", None, 4));
+        app.go_to(PageId::Home, 0);
+        let (g, nav, prefs, menu) = (app.global::<Pages>(), app.global::<Nav>(), app.global::<Prefs>(), app.global::<Menu>());
+        let kept = Rc::new(std::cell::Cell::new(0));
+        prefs.on_toggled({
+            let kept = kept.clone();
+            move || kept.set(kept.get() + 1)
+        });
+        g.invoke_turn(1);
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(600));
+        // The sign at the end of the heading.
+        finger(&app, (441.0, 96.0), 80, (441.0, 96.0));
+        assert!(app.on_page(PageId::AppsLook));
+        for (x, look) in [(240.0, AppsLook::Wide), (390.0, AppsLook::Pairs), (90.0, AppsLook::Icons), (240.0, AppsLook::Wide)] {
+            finger(&app, (x, 648.0), 80, (x, 648.0));
+            assert_eq!((prefs.get_apps(), app.on_page(PageId::AppsLook)), (look, true), "it stays, to be looked at");
+        }
+        // The preview is only that.
+        finger(&app, (240.0, 300.0), 80, (240.0, 300.0));
+        assert_eq!((kept.get(), app.on_page(PageId::AppsLook)), (4, true));
+        nav.invoke_back();
+        assert_eq!((app.on_page(PageId::Home), g.get_page()), (true, 1), "to the apps again");
+        app.go_to(PageId::Menu, menu.invoke_row(MenuItem::Apps));
+        nav.invoke_activate(menu.invoke_row(MenuItem::Apps));
+        assert_eq!((app.on_page(PageId::AppsLook), nav.get_focus()), (true, 1), "at the one that is on");
+        nav.invoke_back();
+        assert_eq!((app.on_page(PageId::Menu), nav.get_focus()), (true, menu.invoke_row(MenuItem::Apps)));
+    }
+
+    #[test]
+    fn the_first_swipe_after_picking_a_look_scrolls_the_apps() {
+        let app = a_window();
+        apply(&app, &on("Watch Shield", None, 11));
+        app.go_to(PageId::Home, 0);
+        let (g, nav, done) = (app.global::<Pages>(), app.global::<Nav>(), noted(&app));
+        g.invoke_turn(1);
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(600));
+        did(&done);
+        finger(&app, (441.0, 96.0), 80, (441.0, 96.0));
+        finger(&app, (240.0, 648.0), 80, (240.0, 648.0));
+        nav.invoke_back();
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(1200));
+        scrolls(&app, 700.0, 300.0, 300);
+        finger(&app, (240.0, 200.0), 120, (240.0, 200.0));
+        assert_eq!(did(&done), ["app 4"]);
+    }
+
+    #[test]
+    fn a_logo_too_dark_for_the_screen_is_white() {
+        let tint = |name: &str| app_tile("app.x", name, "").tint;
+        let white = slint::Color::from_rgb_u8(241, 243, 243);
+        assert_eq!(["NBA", "Google Play Store", "Pandora"].map(tint), [white; 3]);
+        assert_eq!(["Netflix", "Spotify"].map(tint), ["Netflix", "Spotify"].map(|name| colour(marks::app(name).unwrap().rgb)));
+    }
+
+    #[test]
+    fn a_wide_logo_comes_by_the_name_of_its_app() {
+        let app = a_window();
+        let named = |name: &str| model::PinnedApp { target: format!("app.wide.{name}"), name: name.into() };
+        let pages = model::Pages { apps: Some(["Netflix", "Plex", "Weatherbox"].map(named).into()), ..on("x", None, 0).pages };
+        let m = Model { pages, ..on("Watch Wide", None, 0) };
+        icon_arrived(&app, "wide.netflix-int", Pixels::new(8, 2));
+        apply(&app, &m);
+        let row = |i: usize| app.global::<Pages>().get_apps().row_data(i).unwrap();
+        assert_eq!([row(0), row(1), row(2)].map(|a| (a.wide.size().width, a.word > 0.0)), [(8, false), (0, true), (0, false)]);
     }
 
     #[test]

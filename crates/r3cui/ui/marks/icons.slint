@@ -30,6 +30,8 @@ export global Icons {
     out property <string> trash: "M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3";
     out property <string> more: "M5 12h1.5M11.25 12h1.5M17.5 12h1.5";
     out property <string> add: "M12 5v14M5 12h14";
+    // Two wide buttons over two small ones: how the apps look.
+    out property <string> looks: "M6.5 4.5h11a2.5 2.5 0 0 1 0 5h-11a2.5 2.5 0 0 1 0-5zM5 13.5h4.5V19H5zM14.5 13.5H19V19h-4.5z";
     out property <string> computer: "M5 6h14v9H5zM3 18h18";
     out property <string> arrow: "M5 12h14M13 6l6 6-6 6";
     out property <string> home: "M4 19v-7a8 8 0 0 1 16 0v7";
@@ -100,6 +102,10 @@ export global Art {
     // on: the ground of Silo's icon. Its square would show its corners there.
     pure public function has-ground(icon: string) -> bool { icon == "art:silo" }
     pure public function ground(icon: string) -> color { icon == "art:silo" ? #010D9F : transparent }
+    // The logo with its name written out, for a wide button: only Silo's is here. It is made for a dark ground.
+    pure public function wordmark(icon: string) -> image {
+        icon == "art:silo" ? @image-url("../assets/silo/silo-wordmark-white.svg") : @image-url("")
+    }
     // The mark alone, for 48px and up. Silo's needs a fifth of its width clear on every side.
     pure public function mark(icon: string) -> image {
         icon == "art:silo" ? @image-url("../assets/silo/silo-mark.svg") : Art.is-brand(icon) ? Art.brand(icon) : Art.own(icon, false)

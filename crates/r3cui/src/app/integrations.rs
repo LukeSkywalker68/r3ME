@@ -78,6 +78,8 @@ struct Draft {
 pub(crate) struct Row {
     /// A driver's mark, as SVG path data.
     pub icon: &'static str,
+    /// The mark stands large, in its own colour.
+    pub large: bool,
     pub glyph: RowGlyph,
     pub label: String,
     pub detail: String,
@@ -775,8 +777,8 @@ impl Integrations {
                 (name_of(host, id), rows)
             }
             Screen::Apps(id) => {
-                let pinned = m.pins(id).iter().map(|p| Row { icon: app_mark(&p.name), chevron: true, ..row(p.name.clone()) });
-                let add = Row { glyph: RowGlyph::Add, chevron: true, ..row(add_app()) };
+                let pinned = m.pins(id).iter().map(|p| Row { icon: app_mark(&p.name), large: true, chevron: true, ..row(p.name.clone()) });
+                let add = Row { glyph: RowGlyph::Add, large: true, chevron: true, ..row(add_app()) };
                 (apps_row().to_string(), pinned.chain([add]).collect())
             }
             Screen::App { driver, target } => {
@@ -791,7 +793,7 @@ impl Integrations {
                 let rows = match &self.targets {
                     None => vec![row(i18n::tr("Loading…"))],
                     Some(none) if none.is_empty() => vec![row(i18n::tr("Nothing found"))],
-                    Some(all) => all.iter().map(|t| Row { icon: app_mark(&t.name), checked: is_pinned(t), ..row(t.name.clone()) }).collect(),
+                    Some(all) => all.iter().map(|t| Row { icon: app_mark(&t.name), large: true, checked: is_pinned(t), ..row(t.name.clone()) }).collect(),
                 };
                 (self.offline_title(host, add_app(), Some(id)), rows)
             }

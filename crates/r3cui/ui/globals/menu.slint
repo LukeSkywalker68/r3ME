@@ -14,10 +14,11 @@ export global Menu {
             : item == MenuItem.now-playing ? 3
             : item == MenuItem.home-screen ? 4
             : item == MenuItem.opens-on ? 5
-            : item == MenuItem.backgrounds ? 6
-            : item == MenuItem.language ? 7
-            : item == MenuItem.system ? 8
-            : 9
+            : item == MenuItem.apps ? 6
+            : item == MenuItem.backgrounds ? 7
+            : item == MenuItem.language ? 8
+            : item == MenuItem.system ? 9
+            : 10
     }
     out property <[Choice]> rows: [
         { label: @tr("Wi-Fi"), value: Wifi.name, chevron: true },
@@ -26,6 +27,7 @@ export global Menu {
         { label: @tr("Now Playing"), value: Prefs.look-name(Prefs.look), chevron: true },
         { label: @tr("Home screen"), value: Prefs.home-name(Prefs.home) },
         { label: @tr("Opens on"), value: Prefs.opens-name },
+        { label: @tr("Apps"), value: Prefs.apps-look-name(Prefs.apps), chevron: true },
         { label: @tr("Backgrounds"), chevron: true },
         { label: @tr("Language"), value: Lang.current, chevron: true },
         { label: @tr("System"), value: @tr("{0} {1}", Brand.name, Software.r3-version), chevron: true, tag: Software.any-update ? @tr("New") : "" },
