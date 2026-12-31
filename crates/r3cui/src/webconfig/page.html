@@ -150,6 +150,8 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--te
 .tile .sign { width: calc(46 * var(--u)); height: calc(46 * var(--u)); flex: none; display: grid; place-items: center; }
 .tile.half .sign { width: calc(38 * var(--u)); height: calc(38 * var(--u)); } .tile.small .sign { width: calc(34 * var(--u)); height: calc(34 * var(--u)); }
 .sign svg.brand, .sign img { width: 100%; height: 100%; fill: currentColor; object-fit: contain; pointer-events: none; } .sign img.store { border-radius: 24%; }
+/* the picture of an app, and what is at its edges on to both sides: `TvPicture` in ui/stage/apps-list.slint */
+.tile.pic::before { --side: calc((75 * var(--parts) - 178) / 2 * var(--u)); content: ""; position: absolute; inset: calc(-7.3 * var(--u)) 0; border: 0 solid transparent; border-width: 0 var(--side); border-image: var(--pic) 0 2 fill / 0 var(--side) stretch; }
 .slot { border: 2px dashed var(--t2); color: var(--t2); display: grid; place-items: center; font-size: calc(19 * var(--u)); pointer-events: none; }
 .lcd .none { position: absolute; inset: calc(300 * var(--u)) calc(40 * var(--u)) auto; text-align: center; color: var(--t2); font-size: calc(22 * var(--u)); }
 .pal { display: flex; flex-direction: column; gap: 12px; min-width: 0; } .pal h2, .insp h2 { font-size: 17px; font-weight: 500; margin: 0; overflow-wrap: anywhere; }
@@ -1166,16 +1168,17 @@ function faceOf(t) {
   const path = given?.path || (t.does === "lamp" ? "M9 21h6v-2H9zM12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z" : input ? markOf(input) : look?.path);
   const sign = shows === "name" ? null : h("div", { class: "sign", style: !given && look?.path ? "color:" + look.colour : null }, path ? svgIcon(path) : null);
   /* the icon its store shows, once the remote has it */
-  if (sign && isApp(t) && !given) storeIcon(t.target).then((url) => { if (url) sign.replaceChildren(h("img", { class: "store", src: url, alt: "" })); else if (!path) sign.remove(); });
+  if (sign && isApp(t) && !given) storeFile("app-icon/" + encodeURIComponent(t.target)).then((url) => { if (url) sign.replaceChildren(h("img", { class: "store", src: url, alt: "" })); else if (!path) sign.remove(); });
   else if (sign && !path) return [h("span", {}, t.name || "Button")];
   return [sign, shows === "icon" && (path || isApp(t)) ? null : h("span", {}, t.name || "Button")];
 }
-const storeIcons = new Map();
-function storeIcon(target) {
-  if (!storeIcons.has(target)) storeIcons.set(target, fetch("/api/app-icon/" + encodeURIComponent(target), { headers: { Authorization: "Bearer " + token } }).then((r) => r.ok ? r.blob() : null).then((b) => b && URL.createObjectURL(b)).catch(() => null)
+/* what the remote has fetched of an app */
+const storeFiles = new Map();
+function storeFile(path) {
+  if (!storeFiles.has(path)) storeFiles.set(path, fetch("/api/" + path, { headers: { Authorization: "Bearer " + token } }).then((r) => r.ok ? r.blob() : null).then((b) => b && URL.createObjectURL(b)).catch(() => null)
     /* it may be there another time */
-    .then((url) => { if (!url) setTimeout(() => storeIcons.delete(target), 60000); return url; }));
-  return storeIcons.get(target);
+    .then((url) => { if (!url) setTimeout(() => storeFiles.delete(path), 60000); return url; }));
+  return storeFiles.get(path);
 }
 function pickTile(i) {
   pickedTile = i; pickingMark = false; renderPanel("pages");
@@ -1186,6 +1189,8 @@ function tileButton(t, i) {
   const colour = cfg.swatches.find((s) => s.id === t.colour)?.hex;
   const b = h("button", { type: "button", id: "tile-" + i, class: ["tile", t.size, t.does, colour && "coloured"].filter(Boolean).join(" "), style: colour ? "--c:" + colour : null, "aria-pressed": String(i === pickedTile), "aria-label": t.name || { volume: "Volume", gap: "Room" }[t.does] || "Button",
     onclick: () => { if (!dragged) pickTile(i === pickedTile ? null : i); } }, faceOf(t));
+  if (isApp(t) && t.size !== "small" && !t.mark && !colour && (t.shows || "logo") === "logo")
+    storeFile("app-picture/" + encodeURIComponent(t.target) + "?name=" + encodeURIComponent(t.name)).then((url) => { if (url) { b.classList.add("pic"); b.style.setProperty("--pic", "url(" + url + ")"); b.replaceChildren(); } });
   canDrag(b, () => ({ tile: t, from: i }));
   return b;
 }

@@ -95,7 +95,35 @@ component AppIcon inherits Rectangle {
     }
 }
 
-// An app as a wide button: the logo that is its name, or else what stands for it and its name, as large as there is room.
+// The picture an app has on an Apple TV, on a button of any shape. Where the button is wider, what is at the picture's edges goes on
+// to both sides; the picture is a little higher than that then, as nothing is drawn close to its upper and lower edge.
+component TvPicture inherits Rectangle {
+    in property <image> source;
+    property <length> tall: root.width < root.height * 1.75 ? max(root.height, root.width * 0.6) : root.height * 1.17;
+    property <length> across: root.tall / 0.6;
+    if root.across < root.width: Rectangle { for left in [true, false]: Image {
+        x: left ? 0px : parent.width - self.width;
+        // A little under the picture, or there would be a line.
+        width: max(0px, (parent.width - root.across) / 2 + 1px);
+        height: root.tall;
+        y: (parent.height - self.height) / 2;
+        source: root.source;
+        source-clip-x: left ? 0 : root.source.width - 2;
+        source-clip-width: 2;
+        source-clip-height: root.source.height;
+        image-fit: fill;
+    } }
+    Image {
+        width: root.across;
+        height: root.tall;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        source: root.source;
+        image-fit: fill;
+    }
+}
+
+// An app as a large button: its picture, or else the logo that is its name, or what stands for it and its name.
 export component AppButton inherits Rectangle {
     in property <PinnedApp> app;
     in property <bool> adds;
@@ -105,7 +133,9 @@ export component AppButton inherits Rectangle {
     in property <bool> half;
     in property <color> ground: root.adds ? transparent : root.over ? #1A1B1EE8 : #1A1B1E;
     in property <color> edge: root.adds ? Theme.raised-on : Theme.hair;
-    property <bool> has-logo: root.app.wide.width > 0;
+    in property <length> radius: min(self.height / 2, 44px);
+    property <bool> has-picture: root.app.tv.width > 0;
+    property <bool> has-logo: !root.has-picture && root.app.wide.width > 0;
     property <length> room-w: root.half ? 150px : 270px;
     property <length> room-h: root.half ? 50px : 54px;
     // The name in one line, for how long it is. In two lines it takes the room of its longer half, or it would stand to the left
@@ -121,7 +151,8 @@ export component AppButton inherits Rectangle {
     property <length> room: root.half ? (root.marked ? 134px : 176px) : root.marked ? 312px : 380px;
     property <bool> two-lines: root.half && whole.preferred-width > root.room;
     Rectangle {
-        border-radius: min(self.height / 2, 44px);
+        border-radius: root.radius;
+        clip: true;
         background: root.ground;
         border-width: root.adds ? 2px : 1px;
         border-color: root.edge;
@@ -136,7 +167,15 @@ export component AppButton inherits Rectangle {
             image-fit: contain;
             source: root.app.wide;
         }
-        if !root.has-logo: HorizontalLayout {
+        if root.has-picture: TvPicture {
+            source: root.app.tv;
+        }
+        if root.has-picture: Rectangle {
+            border-radius: root.radius;
+            border-width: 1px;
+            border-color: root.edge;
+        }
+        if !root.has-picture && !root.has-logo: HorizontalLayout {
             width: self.preferred-width;
             x: (parent.width - self.width) / 2;
             spacing: root.half ? 11px : 18px;
@@ -192,6 +231,7 @@ component AppPlace inherits Rectangle {
         adds: root.adds;
         over: root.over;
         half: root.look == AppsLook.pairs;
+        radius: root.look == AppsLook.pairs ? 26px : 30px;
         pressed: touch.pressed;
     }
     touch := PlaceTouch {
@@ -218,7 +258,8 @@ export component AppsList inherits Rectangle {
     property <length> edge: root.small ? 12px : 20px;
     property <length> gap: root.small ? 0px : root.columns == 2 ? 12px : 10px;
     property <length> across: (self.width - 2 * root.edge + root.gap) / root.columns;
-    property <length> down: root.small ? 160px : root.columns == 2 ? 116px : 96px;
+    // Two in a row are as high as the pictures are for their width.
+    property <length> down: root.small ? 160px : root.columns == 2 ? (root.across - root.gap) * 0.6 + root.gap : 114px;
     property <length> tall: root.small ? 150px : root.down - root.gap;
     property <int> count: root.apps.length + 1;
     property <length> whole-h: ceil(root.count / root.columns) * root.down;

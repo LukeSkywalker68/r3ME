@@ -68,21 +68,6 @@ const APPS: &[App] = &[
     App { name: "Google Play Store", path: "M22.018 13.298l-3.919 2.218-3.515-3.493 3.543-3.521 3.891 2.202a1.49 1.49 0 0 1 0 2.594zM1.337.924a1.486 1.486 0 0 0-.112.568v21.017c0 .217.045.419.124.6l11.155-11.087L1.337.924zm12.207 10.065l3.258-3.238L3.45.195a1.466 1.466 0 0 0-.946-.179l11.04 10.973zm0 2.067l-11 10.933c.298.036.612-.016.906-.183l13.324-7.54-3.23-3.21z", rgb: (65, 65, 65) },
 ];
 
-/// More logos with the name written out, for apps that are channels too: they are in the collection the logos of TV channels
-/// are from (`lookup::channels`). Those of the other apps come along: `official`.
-const WIDE: &[(&str, &str)] = &[
-    ("ESPN", "united-states/espn-us.png"),
-    ("CNN", "united-states/cnn-us.png"),
-    ("MGM+", "united-states/mgm-plus-us.png"),
-    ("SHOWTIME", "united-states/showtime-us.png"),
-    ("STARZ", "united-states/starz-us.png"),
-];
-
-/// Where in that collection the wide logo of the app of this name is.
-pub fn wide(name: &str) -> Option<&'static str> {
-    WIDE.iter().find(|(app, _)| app.eq_ignore_ascii_case(name)).map(|(_, place)| *place)
-}
-
 #[cfg(test)]
 pub(crate) fn all() -> impl Iterator<Item = &'static App> {
     APPS.iter()
@@ -90,8 +75,7 @@ pub(crate) fn all() -> impl Iterator<Item = &'static App> {
 
 /// The names of all the apps there is a sign or a wide logo for.
 pub fn names() -> impl Iterator<Item = &'static str> {
-    let others = WIDE.iter().map(|(name, _)| *name).chain(super::official::written()).filter(|name| app(name).is_none());
-    APPS.iter().map(|a| a.name).chain(others)
+    APPS.iter().map(|a| a.name).chain(super::official::written().filter(|name| app(name).is_none()))
 }
 
 /// The app of this name, if there is a logo for it.
@@ -139,7 +123,5 @@ mod tests {
         }
         assert_eq!(app("netflix").map(|a| a.rgb), Some((229, 9, 20)));
         assert_eq!(app("Weatherbox"), None);
-        assert_eq!((wide("espn"), wide("Weatherbox")), (Some("united-states/espn-us.png"), None));
-        assert!(WIDE.iter().all(|(name, _)| crate::wordmark(name).is_none()), "one is enough");
     }
 }

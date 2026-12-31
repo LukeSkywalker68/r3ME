@@ -1,22 +1,27 @@
 //! The icons of the apps pinned for a TV box. Each is asked for once, of the box or of the app's store, whichever its
-//! integration knows, and kept as a file in the data folder. So are the wide logos some have, for the wide buttons.
+//! integration knows, and kept as a file in the data folder. So is the picture its maker drew for the Apple TV, for the larger
+//! buttons: that has the same shape for every app.
 
 use crate::app::session::data_dir;
-use crate::art::{app_icon, fetch_image, may_come, wide_logo, Pixels};
+use crate::art::{app_icon, fetch_image, may_come, tv_picture, Pixels};
 use crate::view::{pages, ui};
 use crate::AppWindow;
-use host::{Does, Host, Pin};
+use host::{Does, Host, Pin, TileShows, TileSize};
 use r3cui_sdk::api::{NoAnswer, Picture, TargetKind};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
+use tokio::sync::Semaphore;
 
 pub(crate) const FOLDER: &str = "app-icons";
 /// Where 0.13.0 kept them. Some had words written over them, so all are asked for anew.
 const FORMER: &str = "apps";
 /// One that nobody told of, as while the box was off, is asked for again after so long.
 const AGAIN: Duration = Duration::from_secs(300);
+
+/// So many pictures are asked for at a time: Apple answers only so many questions a minute.
+static APPLE: Semaphore = Semaphore::const_new(2);
 
 /// Which icons were asked for: by the app, and when it failed if it did.
 #[derive(Clone, Default)]
@@ -39,7 +44,7 @@ impl Icons {
 
     /// Sees to it that the icons of the apps pinned for the box `on` get on the screen. Within a tokio runtime.
     pub(crate) fn want(&self, weak: &slint::Weak<AppWindow>, host: &Host, on: &str) {
-        host.modules().pins(on).iter().for_each(|Pin { target, name }| self.want_one(weak, host, on, target, name));
+        host.modules().pins(on).iter().for_each(|Pin { target, name }| self.want_one(weak, host, on, target, name, true));
     }
 
     /// The same for the apps on the user's own pages beside `input`, whichever box each is for.
@@ -47,19 +52,28 @@ impl Icons {
         for tile in host.modules().pages_beside(input).flat_map(|p| &p.tiles) {
             if let Does::Run { driver, target } = &tile.does {
                 if TargetKind::App.name_in(target).is_some() {
-                    self.want_one(weak, host, driver, target, &tile.name);
+                    let is_pictured = tile.size != TileSize::Small && tile.shows == TileShows::Logo && tile.mark.is_none() && tile.colour.is_none();
+                    self.want_one(weak, host, driver, target, &tile.name, is_pictured);
                 }
             }
         }
     }
 
-    fn want_one(&self, weak: &slint::Weak<AppWindow>, host: &Host, on: &str, target: &str, name: &str) {
+    fn want_one(&self, weak: &slint::Weak<AppWindow>, host: &Host, on: &str, target: &str, name: &str, is_pictured: bool) {
         if self.is_new(target) {
             self.fetch(weak, target.to_string(), host.app_icon(on, target), app_icon);
         }
-        if let Some(wide) = wide_name(name).filter(|wide| self.is_new(wide)) {
-            let address = marks::wide(name).map(lookup::channels::at);
-            self.fetch(weak, wide, Some(Box::pin(async move { Ok(address) })), wide_logo);
+        // Another box's own name for an app says nothing to Apple.
+        let is_apples = || host.modules().drivers.get(on).is_some_and(|d| d.kind == appletv::driver::SPEC.id);
+        if let Some(id) = apple_id(target, name).filter(|_| is_pictured && (marks::apple_tv(name).is_some() || is_apples())).map(str::to_string) {
+            let what = tv_name(&id);
+            if self.is_new(&what) {
+                let asked = async move {
+                    let _turn = APPLE.acquire().await;
+                    tokio::task::spawn_blocking(move || lookup::apple_tv_picture(&id)).await.unwrap_or(Err(lookup::NoAnswer)).map_err(|_| NoAnswer)
+                };
+                self.fetch(weak, what, Some(Box::pin(asked)), tv_picture);
+            }
         }
     }
 
@@ -91,13 +105,27 @@ impl Icons {
     }
 }
 
+/// The same for a button of the user's own, unless they gave it another name than the app has: that is not on the picture.
+pub(crate) fn picture_on_tile(target: &str, name: &str) -> Option<String> {
+    let id = apple_id(target, name)?;
+    marks::apple_tv_name(id).is_none_or(|known| known.eq_ignore_ascii_case(name)).then(|| tv_name(id))
+}
+
 /// Makes of a picture what is kept.
 type Make = fn(&image::DynamicImage) -> image::RgbaImage;
 
-/// What the wide logo of the app of this name is kept as, if there is one: "wide.espn-us".
-pub(crate) fn wide_name(app: &str) -> Option<String> {
-    let place = marks::wide(app)?;
-    Some(format!("wide.{}", place.rsplit('/').next()?.trim_end_matches(".png")))
+/// What an app is called on an Apple TV: by its name, or else as its box has it, which may be one, or have the same for it.
+fn apple_id<'a>(target: &'a str, name: &str) -> Option<&'a str> {
+    marks::apple_tv(name).or_else(|| TargetKind::App.name_in(target))
+}
+
+fn tv_name(id: &str) -> String {
+    format!("tv.{id}")
+}
+
+/// What the picture of an app is kept as: "tv.com.netflix.Netflix".
+pub(crate) fn picture_name(target: &str, name: &str) -> Option<String> {
+    apple_id(target, name).map(tv_name)
 }
 
 /// The icon of an app: the one kept, or else the one to be had `from` somewhere, which is kept then.
@@ -137,7 +165,7 @@ fn keep(path: &Path, icon: &image::RgbaImage) -> std::io::Result<()> {
     std::fs::rename(half, path)
 }
 
-/// The one that is kept, as a PNG file: an app's icon by its target, or its wide logo by `wide_name`.
+/// The one that is kept, as a PNG file: an app's icon by its target, or its picture by `picture_name`.
 pub(crate) fn kept(dir: &Path, what: &str) -> Option<Vec<u8>> {
     std::fs::read(file(dir, what)?).ok()
 }
@@ -184,14 +212,18 @@ mod tests {
     }
 
     #[test]
-    fn a_wide_logo_is_kept_as_wide_as_it_is_under_a_name_of_its_own() {
-        assert_eq!((wide_name("espn").as_deref(), wide_name("Weatherbox")), (Some("wide.espn-us"), None));
-        assert!(file(Path::new("/data"), &wide_name("ESPN").unwrap()).is_some());
-        // A word with much around it that is empty.
-        let mut img = image::RgbaImage::new(500, 300);
-        (100..400).for_each(|x| (130..170).for_each(|y| img.put_pixel(x, y, image::Rgba([229, 9, 20, 255]))));
-        let kept = wide_logo(&img.into());
-        assert_eq!((kept.width(), kept.height()), (540, 72));
+    fn a_picture_is_one_for_all_boxes_and_all_have_the_same_size() {
+        let of = |target: &str, name: &str| picture_name(target, name);
+        assert_eq!(of("app.com.netflix.ninja", "Netflix").as_deref(), Some("tv.com.netflix.Netflix"));
+        assert_eq!(of("app.com.netflix.Netflix", "Netflix"), of("app.com.netflix.ninja", "netflix"), "on a Shield and on an Apple TV");
+        assert_eq!((of("app.com.example.films", "Films").as_deref(), of("script.a", "Films")), (Some("tv.com.example.films"), None));
+        assert!(file(Path::new("/data"), &of("app.com.netflix.ninja", "Netflix").unwrap()).is_some());
+        let renamed = |name: &str| picture_on_tile("app.com.netflix.Netflix", name);
+        assert_eq!((renamed("Netflix"), renamed("Kids")), (of("app.com.netflix.ninja", "Netflix"), None), "the name would be nowhere");
+        for (w, h) in [(480, 288), (800, 480), (300, 300)] {
+            let kept = tv_picture(&image::RgbaImage::new(w, h).into());
+            assert_eq!((kept.width(), kept.height()), (240, 144));
+        }
     }
 
     #[test]

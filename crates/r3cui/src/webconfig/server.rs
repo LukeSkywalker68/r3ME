@@ -2,7 +2,7 @@
 //! with the configurator's key. What the API changes, the session does (`app::webconfig`); this only carries it there and back.
 
 use crate::hardware::audio;
-use crate::app::webconfig::{app_logo, app_looks, Answer, BackgroundPatch, Call, InputPatch, NewInput, RoleName};
+use crate::app::webconfig::{app_looks, Answer, BackgroundPatch, Call, InputPatch, NewInput, RoleName};
 use crate::app::{backgrounds, icons, logos};
 use crate::app::UiAction;
 use crate::configurator::{cleared, local, locked, missed, same_key};
@@ -258,11 +258,19 @@ async fn route(r: Request, sitting: &Shared, actions: &mpsc::UnboundedSender<UiA
             Ok(pins) => ask(actions, Call::Apps(id.to_string(), pins)).await,
             Err(_) => Response::error(400, "Send the apps to pin"),
         },
-        ("GET", ["app-looks"]) => Response::json(200, &app_looks(&crate::app::session::data_dir())),
-        ("GET", ["app-logo", name]) => match app_logo(&crate::app::session::data_dir(), &decode(name)) {
-            Some((kind, body)) => Response { status: 200, kind, body },
+        ("GET", ["app-looks"]) => Response::json(200, &app_looks()),
+        ("GET", ["app-logo", name]) => match marks::wordmark(&decode(name)) {
+            Some(svg) => Response { status: 200, kind: "image/svg+xml", body: svg.to_vec() },
             None => Response::error(404, "There is no logo for this app"),
         },
+        // An app by its target and its name: `/api/app-picture/app.com.netflix.ninja?name=Netflix`.
+        ("GET", ["app-picture", target]) => {
+            let what = icons::picture_on_tile(&decode(target), &param(&r.query, "name").unwrap_or_default());
+            match what.and_then(|what| icons::kept(&crate::app::session::data_dir(), &what)) {
+                Some(body) => Response { status: 200, kind: "image/png", body },
+                None => Response::error(404, "Its picture is not known yet"),
+            }
+        }
         ("GET", ["app-icon", target]) => match icons::kept(&crate::app::session::data_dir(), &decode(target)) {
             Some(body) => Response { status: 200, kind: "image/png", body },
             None => Response::error(404, "Its icon is not known yet"),

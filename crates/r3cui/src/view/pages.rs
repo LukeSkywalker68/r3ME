@@ -1,6 +1,6 @@
 //! The pages beside an input's own screen: whose library there is, and the apps pinned for its TV box.
 
-use crate::app::icons::wide_name;
+use crate::app::icons::{picture_name, picture_on_tile};
 use crate::app::model::{self, Model};
 use crate::art::Pixels;
 use crate::{AppWindow, Owner, OwnPage, OwnTile, Pages, PinnedApp};
@@ -96,18 +96,22 @@ fn own_tile(t: &model::Tile, (row, at): (usize, u8)) -> OwnTile {
     let mut app = if t.target.is_empty() { PinnedApp { name: (&t.name).into(), ..PinnedApp::default() } } else { app_tile(&t.target, &t.name, "") };
     if let Some(mark) = t.mark {
         (app.mark, app.tint) = (mark.into(), on_dark(marks::colour(mark).unwrap_or((241, 243, 243))));
-        (app.picture, app.wide) = Default::default();
+        (app.picture, app.wide, app.tv) = Default::default();
+    }
+    // The picture would cover the colour the user wants, and has the app's name and not theirs.
+    if t.colour.is_some() || picture_on_tile(&t.target, &t.name).is_none() {
+        app.tv = slint::Image::default();
     }
     match t.shows {
         TileShows::Logo => {}
         TileShows::Icon => {
-            app.wide = slint::Image::default();
+            (app.wide, app.tv) = Default::default();
             // One that has none is not to be a button with nothing on it.
             if !app.mark.is_empty() || app.picture.size().width > 0 {
                 app.name = Default::default();
             }
         }
-        TileShows::Name => (app.wide, app.picture, app.mark) = Default::default(),
+        TileShows::Name => (app.wide, app.tv, app.picture, app.mark) = Default::default(),
     }
     OwnTile { kind: t.kind, app, row: row as i32, at: at.into(), parts: t.size.parts().into(), colour: t.colour.map(colour).unwrap_or_default(), on: t.on, level: t.level.into() }
 }
@@ -125,17 +129,18 @@ pub(super) fn app_tile(target: &str, name: &str, place: &str) -> PinnedApp {
         mark: mark.map_or("", |m| m.path).into(),
         tint: mark.map(|m| on_dark(m.rgb)).unwrap_or_default(),
         wide: written(name).unwrap_or_default(),
+        tv: picture_name(target, name).and_then(|what| ICONS.with_borrow(|all| all.get(&what).cloned())).unwrap_or_default(),
         place: place.into(),
     }
 }
 
-/// The logo of an app with its name written out: one that comes along, or one that was fetched.
+/// The logo of an app with its name written out.
 pub(super) fn written(app: &str) -> Option<slint::Image> {
     thread_local! {
         static DRAWN: RefCell<HashMap<&'static [u8], slint::Image>> = RefCell::default();
     }
     let draw = |svg: &'static [u8]| DRAWN.with_borrow_mut(|all| all.entry(svg).or_insert_with(|| drawing(svg)).clone());
-    marks::wordmark(app).map(draw).or_else(|| ICONS.with_borrow(|all| all.get(&wide_name(app)?).cloned()))
+    marks::wordmark(app).map(draw)
 }
 
 /// A picture out of a file that comes along.
@@ -152,7 +157,7 @@ pub(crate) fn listen_for_signs(app: &AppWindow) {
     app.global::<crate::Art>().on_sign(move |art| drawn.borrow_mut().entry(art.to_string()).or_insert_with(|| marks::sign(&art).map(drawing).unwrap_or_default()).clone());
 }
 
-/// The icon of a pinned app is here, or its wide logo. It is shown with whatever is shown next, which is no more than a second away.
+/// The icon of a pinned app is here, or its picture. It is shown with whatever is shown next, which is no more than a second away.
 pub(crate) fn icon_arrived(_: &AppWindow, target: &str, icon: Pixels) {
     ICONS.with_borrow_mut(|all| all.insert(target.to_string(), slint::Image::from_rgba8(icon)));
 }
@@ -281,6 +286,10 @@ mod tests {
         assert_eq!(of("Netflix", TileShows::Name, None), ("Netflix".into(), false, false));
         assert_eq!(of("Netflix", TileShows::Logo, Some(marks::PLAYSTATION.path)), ("Netflix".into(), false, true), "the user gave it another");
         assert_eq!(of("Weatherbox", TileShows::Icon, None), ("Weatherbox".into(), false, false), "it would be empty");
+        ICONS.with_borrow_mut(|all| all.insert(picture_name("app.x", "Plex").unwrap(), slint::Image::from_rgba8(Pixels::new(10, 6))));
+        let pictured = |shows, colour| own_tile(&model::Tile { name: "Plex".into(), target: "app.x".into(), shows, colour, ..model::Tile::default() }, (0, 0)).app.tv.size().width > 0;
+        assert_eq!((pictured(TileShows::Logo, None), pictured(TileShows::Icon, None), pictured(TileShows::Name, None)), (true, false, false));
+        assert!(!pictured(TileShows::Logo, Some((1, 2, 3))), "it would cover the colour");
     }
 
     #[test]
@@ -600,8 +609,8 @@ mod tests {
         // The second app, the fifth, and where the list is after it was scrolled by 400: which one is at its top then.
         for (look, second, fifth, scrolled) in [
             (AppsLook::Icons, (240.0, 190.0), (240.0, 350.0), None),
-            (AppsLook::Wide, (240.0, 275.0), (240.0, 563.0), Some("app 4")),
-            (AppsLook::Pairs, (360.0, 190.0), (120.0, 420.0), Some("app 2")),
+            (AppsLook::Wide, (240.0, 302.0), (240.0, 644.0), Some("app 4")),
+            (AppsLook::Pairs, (360.0, 200.0), (120.0, 481.0), Some("app 4")),
         ] {
             prefs.set_apps(look);
             i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(100));
@@ -614,7 +623,7 @@ mod tests {
             if let Some(first) = scrolled {
                 scrolls(&app, 700.0, 300.0, 300);
                 assert_eq!(did(&done), [] as [&str; 0], "{look:?}: a scroll opens nothing");
-                finger(&app, (120.0, 200.0), 120, (120.0, 200.0));
+                finger(&app, (120.0, 230.0), 120, (120.0, 230.0));
                 assert_eq!(did(&done), [first], "{look:?}: scrolled");
                 // As far down as it goes, with one quick stroke: the place to add another is the last.
                 scrolls(&app, 700.0, 200.0, 0);
@@ -685,15 +694,15 @@ mod tests {
     }
 
     #[test]
-    fn a_wide_logo_comes_by_the_name_of_its_app() {
+    fn an_app_has_its_picture_or_until_that_is_there_its_logo() {
         let app = a_window();
         let named = |name: &str| model::PinnedApp { target: format!("app.wide.{name}"), name: name.into() };
-        let pages = model::Pages { apps: Some(["ESPN", "Plex", "Weatherbox"].map(named).into()), ..on("x", None, 0).pages };
+        let pages = model::Pages { apps: Some(["Netflix", "Plex", "Weatherbox"].map(named).into()), ..on("x", None, 0).pages };
         let m = Model { pages, ..on("Watch Wide", None, 0) };
-        icon_arrived(&app, "wide.espn-us", Pixels::new(8, 2));
+        icon_arrived(&app, &picture_name("app.wide.Netflix", "Netflix").unwrap(), Pixels::new(10, 6));
         apply(&app, &m);
         let row = |i: usize| app.global::<Pages>().get_apps().row_data(i).unwrap();
-        assert_eq!([row(0), row(2)].map(|a| a.wide.size().width), [8, 0]);
+        assert_eq!([row(0), row(1), row(2)].map(|a| a.tv.size().width), [10, 0, 0]);
         let plex = row(1).wide.size();
         assert!(plex.width > 2 * plex.height, "it comes along, as wide as it is");
     }

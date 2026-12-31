@@ -38,6 +38,7 @@ use r3cui_sdk::api::{Health, LightIntent, LightsIntent, Media, PairError, Pairer
 use host::config::BAD_FILE;
 use host::{Binding, Does, Elsewhere, Host, Input, KnownTargets, Modules, OwnTile, Role, Store};
 
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -487,8 +488,9 @@ impl Session<'_> {
         if let Some(here) = current.as_ref().filter(|_| lit) {
             self.front.icons.want_on_pages(weak, &self.front.host, &here.id);
         }
-        for app in m.home.apps.iter().filter(|_| self.system.awake && self.front.home.open) {
-            self.front.icons.want(weak, &self.front.host, &app.on);
+        let boxes: BTreeSet<&String> = m.home.apps.iter().filter(|_| self.system.awake && self.front.home.open).map(|app| &app.on).collect();
+        for on in boxes {
+            self.front.icons.want(weak, &self.front.host, on);
         }
         self.sync_other(weak);
         self.sync_poster(weak, stage.media.as_ref(), m.app_mark);

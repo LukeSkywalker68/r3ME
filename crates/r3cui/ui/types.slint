@@ -414,8 +414,10 @@ export struct PinnedApp {
     picture: image,
     mark: string,
     tint: color,
-    // Its logo as a wide button has it, the name written out; empty while there is none.
+    // Its logo with the name written out; empty while there is none.
     wide: image,
+    // The picture its maker drew for the Apple TV, 5 to 3 for every app; empty while there is none.
+    tv: image,
     // On the home screen: the box it opens on, where there are several.
     place: string,
 }

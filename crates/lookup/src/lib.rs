@@ -72,6 +72,13 @@ pub fn app_store_icon(bundle: &str) -> Found {
     Ok(answer.and_then(|answer| icon_in_answer(&answer)))
 }
 
+/// The picture an app has on an Apple TV, by its bundle identifier there. Its maker drew it, and all have the same shape: 5 to 3.
+/// `None` for one that is not to be had for the Apple TV.
+pub fn apple_tv_picture(bundle: &str) -> Found {
+    let answer = read(&place("R3CUI_APP_STORE", APP_STORE), &[("bundleId", bundle), ("entity", "tvSoftware")])?;
+    Ok(answer.and_then(|answer| tv_picture_in_answer(&answer)))
+}
+
 /// The cover of the album a song is on. Any album with the song will do, if the one named is not to be found. A music video
 /// has that of its song: it may name that, and whose it is, in ways of its own. Where nobody says whose the song is, it goes
 /// by its name, and by its `length` if that is known, which is zero otherwise.
@@ -288,6 +295,13 @@ fn icon_in_answer(answer: &str) -> Option<String> {
     ["artworkUrl512", "artworkUrl100"].iter().find_map(|k| answer["results"][0][k].as_str()).filter(|a| is_web(a)).map(str::to_string)
 }
 
+/// The answer names a small square of it. The end of the address says how much is wanted.
+fn tv_picture_in_answer(answer: &str) -> Option<String> {
+    let answer: Value = serde_json::from_str(answer).ok()?;
+    let square = answer["results"][0]["artworkUrl100"].as_str().filter(|a| is_web(a))?;
+    Some(format!("{}/480x288bb.jpg", square.rsplit_once('/')?.0))
+}
+
 fn is_web(address: &str) -> bool {
     address.starts_with("https://") || address.starts_with("http://127.0.0.1")
 }
@@ -449,6 +463,13 @@ mod tests {
         assert_eq!(of("NBA: Live Games &amp; Scores - Apps on Google Play").as_deref(), Some("NBA: Live Games & Scores"));
         assert_eq!((of("Ben &amp;amp; Holly&#39;s - Apps on Google Play").as_deref(), of("Films").as_deref()), (Some("Ben &amp; Holly's"), Some("Films")));
         assert_eq!((of(" - Apps on Google Play"), title_on_page("<head></head>")), (None, None));
+    }
+
+    #[test]
+    fn the_picture_for_the_apple_tv_is_asked_for_in_its_whole_width() {
+        let answer = r#"{"resultCount":1,"results":[{"artworkUrl60":"https://a.example/x/App_Icon-marketing.lsr/60x60bb.jpg","artworkUrl100":"https://a.example/x/App_Icon-marketing.lsr/100x100bb.jpg"}]}"#;
+        assert_eq!(tv_picture_in_answer(answer).as_deref(), Some("https://a.example/x/App_Icon-marketing.lsr/480x288bb.jpg"));
+        assert_eq!((tv_picture_in_answer(r#"{"resultCount":0,"results":[]}"#), tv_picture_in_answer("<html>")), (None, None));
     }
 
     #[test]

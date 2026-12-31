@@ -401,11 +401,6 @@ fn in_an_address(path: &str) -> String {
     path.bytes().map(|b| if b.is_ascii_graphic() { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
-/// Where the collection has the logo at this place, "international/netflix-int.png": there are some of TV apps among them.
-pub fn at(place: &str) -> String {
-    format!("{}/{place}", collection())
-}
-
 /// Where the collection is.
 fn collection() -> String {
     #[cfg(feature = "testing")]

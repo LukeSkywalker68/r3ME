@@ -265,7 +265,8 @@ the remote, such as Netflix, your apps are the second page.
 - **To pin an app**, tap **Add** and pick it. Hold a pinned one to move it or take it off. In a browser it is the row **Apps** of
   the Shield or Apple TV, under **Integrations**: open **System**, **Configure** on the remote.
 - **To have larger logos**, tap the sign at the end of the heading **Apps**, or open **Apps** in the menu, and pick **Wide buttons** or
-  **Two in a row** in place of **Icons**. You see your own apps in each before you go back.
+  **Two in a row** in place of **Icons**. You see your own apps in each before you go back. There each app has the picture its maker
+  drew for the Apple TV, all in the same size and shape.
 - A Shield or Android TV lists the apps it really has once [Developer access](#nvidia-shield) is on, and the usual ones until then.
 - **Some apps only open with Developer access** on a Shield or Android TV: those without a link of their own, such as Jellyfin,
   Twitch, and Kodi before its version 22. The Play Store opened these for other devices until an update of August 2026.
@@ -280,9 +281,9 @@ the remote, such as Netflix, your apps are the second page.
   does not guess then, as it may be a TV in another room. Give the TV a name on the server that has a word of its name here in it,
   such as "Android" or "Shield". The other way round, with two Shields of which only one is set up here, give the other one a name
   there without that word, such as "Bedroom": the remote may take it for this one otherwise.
-- The icons come from the Apple TV itself, or else once from Google Play or the App Store. The wide logos of the best
-  known apps come along with R3ME, and those of a few more once from [tv-logos](https://github.com/tv-logo/tv-logos). An app without one has its icon and its name on
-  the button.
+- The icons come from the Apple TV itself, or else once from Google Play or the App Store. The pictures on the large buttons come once
+  from Apple's list of apps, for the apps of a Shield or Android TV too. An app that is not to be had for the Apple TV has its
+  logo there, or its icon and its name.
 - The names are mostly those the TV shows under its own icons. A Shield or another Android TV tells them from Android 11 on, with
   [Developer access](#nvidia-shield); without that the remote knows several hundred by itself, and asks Google Play for the others you
   pin.
@@ -791,8 +792,7 @@ What was added here learned from:
   [stremio-core](https://github.com/Stremio/stremio-core), and [Nuvio](https://github.com/NuvioMedia/NuvioTV) by its TV app
 - [Simple Icons](https://simpleicons.org) and [Wikimedia Commons](https://commons.wikimedia.org): the logos of the TV apps, which belong
   to their owners. [Where each is from](crates/r3cui/ui/assets/apps/NOTICE.txt)
-- [tv-logos](https://github.com/tv-logo/tv-logos): the logos of the TV channels and the wide ones of a few apps, which the remote fetches from there. A few that it
-  does not have come from [Wikimedia Commons](https://commons.wikimedia.org) and from the list of
+- [tv-logos](https://github.com/tv-logo/tv-logos): the logos of the TV channels, which the remote fetches from there. A few that it does not have come from [Wikimedia Commons](https://commons.wikimedia.org) and from the list of
   [iptv-org](https://github.com/iptv-org/database)
 - [Denon AVR](https://github.com/unfoldedcircle/integration-denonavr), [Android TV](https://github.com/unfoldedcircle/integration-androidtv),
   [Apple TV](https://github.com/unfoldedcircle/integration-appletv) and

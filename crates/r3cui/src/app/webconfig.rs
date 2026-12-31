@@ -4,7 +4,6 @@
 
 use crate::app::global::own_mark;
 use crate::app::backgrounds::{self, Shading};
-use crate::app::icons;
 use crate::app::kept;
 use crate::app::logos::{self, Picture};
 use crate::app::swatch::{self, SWATCHES};
@@ -130,18 +129,12 @@ pub(crate) struct AppLook {
     logo: bool,
 }
 
-pub(crate) fn app_looks(dir: &std::path::Path) -> Vec<AppLook> {
+pub(crate) fn app_looks() -> Vec<AppLook> {
     let look = |name| {
         let mark = marks::app(name);
-        AppLook { name, path: mark.map_or("", |m| m.path), colour: hex(mark.map_or((255, 255, 255), |m| m.rgb)), logo: app_logo(dir, name).is_some() }
+        AppLook { name, path: mark.map_or("", |m| m.path), colour: hex(mark.map_or((255, 255, 255), |m| m.rgb)), logo: marks::wordmark(name).is_some() }
     };
     marks::app_names().map(look).collect()
-}
-
-/// The logo with the name written out, and what kind of file it is.
-pub(crate) fn app_logo(dir: &std::path::Path, app: &str) -> Option<(&'static str, Vec<u8>)> {
-    let fetched = || Some(("image/png", icons::kept(dir, &icons::wide_name(app)?)?));
-    marks::wordmark(app).map(|svg| ("image/svg+xml", svg.to_vec())).or_else(fetched)
 }
 
 #[derive(Debug, Serialize)]
@@ -798,12 +791,9 @@ mod tests {
 
     #[test]
     fn an_app_has_its_logo_and_one_that_is_not_known_has_none() {
-        let dir = std::env::temp_dir().join("r3cui-no-icons");
-        let looks = app_looks(&dir);
+        let looks = app_looks();
         let of = |name: &str| looks.iter().find(|l| l.name == name).map(|l| (l.logo, !l.path.is_empty()));
-        assert_eq!((of("Netflix"), of("Disney+"), of("ESPN"), of("Weatherbox")), (Some((true, true)), Some((true, false)), Some((false, false)), None), "one is fetched later");
-        assert_eq!(app_logo(&dir, "netflix").map(|(kind, svg)| (kind, svg.is_empty())), Some(("image/svg+xml", false)));
-        assert!(app_logo(&dir, "../../modules").is_none());
+        assert_eq!((of("Netflix"), of("Disney+"), of("MUBI"), of("Weatherbox")), (Some((true, true)), Some((true, false)), Some((false, true)), None));
     }
 
     #[tokio::test]

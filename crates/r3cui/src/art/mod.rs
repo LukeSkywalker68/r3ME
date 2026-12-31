@@ -339,13 +339,9 @@ pub(crate) fn app_icon(img: &image::DynamicImage) -> image::RgbaImage {
     })
 }
 
-/// The largest a wide logo of an app is kept: twice what a wide button has room for.
-const WIDE_LOGO: (u32, u32) = (540, 124);
-
-/// An app's logo with its name written out, as the remote keeps it: cut to what can be seen of it.
-pub(crate) fn wide_logo(img: &image::DynamicImage) -> image::RgbaImage {
-    let bare = bare_logo(img);
-    bare.as_ref().unwrap_or(img).resize(WIDE_LOGO.0, WIDE_LOGO.1, image::imageops::FilterType::Triangle).to_rgba8()
+/// The picture an app has on an Apple TV, as the remote keeps it: all in one size, a little more than the largest button draws.
+pub(crate) fn tv_picture(img: &image::DynamicImage) -> image::RgbaImage {
+    img.resize_to_fill(240, 144, image::imageops::FilterType::Triangle).to_rgba8()
 }
 
 /// Monochrome film grain to lay over the backdrop: white and black specks, mostly transparent.

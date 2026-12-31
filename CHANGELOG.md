@@ -3,6 +3,15 @@
 R3ME, the Remote 3 Media Edition, began on 27 December 2026 as a fork of [r3cui](https://github.com/jackhric/r3cui) by jackhric, from its version 0.7.0. This is what changed since then.
 What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
+## 0.24.1 (31 December 2026)
+
+The apps look alike in size.
+
+### Changed
+
+- **Pinned apps:** In **Wide buttons** and **Two in a row** each app has the picture its maker drew for the Apple TV, in its own colours and in the same shape for all. Before, some logos were more than twice as large as others. An app without such a picture has its logo, or its icon and its name, on a button of the same size.
+- **Your own pages:** The half and wide buttons of apps have these pictures too. Give a button a colour, and it has the logo on that colour instead.
+
 ## 0.24.0 (31 December 2026)
 
 Pages of your own, and a new web configurator to make them in.

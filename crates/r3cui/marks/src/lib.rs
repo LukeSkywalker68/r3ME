@@ -9,6 +9,7 @@
 
 use std::sync::{Mutex, PoisonError};
 
+mod apple_tv;
 mod apps;
 mod consoles;
 mod general;
@@ -104,7 +105,8 @@ impl Section {
     }
 }
 
-pub use apps::{app, colour, names as app_names, wide, App, ANY_APP};
+pub use apple_tv::{apple_tv, apple_tv_name};
+pub use apps::{app, colour, names as app_names, App, ANY_APP};
 pub use official::{sign, wordmark};
 pub use consoles::{PLAYSTATION, XBOX};
 pub use general::{CONTROLLER, TV};
