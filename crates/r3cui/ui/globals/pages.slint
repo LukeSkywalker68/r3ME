@@ -1,8 +1,8 @@
 import { Motion } from "../theme.slint";
-import { Owner, PinnedApp, Side } from "../types.slint";
+import { Owner, OwnPage, PinnedApp, Side } from "../types.slint";
 
-// The pages beside an input's own screen, a swipe apart, when that screen is a TV box's: the library of the app that is
-// open on it, and the apps pinned for it.
+// The pages beside an input's own screen, a swipe apart. When that screen is a TV box's: the library of the app that is
+// open on it, and the apps pinned for it. And beside any: the pages of buttons the user made.
 export global Pages {
     // The input's own screen is 0, and the first of the others 1.
     in-out property <int> page;
@@ -16,13 +16,16 @@ export global Pages {
     in property <bool> has-apps;
     // The box, by its name.
     in property <string> box;
+    in property <[OwnPage]> own;
     // A finger on the library has the pages this far from their places.
     in-out property <bool> carried;
     in-out property <length> carried-by;
 
-    out property <int> count: 1 + (self.has-library ? 1 : 0) + (self.has-apps ? 1 : 0);
+    out property <int> count: self.of-own + self.own.length;
     out property <int> of-library: self.has-library ? 1 : -1;
-    out property <int> of-apps: self.has-apps ? self.count - 1 : -1;
+    out property <int> of-apps: self.has-apps ? self.of-own - 1 : -1;
+    // The first of the user's own, if there are some.
+    out property <int> of-own: 1 + (self.has-library ? 1 : 0) + (self.has-apps ? 1 : 0);
 
     // The user has come to this one.
     callback came-to(Side);
@@ -32,6 +35,11 @@ export global Pages {
     callback pick-apps();
     // To what can be done with a pinned one.
     callback edit-app(int);
+    // A button on one of the user's own pages is touched, or held: which page of theirs, and which button on it.
+    callback tap-tile(int, int);
+    callback hold-tile(int, int);
+    // A step up, or down.
+    callback volume(bool);
 
     public function turn(to: int) {
         Pages.at-once = false;

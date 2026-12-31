@@ -3,6 +3,20 @@
 R3ME, the Remote 3 Media Edition, began on 27 December 2026 as a fork of [r3cui](https://github.com/jackhric/r3cui) by jackhric, from its version 0.7.0. This is what changed since then.
 What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
+## 0.24.0 (31 December 2026)
+
+Pages of your own, and a new web configurator to make them in.
+
+### New
+
+- **Your own pages:** Put the apps, commands, lamps, inputs and the volume you use together on one page of the remote. It is one swipe past your apps, beside every input or only those you pick. A button is small, half or as wide as the screen, and has a logo, an icon or its name, and a colour if you like.
+- **Your own pages:** Hold a button on the remote to move it, change its size or take it off.
+- **Web configurator:** You make the pages in it, with your remote in the middle: tap what you want to add, or drag it into its place. The remote changes as you do, and **Try it** does at once what a button is for. It works with a finger on a phone too.
+
+### Changed
+
+- **Web configurator:** On a computer it has a menu at the side, and the list of your integrations and inputs stays beside the one you change.
+
 ## 0.23.1 (31 December 2026)
 
 Ten faults found by going through the whole app.

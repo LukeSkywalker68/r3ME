@@ -218,6 +218,12 @@ fn main() -> anyhow::Result<()> {
         });
         let tx = act_tx.clone();
         pages.on_open_app(move |i| drop(tx.send(UiAction::OpenApp(place(i)))));
+        let tx = act_tx.clone();
+        pages.on_tap_tile(move |page, at| drop(tx.send(UiAction::TapTile(place(page), place(at)))));
+        let tx = act_tx.clone();
+        pages.on_hold_tile(move |page, at| drop(tx.send(UiAction::Integrations(Settings::OpenForTile(place(page), place(at))))));
+        let tx = act_tx.clone();
+        pages.on_volume(move |up| drop(tx.send(UiAction::Button(if up { Button::VolumeUp } else { Button::VolumeDown }))));
         view::air::listen(&app, &act_tx);
         view::lamps::listen(&app, &act_tx);
         view::tiles::listen(&app, &act_tx);

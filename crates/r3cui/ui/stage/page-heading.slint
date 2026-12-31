@@ -17,8 +17,10 @@ export component PageHeading inherits Rectangle {
     height: 44px;
     name := Text {
         x: 0;
+        width: min(self.preferred-width, parent.width - root.action-w);
         height: 100%;
         vertical-alignment: center;
+        overflow: elide;
         text: root.title;
         font-size: 30px;
         color: Theme.text;

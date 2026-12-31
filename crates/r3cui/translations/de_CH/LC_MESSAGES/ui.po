@@ -203,7 +203,7 @@ msgstr "Abbräche"
 msgid "{}% Charged"
 msgstr "{} % geladen"
 
-#: ui/overlays/hold.slint ui/pages/aircon.slint ui/pages/inputs.slint ui/pages/lights.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint ui/stage/off.slint src/app/integrations.rs src/app/session.rs src/app/teaching.rs src/remote/power_saving.rs src/view/clock.rs src/view/lamps.rs src/view/mod.rs
+#: ui/overlays/hold.slint ui/pages/aircon.slint ui/pages/inputs.slint ui/pages/lights.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint ui/stage/off.slint ui/stage/own-page.slint src/app/integrations.rs src/app/session.rs src/app/teaching.rs src/remote/power_saving.rs src/view/clock.rs src/view/lamps.rs src/view/mod.rs
 msgid "Off"
 msgstr "Us"
 
@@ -1152,6 +1152,14 @@ msgid "Nothing"
 msgstr "Nüt"
 
 #: src/app/integrations.rs
+msgid "Room"
+msgstr ""
+
+#: src/app/integrations.rs
+msgid "Button"
+msgstr ""
+
+#: src/app/integrations.rs
 msgid "Add Home Assistant first"
 msgstr "Füge zuerst Home Assistant hinzu"
 
@@ -1258,6 +1266,22 @@ msgstr "Nach unten"
 #: src/app/integrations.rs
 msgid "Remove"
 msgstr "Entfernen"
+
+#: src/app/integrations.rs
+msgid "Small"
+msgstr ""
+
+#: src/app/integrations.rs
+msgid "Half"
+msgstr ""
+
+#: src/app/integrations.rs
+msgid "Wide"
+msgstr ""
+
+#: src/app/integrations.rs
+msgid "Size"
+msgstr ""
 
 #: src/app/integrations.rs
 msgid "Nothing found"

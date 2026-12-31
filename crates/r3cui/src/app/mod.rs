@@ -79,6 +79,8 @@ pub(crate) enum UiAction {
     AtPage(host::Page),
     /// A touch on a pinned app, by its place.
     OpenApp(usize),
+    /// A touch on one of the user's own pages: which of those beside the input, and which button on it.
+    TapTile(usize, usize),
     OpenPicker(Picker),
     /// A row of the picker, by position.
     PickTrack(Picker, usize),
@@ -115,6 +117,8 @@ pub(crate) enum Settings {
     /// From the page of the apps pinned for the input's box: the box's apps to pick from, or one of those pinned, by its
     /// place.
     OpenForApps(Option<usize>),
+    /// From a button held on one of the user's own pages, as `TapTile` has them.
+    OpenForTile(usize, usize),
     Pick(usize),
     Back,
     /// The keyboard's Done.

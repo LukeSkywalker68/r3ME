@@ -420,6 +420,29 @@ export struct PinnedApp {
     place: string,
 }
 
+export enum TileKind { button, lamp, volume, gap }
+
+// A place on a page the user made. Rust leaves out of `app` what is not to be seen of it.
+export struct OwnTile {
+    kind: TileKind,
+    app: PinnedApp,
+    // Where it stands: its row, the part of that it begins at, and how many of the row's six parts it takes.
+    row: int,
+    at: int,
+    parts: int,
+    // The colour the user gave it; transparent for none.
+    colour: color,
+    // The input it leads to is the one here, or the lamp is on, and that so bright.
+    on: bool,
+    level: int,
+}
+
+export struct OwnPage {
+    name: string,
+    rows: int,
+    tiles: [OwnTile],
+}
+
 export struct InputRow {
     // What the source calls it; picking a row sends this.
     id: string,

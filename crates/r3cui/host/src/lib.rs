@@ -9,6 +9,7 @@ pub mod config;
 pub mod host;
 pub mod inputs;
 pub mod known;
+pub mod pages;
 pub mod registry;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
@@ -19,4 +20,5 @@ pub use config::{HoldAction, Pin};
 pub use host::{Elsewhere, Host, KeyHold};
 pub use inputs::Input;
 pub use known::KnownTargets;
+pub use pages::{Does, OwnPage, OwnTile, TileShows, TileSize};
 pub use registry::Registry;

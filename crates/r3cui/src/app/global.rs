@@ -1,12 +1,13 @@
 //! Global control as the screen shows it: the volume and input the host reports, with what was asked here shown
 //! until the device confirms it (it can take seconds, and a minute to come on), and the volume scale.
 
-use crate::app::model::{HomeApp, InputEntry, NoInputs, Owner, Pages, PinnedApp, Reach, Source};
+use crate::app::model::{HomeApp, InputEntry, NoInputs, OwnPage, Owner, Pages, PinnedApp, Reach, Source, Tile};
 use crate::app::swatch;
 use crate::app::optimistic::Optimistic;
 use r3cui_sdk::api::{Health, PowerIntent, SourceIntent, Sources, Status, Volume, VolumeIntent};
-use host::{Host, Input, Role};
+use host::{Does, Host, Input, OwnTile, Role};
 use crate::view::status_word;
+use crate::TileKind;
 use std::time::{Duration, Instant};
 
 /// How long the slider's level wins outright, and the longest it is shown while the device hasn't reported it.
@@ -176,7 +177,8 @@ pub(crate) fn own_mark(host: &Host, input: &Input) -> &'static str {
 /// on at once says which.
 /// The pages beside the screen of `input`: what there is for the TV box that has it.
 pub(crate) fn pages(host: &Host, input: Option<&Input>) -> Pages {
-    let Some(on) = host.box_of(input) else { return Pages::default() };
+    let own = input.map(|i| own_pages(host, i)).unwrap_or_default();
+    let Some(on) = host.box_of(input) else { return Pages { own, ..Pages::default() } };
     let owner = |id: &str| {
         let driver = host.driver(id);
         let status = driver.as_ref().map(|d| d.status().borrow().clone()).filter(|s| s.health != Health::Up);
@@ -187,7 +189,37 @@ pub(crate) fn pages(host: &Host, input: Option<&Input>) -> Pages {
         library: host.library(input).map(|(id, _)| owner(id)),
         apps: host.has_apps(&on).then(|| host.modules().pins(&on).iter().map(pinned).collect()),
         on: host.name_of(&on),
+        own,
     }
+}
+
+/// The user's own pages beside `here`, with how the lamps and inputs on them are.
+fn own_pages(host: &Host, here: &Input) -> Vec<OwnPage> {
+    let m = host.modules();
+    let mut pages = m.pages_beside(&here.id).peekable();
+    if pages.peek().is_none() {
+        return Vec::new();
+    }
+    let (inputs, lights) = (host.inputs(), host.lights().unwrap_or_default());
+    let mark = |id: &Option<String>| id.as_deref().and_then(|id| m.mark(id)).map(|mark| mark.path);
+    let tile = |t: &OwnTile| {
+        let colour = t.colour.as_deref().and_then(swatch::by_id).map(|s| s.rgb);
+        let tile = Tile { name: t.name.clone(), mark: mark(&t.mark), shows: t.shows, size: t.size, colour, ..Tile::default() };
+        match &t.does {
+            Does::Run { target, .. } => Tile { target: target.clone(), ..tile },
+            Does::Input { input } => {
+                let its = inputs.iter().find(|i| i.id == *input).map(|i| mark(&i.icon).unwrap_or_else(|| own_mark(host, i)));
+                Tile { mark: tile.mark.or(its), on: *input == here.id, ..tile }
+            }
+            Does::Lamp { lamp } => {
+                let lamp = lights.iter().find(|l| l.id == *lamp).filter(|l| l.there && l.on);
+                Tile { kind: TileKind::Lamp, on: lamp.is_some(), level: lamp.map_or(0, |l| l.level), ..tile }
+            }
+            Does::Volume => Tile { kind: TileKind::Volume, ..tile },
+            Does::Gap => Tile { kind: TileKind::Gap, ..tile },
+        }
+    };
+    pages.map(|p| OwnPage { id: p.id.clone(), name: p.name.clone(), tiles: p.tiles.iter().map(tile).collect() }).collect()
 }
 
 /// The apps pinned for the TV boxes that have an input, for the home screen. One that several boxes have is there once, and

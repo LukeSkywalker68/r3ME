@@ -2,7 +2,8 @@
 
 use crate::app::swatch::Swatch;
 use r3cui_sdk::api::{KeyLight, Status};
-use host::KeyHold;
+use crate::TileKind;
+use host::{KeyHold, TileShows, TileSize};
 use crate::remote::wifi;
 
 /// Everything the screen shows, independent of where it came from.
@@ -92,6 +93,32 @@ pub(crate) struct Pages {
     pub library: Option<Owner>,
     /// The apps pinned for it, if it tells of its apps.
     pub apps: Option<Vec<PinnedApp>>,
+    /// The pages of buttons the user made that are beside this input, whether that is a box's or not.
+    pub own: Vec<OwnPage>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct OwnPage {
+    pub id: String,
+    pub name: String,
+    pub tiles: Vec<Tile>,
+}
+
+/// A place on a page of the user's: what it looks like, and how what it stands for is now.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Tile {
+    pub kind: TileKind,
+    pub name: String,
+    /// What it runs, which an app is known by.
+    pub target: String,
+    /// The mark the user gave it, or that of its input.
+    pub mark: Option<&'static str>,
+    pub shows: TileShows,
+    pub size: TileSize,
+    pub colour: Option<(u8, u8, u8)>,
+    /// The input it leads to is the one here, or the lamp is on, and that so bright.
+    pub on: bool,
+    pub level: u8,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

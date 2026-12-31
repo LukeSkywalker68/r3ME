@@ -88,6 +88,12 @@ pub(crate) fn all() -> impl Iterator<Item = &'static App> {
     APPS.iter()
 }
 
+/// The names of all the apps there is a sign or a wide logo for.
+pub fn names() -> impl Iterator<Item = &'static str> {
+    let others = WIDE.iter().map(|(name, _)| *name).chain(super::official::written()).filter(|name| app(name).is_none());
+    APPS.iter().map(|a| a.name).chain(others)
+}
+
 /// The app of this name, if there is a logo for it.
 pub fn app(name: &str) -> Option<&'static App> {
     APPS.iter().find(|a| a.name.eq_ignore_ascii_case(name))

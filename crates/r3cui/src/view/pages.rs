@@ -3,8 +3,8 @@
 use crate::app::icons::wide_name;
 use crate::app::model::{self, Model};
 use crate::art::Pixels;
-use crate::{AppWindow, Owner, Pages, PinnedApp};
-use host::Page;
+use crate::{AppWindow, Owner, OwnPage, OwnTile, Pages, PinnedApp};
+use host::{Page, TileShows};
 use slint::{ComponentHandle, Model as _, ModelRc, VecModel};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -12,6 +12,8 @@ use std::collections::HashMap;
 thread_local! {
     /// The input shown last.
     static INPUT: RefCell<String> = RefCell::default();
+    /// The pages of the user's own that were beside it, by their ids.
+    static OWN: RefCell<Vec<String>> = RefCell::default();
     /// The icons that have arrived, by their apps.
     static ICONS: RefCell<HashMap<String, slint::Image>> = RefCell::default();
 }
@@ -35,6 +37,8 @@ pub(super) fn show(app: &AppWindow, m: &Model) {
     }
     let was = g.get_page();
     let (at_library, at_apps) = (was > 0 && was == g.get_of_library(), was > 0 && was == g.get_of_apps());
+    let own_ids = m.pages.own.iter().map(|p| p.id.clone()).collect();
+    let at_own = OWN.with_borrow_mut(|before| std::mem::replace(before, own_ids)).into_iter().nth((was - g.get_of_own()).try_into().unwrap_or(usize::MAX));
     let owner = m.pages.library.as_ref();
     g.set_library(owner.map(|o| Owner { name: (&o.name).into(), icon: o.icon.into(), tint: marks::colour(o.icon).map(colour).unwrap_or_default(), trouble: (&o.trouble).into() }).unwrap_or_default());
     let apps: Vec<PinnedApp> = m.pages.apps.iter().flatten().map(pinned).collect();
@@ -44,10 +48,22 @@ pub(super) fn show(app: &AppWindow, m: &Model) {
     g.set_box(m.pages.on.as_str().into());
     g.set_has_library(owner.is_some());
     g.set_has_apps(m.pages.apps.is_some());
+    let before = g.get_own();
+    let own = m.pages.own.iter().enumerate().map(|(i, p)| {
+        let places = host::pages::places(p.tiles.iter().map(|t| t.size));
+        let tiles = p.tiles.iter().zip(&places).map(|(t, place)| own_tile(t, *place)).collect();
+        OwnPage { name: (&p.name).into(), rows: places.last().map_or(0, |(row, _)| *row as i32 + 1), tiles: renewed(before.row_data(i).map(|b| b.tiles).unwrap_or_default(), tiles) }
+    });
+    let own = renewed(before.clone(), own.collect());
+    if own != before {
+        g.set_own(own);
+    }
     // The library comes and goes with the app on the TV, and the page the user is on stays the same.
+    let still = at_own.and_then(|id| m.pages.own.iter().position(|p| p.id == id));
     let now = match (another || !m.power_on, at_library, at_apps) {
         (false, true, _) => g.get_of_library().max(0),
         (false, _, true) => g.get_of_apps().max(0),
+        (false, ..) => still.map_or(0, |i| g.get_of_own() + i as i32),
         _ => 0,
     };
     if now != g.get_page() {
@@ -60,6 +76,40 @@ pub(super) fn show(app: &AppWindow, m: &Model) {
 pub(crate) fn turn(app: &AppWindow, to: Page) {
     let g = app.global::<Pages>();
     g.invoke_turn(if to == Page::Library { g.get_of_library() } else { 0 });
+}
+
+/// The rows of `model` as they are `now`. The model itself stays while there are as many: a finger may rest on one of them.
+fn renewed<T: Clone + PartialEq + 'static>(model: ModelRc<T>, now: Vec<T>) -> ModelRc<T> {
+    if model.row_count() != now.len() {
+        return ModelRc::new(VecModel::from(now));
+    }
+    for (i, row) in now.into_iter().enumerate() {
+        if model.row_data(i).as_ref() != Some(&row) {
+            model.set_row_data(i, row);
+        }
+    }
+    model
+}
+
+/// A place on a page of the user's own, with what is to be seen of its app or mark alone.
+fn own_tile(t: &model::Tile, (row, at): (usize, u8)) -> OwnTile {
+    let mut app = if t.target.is_empty() { PinnedApp { name: (&t.name).into(), ..PinnedApp::default() } } else { app_tile(&t.target, &t.name, "") };
+    if let Some(mark) = t.mark {
+        (app.mark, app.tint) = (mark.into(), on_dark(marks::colour(mark).unwrap_or((241, 243, 243))));
+        (app.picture, app.wide) = Default::default();
+    }
+    match t.shows {
+        TileShows::Logo => {}
+        TileShows::Icon => {
+            app.wide = slint::Image::default();
+            // One that has none is not to be a button with nothing on it.
+            if !app.mark.is_empty() || app.picture.size().width > 0 {
+                app.name = Default::default();
+            }
+        }
+        TileShows::Name => (app.wide, app.picture, app.mark) = Default::default(),
+    }
+    OwnTile { kind: t.kind, app, row: row as i32, at: at.into(), parts: t.size.parts().into(), colour: t.colour.map(colour).unwrap_or_default(), on: t.on, level: t.level.into() }
 }
 
 fn pinned(a: &model::PinnedApp) -> PinnedApp {
@@ -112,14 +162,14 @@ mod tests {
     use super::*;
     use crate::view::library::tests::{a_window, finger};
     use crate::view::{apply, screen::Screen, stage::library_beside};
-    use crate::{AppsLook, Control, Lib, LibItem, Menu, MenuItem, Nav, NowLook, PageId, Prefs};
+    use crate::{AppsLook, Control, Lib, LibItem, Menu, MenuItem, Nav, NowLook, PageId, Prefs, TileKind};
     use std::rc::Rc;
 
     /// An input with the screen of a TV box: whose library there is, and how many `apps` are pinned.
     fn on(input: &str, library: Option<&str>, apps: usize) -> Model {
         let owner = |name: &str| model::Owner { name: name.into(), icon: marks::app(name).unwrap().path, trouble: String::new() };
         let app = |i: usize| model::PinnedApp { target: format!("app.{i}"), name: format!("App {i}") };
-        let pages = model::Pages { on: "Nvidia Shield".into(), library: library.map(owner), apps: Some((0..apps).map(app).collect()) };
+        let pages = model::Pages { on: "Nvidia Shield".into(), library: library.map(owner), apps: Some((0..apps).map(app).collect()), own: Vec::new() };
         Model { input: input.into(), power_on: true, awake: true, pages, ..Model::default() }
     }
 
@@ -178,6 +228,59 @@ mod tests {
             turn(&app, to);
             assert_eq!(g.get_page(), page, "{to:?}: whoever opened it says where to");
         }
+    }
+
+    /// A page of the user's own: two buttons side by side, and the volume under them.
+    fn own(id: &str) -> model::OwnPage {
+        use host::TileSize::{Half, Wide};
+        let tile = |name: &str, kind, size| model::Tile { name: name.into(), target: format!("app.{name}"), kind, size, ..model::Tile::default() };
+        model::OwnPage { id: id.into(), name: id.into(), tiles: vec![tile("One", TileKind::Button, Half), tile("Two", TileKind::Button, Half), tile("", TileKind::Volume, Wide)] }
+    }
+
+    #[test]
+    fn the_users_own_pages_come_after_the_apps_and_their_buttons_are_touched_and_held() {
+        let app = a_window();
+        let with = |library: Option<&str>, ids: &[&str]| { let m = on("Watch Shield", library, 1); Model { pages: model::Pages { own: ids.iter().map(|id| own(id)).collect(), ..m.pages }, ..m } };
+        apply(&app, &with(None, &["Movies", "Music"]));
+        let (g, done) = (app.global::<Pages>(), noted(&app));
+        let note = |what: &'static str| { let done = done.clone(); move |page: i32, at: i32| done.borrow_mut().push(format!("{what} {page} {at}")) };
+        g.on_tap_tile(note("tap"));
+        g.on_hold_tile(note("hold"));
+        let volume = done.clone();
+        g.on_volume(move |up| volume.borrow_mut().push(format!("louder {up}")));
+        assert_eq!((g.get_count(), g.get_of_apps(), g.get_of_own()), (4, 1, 2));
+        g.invoke_turn(3);
+        did(&done);
+        let touch = |x: f32, y: f32, ms| { finger(&app, (x, y), ms, (x, y)); did(&done) };
+        // Rows are 96 apart, from 136 on.
+        assert_eq!((touch(120.0, 180.0, 200), touch(360.0, 180.0, 200)), (vec!["tap 1 0".to_string()], vec!["tap 1 1".to_string()]));
+        assert_eq!((touch(100.0, 275.0, 200), touch(380.0, 275.0, 200)), (vec!["louder false".to_string()], vec!["louder true".to_string()]));
+        assert_eq!(touch(360.0, 180.0, 700), ["hold 1 1"]);
+        // The page the user is on stays, whatever comes and goes beside it.
+        for (library, ids, page) in [(Some("Plex"), &["Movies", "Music"][..], 4), (None, &["Music", "Movies"], 2), (None, &["Music"], 2), (None, &["Movies"], 0)] {
+            apply(&app, &with(library, ids));
+            assert_eq!(g.get_page(), page, "{library:?} {ids:?}");
+        }
+        // As a lamp gets darker its button is the same, or a finger on it would be lost.
+        let tiles = g.get_own().row_data(0).unwrap().tiles;
+        let mut m = with(None, &["Movies"]);
+        m.pages.own[0].tiles[0].level = 40;
+        apply(&app, &m);
+        assert!(g.get_own().row_data(0).unwrap().tiles == tiles && tiles.row_data(0).unwrap().level == 40);
+        // Beside an input that is no box there are only these.
+        apply(&app, &Model { pages: model::Pages { own: vec![own("Movies")], ..model::Pages::default() }, ..on("Music", None, 0) });
+        assert_eq!((g.get_count(), g.get_of_own(), g.get_page()), (2, 1, 0));
+    }
+
+    #[test]
+    fn a_button_shows_what_the_user_wants_to_see_of_it() {
+        let _app = a_window();
+        let of = |name: &str, shows, mark| { let t = own_tile(&model::Tile { name: name.into(), target: "app.x".into(), shows, mark, ..model::Tile::default() }, (0, 0)); (t.app.name.to_string(), t.app.wide.size().width > 0, !t.app.mark.is_empty()) };
+        assert_eq!(of("Netflix", TileShows::Logo, None), ("Netflix".into(), true, true));
+        assert_eq!(of("Netflix", TileShows::Icon, None), (String::new(), false, true));
+        assert_eq!(of("Netflix", TileShows::Name, None), ("Netflix".into(), false, false));
+        assert_eq!(of("Netflix", TileShows::Logo, Some(marks::PLAYSTATION.path)), ("Netflix".into(), false, true), "the user gave it another");
+        assert_eq!(of("Weatherbox", TileShows::Icon, None), ("Weatherbox".into(), false, false), "it would be empty");
     }
 
     #[test]

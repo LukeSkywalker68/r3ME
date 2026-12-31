@@ -104,7 +104,7 @@ impl Section {
     }
 }
 
-pub use apps::{app, colour, wide, App, ANY_APP};
+pub use apps::{app, colour, names as app_names, wide, App, ANY_APP};
 pub use official::{sign, wordmark};
 pub use consoles::{PLAYSTATION, XBOX};
 pub use general::{CONTROLLER, TV};

@@ -2,6 +2,7 @@
 //! Every edit the Integrations pages make is a method here, so the rules (removing a driver clears its slots, an
 //! input moved keeps the rest in order) are tested without a screen.
 
+use crate::pages::OwnPage;
 use buttons::Button;
 use r3cui_sdk::api::Field;
 use serde::{Deserialize, Serialize};
@@ -30,6 +31,9 @@ pub struct Modules {
     /// The pictures the user uploaded to go behind the app's pages, the latest first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub backgrounds: Vec<Background>,
+    /// The pages of buttons the user made, in their order: `crate::pages`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pages: Vec<OwnPage>,
 }
 
 /// A picture the user uploaded to go behind pages. The picture itself is a file of the app's.
@@ -253,6 +257,7 @@ impl Modules {
     pub fn remove_driver(&mut self, id: &str) {
         self.drivers.remove(id);
         self.pins.remove(id);
+        self.forget_on_pages(id);
         for role in [&mut self.global.volume, &mut self.global.source, &mut self.global.power, &mut self.global.voice] {
             if role.as_ref().is_some_and(|b| b.driver == id) {
                 *role = None;
@@ -379,6 +384,7 @@ impl Modules {
         if self.current.as_deref() == Some(id) {
             self.current = None;
         }
+        self.forget_input_on_pages(id);
         true
     }
 
@@ -414,6 +420,7 @@ impl Modules {
         for entry in self.inputs.iter_mut().filter(|e| e.icon.as_deref() == Some(id)) {
             entry.icon = None;
         }
+        self.forget_mark_on_pages(id);
         self.tidy();
         self.logos.len() < before
     }

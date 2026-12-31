@@ -1,0 +1,26 @@
+import { Theme, Motion } from "../theme.slint";
+
+// A touch on something in a list that scrolls and lies on a page that is turned: a tap, or a finger that rests there.
+export component PlaceTouch inherits TouchArea {
+    in property <bool> holds: true;
+    callback tapped();
+    callback held();
+    // A long touch is no tap as well, nor is one that went on to scroll or turn the page.
+    property <bool> was-held;
+    property <bool> still: Motion.is-still(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y);
+    mouse-cursor: Theme.cursor;
+    pointer-event(e) => {
+        if (e.kind == PointerEventKind.down) { self.was-held = false; }
+    }
+    clicked => {
+        if (!self.was-held && self.still) { root.tapped(); }
+    }
+    Timer {
+        interval: Motion.touch-hold;
+        running: root.holds && root.pressed && root.still && !root.was-held;
+        triggered => {
+            root.was-held = true;
+            root.held();
+        }
+    }
+}

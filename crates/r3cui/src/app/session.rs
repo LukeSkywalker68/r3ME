@@ -34,9 +34,9 @@ use crate::{InputKind, KbPurpose, Picker};
 use crate::view::software::show as show_software;
 use crate::view::{finish_join, flash_volume, render, set_poster_accent, set_status, show_settings, show_tracks, show_volume_going, ui};
 use coreapi::{CoreEvent, SystemCommand};
-use r3cui_sdk::api::{Health, Media, PairError, Pairer, Progress, Song, Stage, Status, UiIntent, VolumeIntent};
+use r3cui_sdk::api::{Health, LightIntent, LightsIntent, Media, PairError, Pairer, Progress, Song, Stage, Status, TargetKind, UiIntent, VolumeIntent};
 use host::config::BAD_FILE;
-use host::{Elsewhere, Host, Input, KnownTargets, Modules, Role, Store};
+use host::{Binding, Does, Elsewhere, Host, Input, KnownTargets, Modules, OwnTile, Role, Store};
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -160,6 +160,7 @@ impl Frontend {
         match &call {
             Call::Driver(id) => return self.host.driver(id).map_or_else(|| Answer::Failed(format!("{id} is not running")), Answer::Driver),
             Call::Ask(id, kind) => return self.host.targets(id, *kind).map_or_else(|| Answer::Failed(format!("{id} is not running")), Answer::Asked),
+            Call::Try(tile) => return if self.do_tile(tile.clone()) { Answer::Done } else { Answer::Failed("That cannot be done now. Is its device on, and does it have an input?".into()) },
             Call::Targets { driver, kind, targets } => {
                 if self.settings.targets_loaded(driver, *kind, targets.clone()) {
                     self.save_known();
@@ -285,17 +286,59 @@ impl Frontend {
         HomeScreen { apps: global::home_apps(&self.host, current, is_on), other }
     }
 
-    /// An app touched on the home screen: it opens on its box, once that has its input on.
+    /// An app touched on the home screen.
     fn open_home_app(&mut self, at: usize) {
         let current = self.current();
         let Some(app) = self.home_screen(current.as_ref()).apps.into_iter().nth(at) else { return };
+        self.open_on(app);
+    }
+
+    /// Opens an app on its box, once that has its input on. `false` when there is none for it.
+    fn open_on(&mut self, app: HomeApp) -> bool {
+        let current = self.current();
         let is_on = |i: &Input| self.host.is_on(i).unwrap_or_else(|| self.global.view(&self.host).on);
         if self.host.seat_of(current.as_ref()).as_ref() == Some(&app.on) && current.as_ref().is_some_and(is_on) {
             self.home.wanted = None;
-            self.host.open_app(&app.on, &app.target, &app.name);
+            self.host.open_app(&app.on, &app.target, &app.name)
         } else if let Some(input) = self.host.input_with(&app.on) {
             self.select(input.id.clone());
             self.home.wanted = Some((input.id, app));
+            true
+        } else {
+            false
+        }
+    }
+
+    /// The page of the user's own beside the input, of the place it has there, and the button on that.
+    fn own_tile(&self, page: usize, at: usize) -> Option<(String, OwnTile)> {
+        let here = self.current()?;
+        let page = self.host.modules().pages_beside(&here.id).nth(page)?;
+        Some((page.id.clone(), page.tiles.get(at)?.clone()))
+    }
+
+    /// Does what a button on a page of the user's own is for. `false` when that is gone, or cannot be done.
+    fn do_tile(&mut self, tile: OwnTile) -> bool {
+        match tile.does {
+            Does::Run { driver, target } if TargetKind::App.name_in(&target).is_some() => {
+                self.host.has_apps(&driver) && self.open_on(HomeApp { on: driver, target, name: tile.name, place: String::new() })
+            }
+            Does::Run { driver, target } => self.host.run(&Binding { driver, target }),
+            Does::Input { input } => {
+                let is_there = self.host.inputs().iter().any(|i| i.id == input);
+                if is_there {
+                    self.select(input);
+                }
+                is_there
+            }
+            Does::Lamp { lamp } => {
+                let known = self.host.lights().unwrap_or_default().into_iter().find(|l| l.id == lamp && l.there);
+                if let Some(l) = &known {
+                    self.host.send_lights(LightsIntent { of: vec![lamp], what: LightIntent::On(!l.on) });
+                }
+                known.is_some()
+            }
+            // Its two buttons are the volume keys.
+            Does::Volume | Does::Gap => true,
         }
     }
 
@@ -441,6 +484,9 @@ impl Session<'_> {
         if let Some(on) = self.front.host.box_of(current.as_ref()).filter(|_| lit) {
             self.front.icons.want(weak, &self.front.host, &on);
         }
+        if let Some(here) = current.as_ref().filter(|_| lit) {
+            self.front.icons.want_on_pages(weak, &self.front.host, &here.id);
+        }
         for app in m.home.apps.iter().filter(|_| self.system.awake && self.front.home.open) {
             self.front.icons.want(weak, &self.front.host, &app.on);
         }
@@ -534,6 +580,13 @@ impl Session<'_> {
                 let focus = front.settings.page(&front.host).focus as i32;
                 ui(weak, move |app| app.go_to(PageId::Integrations, focus));
                 effect
+            }
+            Settings::OpenForTile(page, at) => {
+                front.give_up();
+                let Some((page, _)) = front.own_tile(page, at) else { return };
+                front.settings.open_for_tile(page, at);
+                ui(weak, move |app| app.go_to(PageId::Integrations, 0));
+                Effect::Stay
             }
             Settings::Pick(i) => front.settings.pick(i, &front.host),
             Settings::Back => front.settings.back(),
@@ -1159,6 +1212,11 @@ pub(crate) async fn serve(
                             front.host.open_app(&on, &pin.target, &pin.name);
                         }
                     }
+                    UiAction::TapTile(page, at) => {
+                        if let Some((_, tile)) = front.own_tile(page, at) {
+                            front.do_tile(tile);
+                        }
+                    }
                     UiAction::OpenPicker(p) => {
                         let (rows, current) = tracks(front.stage().media.as_ref(), p);
                         show_tracks(weak, rows, current);
@@ -1370,6 +1428,58 @@ mod tests {
         assert_eq!((of(&Media::titled("A film")).tint, Artwork::of(None, spotify)), (spotify.map(|a| a.rgb), Artwork::default()));
     }
 
+    /// The window is kept, as the front has only a weak hold of it.
+    fn front(host: Host) -> (AppWindow, Frontend) {
+        let app = crate::view::library::tests::a_window();
+        let front = Frontend { host, store: None, global: Global::default(), wall: Wall::new(app.as_weak()), settings: Integrations::default(), pairer: None, waiting: None, artwork: Artwork::default(), poster_run: Newest::default(), icons: Icons::default(), backgrounds: Backgrounds::default(), put_away: PutAway::default(), home: AtHome::default(), software: Software::new("0.0.0".parse().unwrap(), || "0000".to_string()) };
+        (app, front)
+    }
+
+    #[tokio::test]
+    async fn a_button_of_the_users_own_does_what_it_is_for() {
+        use host::testing::{Fakes, FAKE_WAKER, FAKE_GLOBAL, FAKE_LAMPS};
+        use host::{OwnPage, TileShows, TileSize};
+        use r3cui_sdk::api::Light;
+        let fakes = Fakes::default();
+        let mut m = Modules::default();
+        let specs = [&FAKE_WAKER, &FAKE_GLOBAL, &FAKE_LAMPS];
+        for spec in specs {
+            m.add_driver(spec.id, Default::default());
+        }
+        let films = m.add_input("Films", None, Some(FAKE_WAKER.id.into())).unwrap();
+        let music = m.add_input("Music", None, None).unwrap();
+        m.current = Some(music.clone());
+        let page = m.add_page("Movie night").unwrap();
+        let run = |driver: &str, target: &str| Does::Run { driver: driver.into(), target: target.into() };
+        let does = [run(FAKE_WAKER.id, "app.films"), run(FAKE_GLOBAL.id, "scene.dim"), Does::Lamp { lamp: "light.sofa".into() }, Does::Input { input: films.clone() }, run(FAKE_GLOBAL.id, "app.films"), Does::Input { input: "gone".into() }];
+        let tiles = does.into_iter().map(|does| OwnTile { does, size: TileSize::Half, name: "Films".into(), mark: None, shows: TileShows::Logo, colour: None }).collect();
+        m.change_page(OwnPage { id: page.clone(), tiles, ..OwnPage::default() });
+        let (_app, mut front) = front(Host::new(fakes.registry_of(&specs), m));
+        let (telly, home, lamps) = (fakes.get(FAKE_WAKER.id), fakes.get(FAKE_GLOBAL.id), fakes.get(FAKE_LAMPS.id));
+        let mut press = |at: usize| {
+            let (of, tile) = front.own_tile(0, at).expect("it is beside every input");
+            assert_eq!(of, page);
+            let done = front.do_tile(tile);
+            (done, front.current().map(|i| i.id))
+        };
+        assert_eq!(press(2), (false, Some(music.clone())), "there is no such lamp");
+        lamps.set_lights(vec![Light { id: "light.sofa".into(), there: true, on: true, ..Light::default() }]);
+        assert!(press(2).0);
+        assert_eq!(lamps.lights_intents(), [LightsIntent { of: vec!["light.sofa".into()], what: LightIntent::On(false) }]);
+        assert_eq!((press(1).0, home.activated()), (true, vec!["scene.dim".to_string()]));
+        assert_eq!((press(4).0, press(5).0), (false, false), "it has no apps, and there is no such input");
+        assert_eq!(press(0), (true, Some(films.clone())), "the app is for another box: its input comes first");
+        assert!(telly.apps_opened().is_empty());
+        assert_eq!(press(3), (true, Some(films.clone())));
+        let mut m = front.host.modules().clone();
+        m.set_hidden(&films, true);
+        m.current = Some(music);
+        front.apply(m);
+        let (_, app) = front.own_tile(0, 0).unwrap();
+        assert!(!front.do_tile(app), "there is no input to watch it on");
+        assert!(front.own_tile(1, 0).is_none() && front.own_tile(0, 6).is_none());
+    }
+
     #[tokio::test]
     async fn an_app_on_the_home_screen_opens_once_its_box_is_on() {
         use host::testing::{Fakes, FAKE_BOX, FAKE_OWN_KEYS, FAKE_WAKER};
@@ -1383,8 +1493,7 @@ mod tests {
         m.bind(Role::Source, Some(Binding { driver: FAKE_OWN_KEYS.id.into(), target: FAKE_OWN_KEYS.id.into() }));
         m.set_pins(FAKE_WAKER.id, vec![Pin { target: "app.films".into(), name: "Films".into() }]);
         let host = Host::new(fakes.registry_of(&[&FAKE_OWN_KEYS, &FAKE_WAKER, &FAKE_BOX]), m);
-        let app = crate::view::library::tests::a_window();
-        let mut front = Frontend { host, store: None, global: Global::default(), wall: Wall::new(app.as_weak()), settings: Integrations::default(), pairer: None, waiting: None, artwork: Artwork::default(), poster_run: Newest::default(), icons: Icons::default(), backgrounds: Backgrounds::default(), put_away: PutAway::default(), home: AtHome::default(), software: Software::new("0.0.0".parse().unwrap(), || "0000".to_string()) };
+        let (_app, mut front) = front(host);
         let (activities, waker, telly) = (fakes.get(FAKE_OWN_KEYS.id), fakes.get(FAKE_WAKER.id), fakes.get(FAKE_BOX.id));
         let list = vec!["Watch Waker".to_string(), "Watch Telly".into()];
         let is_on = |name: &str| {

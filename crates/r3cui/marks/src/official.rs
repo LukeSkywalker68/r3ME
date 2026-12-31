@@ -43,6 +43,11 @@ pub fn wordmark(app: &str) -> Option<&'static [u8]> {
     WORDMARKS.iter().find(|(name, _)| name.eq_ignore_ascii_case(app)).map(|(_, svg)| *svg)
 }
 
+/// The names of the apps with such a logo.
+pub(crate) fn written() -> impl Iterator<Item = &'static str> {
+    WORDMARKS.iter().map(|(name, _)| *name)
+}
+
 /// The sign that is meant by `art`, as an SVG file.
 pub fn sign(art: &str) -> Option<&'static [u8]> {
     SIGNS.iter().find(|(name, _)| *name == art).map(|(_, svg)| *svg)

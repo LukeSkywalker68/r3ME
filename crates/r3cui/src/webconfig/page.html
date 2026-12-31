@@ -120,6 +120,81 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--te
 .banner { position: sticky; top: 8px; z-index: 10; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; background: color-mix(in srgb, var(--off) 16%, var(--raised)); border-radius: var(--radius); padding: 12px 16px; margin-bottom: 20px; }
 .banner span { flex: 1; min-width: 200px; }
 .empty { color: var(--t2); padding: 16px 20px; border-top: 1px solid var(--hair); }
+.ni { display: none; }
+.items { display: none; }
+.pgs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+.pgs button { font: 500 14px var(--sans); border-radius: 999px; padding: 9px 16px; border: 1px solid var(--track); background: none; color: var(--t2); cursor: pointer; }
+.pgs button[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
+.bench { display: grid; gap: 24px; justify-items: center; }
+.bench > .pal, .bench > .insp { width: 100%; }
+.device { position: relative; width: 340px; max-width: 86vw; aspect-ratio: 320 / 690; overflow: hidden; container-type: inline-size; }
+.device > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* the remote's own pixels: the drawing is 543 of them across, and the screen 480 */
+.lcd { --u: calc(100cqw / 543); position: absolute; left: calc(31 * var(--u)); top: calc(25 * var(--u)); width: calc(480 * var(--u)); height: calc(800 * var(--u)); background: #000; overflow: hidden; }
+.lcd .bar { position: absolute; left: calc(40 * var(--u)); right: calc(30 * var(--u)); top: calc(18 * var(--u)); display: flex; justify-content: space-between; font-size: calc(26 * var(--u)); line-height: 1.1; }
+.lcd .name { position: absolute; left: calc(24 * var(--u)); right: calc(24 * var(--u)); top: calc(74 * var(--u)); font-size: calc(30 * var(--u)); line-height: calc(44 * var(--u)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tiles { position: absolute; inset: calc(136 * var(--u)) 0 calc(30 * var(--u)); overflow-y: auto; scrollbar-width: none; }
+.tile, .slot { position: absolute; left: calc((20 + 75 * var(--at)) * var(--u)); top: calc(96 * var(--row) * var(--u)); width: calc((75 * var(--parts) - 10) * var(--u)); height: calc(86 * var(--u)); border-radius: calc(43 * var(--u)); transition: left .16s, top .16s, width .16s; }
+.tile { --g: #1A1B1E; font: 500 calc(26 * var(--u)) var(--sans); color: var(--text); background: var(--g); border: 1px solid var(--hair); padding: 0; cursor: grab; display: flex; align-items: center; justify-content: center; gap: calc(14 * var(--u)); overflow: hidden; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.tile.small { border-radius: calc(28 * var(--u)); flex-direction: column; gap: calc(5 * var(--u)); font-size: calc(17 * var(--u)); }
+.tile.half { font-size: calc(20 * var(--u)); }
+.tile.coloured { --g: color-mix(in srgb, var(--c) 50%, #101010); }
+.tile.gap { background: none; border-style: dashed; color: var(--t3); }
+.tile.lamp { background: linear-gradient(90deg, color-mix(in srgb, var(--c, #FFD08A) 42%, #101010) 40%, var(--g) 40%); }
+.tile.lamp:not(.small) { justify-content: flex-start; padding: 0 calc(24 * var(--u)); } .tile.volume { justify-content: space-between; padding: 0 calc(30 * var(--u)); }
+.tile[aria-pressed="true"] { outline: 2px solid var(--off); outline-offset: -2px; }
+.tile.lifted { opacity: 0; }
+.tile span { max-width: 88%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile img.word { width: calc(270 * var(--u)); height: calc(54 * var(--u)); object-fit: contain; pointer-events: none; }
+.tile.half img.word { width: calc(150 * var(--u)); height: calc(50 * var(--u)); } .tile.small img.word { width: calc(108 * var(--u)); height: calc(42 * var(--u)); }
+.tile .sign { width: calc(46 * var(--u)); height: calc(46 * var(--u)); flex: none; display: grid; place-items: center; }
+.tile.half .sign { width: calc(38 * var(--u)); height: calc(38 * var(--u)); } .tile.small .sign { width: calc(34 * var(--u)); height: calc(34 * var(--u)); }
+.sign svg.brand, .sign img { width: 100%; height: 100%; fill: currentColor; object-fit: contain; pointer-events: none; } .sign img.store { border-radius: 24%; }
+.slot { border: 2px dashed var(--t2); color: var(--t2); display: grid; place-items: center; font-size: calc(19 * var(--u)); pointer-events: none; }
+.lcd .none { position: absolute; inset: calc(300 * var(--u)) calc(40 * var(--u)) auto; text-align: center; color: var(--t2); font-size: calc(22 * var(--u)); }
+.pal { display: flex; flex-direction: column; gap: 12px; min-width: 0; } .pal h2, .insp h2 { font-size: 17px; font-weight: 500; margin: 0; overflow-wrap: anywhere; }
+.seg { display: flex; background: var(--raised); border-radius: 12px; padding: 4px; }
+.seg button { flex: 1; font: 500 13.5px var(--sans); color: var(--t2); background: none; border: 0; border-radius: 9px; padding: 9px 6px; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+.offers { display: grid; gap: 8px; max-height: 420px; overflow-y: auto; padding: 2px; }
+.offer { display: flex; align-items: center; gap: 12px; min-height: 52px; font: 500 14.5px var(--sans); color: var(--text); background: var(--raised); border: 1px solid var(--hair); border-radius: 26px; padding: 6px 18px; cursor: grab; text-align: left; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.offer:hover { background: var(--raised-2); } .offer .sign { width: 24px; height: 24px; flex: none; } .offer img.word { height: 28px; max-width: 130px; object-fit: contain; object-position: left; pointer-events: none; }
+.ghost { position: fixed; z-index: 40; left: 0; top: 0; margin: 0; pointer-events: none; opacity: .92; box-shadow: 0 16px 40px #000c; }
+body.dragging { cursor: grabbing; user-select: none; -webkit-user-select: none; }
+.insp { display: flex; flex-direction: column; gap: 18px; } .insp .hint, .pal .hint { color: var(--t2); font-size: 13.5px; margin: 0; } .insp .part { display: grid; gap: 8px; } .insp .part > .label { font-size: 13px; color: var(--t2); }
+.insp .act { display: flex; flex-wrap: wrap; gap: 8px; } .insp .act .btn { flex: 1; } .insp .marks { border: 0; padding: 0; max-height: 300px; overflow-y: auto; }
+@media (max-width: 899px) {
+  .bench > .insp { order: 1; } .tile { scroll-margin-top: 24px; }
+  .insp.of-tile { position: fixed; inset: auto 0 0; z-index: 15; max-height: 58vh; overflow-y: auto; background: var(--raised-2); border-radius: 22px 22px 0 0; padding: 20px 20px calc(24px + env(safe-area-inset-bottom, 0px)); box-shadow: 0 -20px 60px #000c; }
+  .insp.of-tile .seg { background: var(--bg); }
+}
+@media (min-width: 900px) {
+  body { padding-inline: 0; }
+  .wrap { max-width: none; }
+  #v-app { display: grid; grid-template-columns: 232px minmax(0, 1fr); }
+  .side { position: sticky; top: 0; height: 100vh; background: #0c0d0e; border-right: 1px solid var(--hair); padding: 8px 14px; }
+  .side header { background: none; position: static; padding: 18px 12px 22px; } .side .title { display: none; }
+  .side .chip { position: absolute; left: 14px; bottom: 20px; background: none; }
+  nav.tabs { flex-direction: column; border: 0; margin: 0; }
+  nav.tabs button { display: flex; align-items: center; gap: 12px; border: 0; border-radius: 12px; padding: 11px 12px; text-align: left; }
+  nav.tabs button[aria-selected="true"] { background: var(--raised-2); }
+  .ni { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .panel { padding: 28px 36px 80px; min-width: 0; } .panel.stack { max-width: 1120px; } #p-global, #p-bg { max-width: 800px; }
+  .split { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 32px; align-items: start; }
+  .items { display: flex; flex-direction: column; gap: 4px; position: sticky; top: 28px; max-height: calc(100vh - 56px); overflow-y: auto; }
+  .items button { display: flex; align-items: center; gap: 14px; font: 500 15px var(--sans); color: var(--text); text-align: left; background: none; border: 0; border-radius: 14px; padding: 12px; cursor: pointer; }
+  .items button[aria-pressed="true"] { background: var(--raised-2); } .items .brand { width: 26px; height: 26px; flex: none; fill: currentColor; }
+  .items small { display: flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 400; color: var(--t2); margin-top: 2px; }
+  .detail > :not(.on) { display: none; }
+}
+@media (min-width: 1180px) {
+  .bench { grid-template-columns: 260px minmax(0, 1fr) 280px; align-items: start; justify-items: stretch; gap: 32px; }
+  .bench > .pal { order: -1; } .stand { display: flex; justify-content: center; position: sticky; top: 28px; } .device { width: min(400px, calc((100vh - 60px) * 320 / 690)); }
+  .offers { max-height: calc(100vh - 300px); }
+}
+@media (min-width: 900px) and (max-width: 1179px) {
+  .bench { grid-template-columns: minmax(0, 1fr) 340px; align-items: start; } .stand { grid-column: 2; grid-row: 1 / span 2; } .bench > .insp { grid-column: 1; } .bench > .pal { grid-column: 1; }
+}
 @media (max-width: 560px) { .row, .bind .row { grid-template-columns: 1fr; gap: 8px; } .chip { margin-left: 0; } .card-head .state { margin-left: 0; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
 </style>
@@ -140,30 +215,64 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--te
   </section>
 
   <section id="v-app" hidden>
+    <div class="side">
     <header>
       <svg class="wm" viewBox="0 0 434 100" aria-label="R3ME" role="img"><path fill="#8FD400" d="M6 10A4 4 0 0 1 10 6L28 6A4 4 0 0 1 32 10L32 45A4 4 0 0 1 28 49L10 49A4 4 0 0 1 6 45Z"/><path fill-rule="evenodd" d="M0 9A9 9 0 0 1 9 0L29 0A9 9 0 0 1 38 9L38 91A9 9 0 0 1 29 100L9 100A9 9 0 0 1 0 91ZM6 10A4 4 0 0 1 10 6L28 6A4 4 0 0 1 32 10L32 45A4 4 0 0 1 28 49L10 49A4 4 0 0 1 6 45ZM6 72.5A13 13 0 1 1 32 72.5A13 13 0 1 1 6 72.5ZM12.5 72.5A6.5 6.5 0 1 1 25.5 72.5A6.5 6.5 0 1 1 12.5 72.5Z"/><path d="M46 4A4 4 0 0 1 50 0H64A29 29 0 0 1 75 55.83L93.7 96.2A3.0 3.0 0 0 1 90.9 100H70.2A4 4 0 0 1 66.7 97.9L46 61.55V37.0H62A8 8 0 0 0 62 21H46ZM208 83A17 17 0 0 1 191 100L112 100A4 4 0 0 1 108 96L108 82.5A4 4 0 0 1 112 78.5L183.5 78.5A3 3 0 0 0 186.5 75.5L186.5 63.75A3 3 0 0 0 183.5 60.75L127 60.75A4 4 0 0 1 123 56.75L123 43.25A4 4 0 0 1 127 39.25L183.5 39.25A3 3 0 0 0 186.5 36.25L186.5 24.5A3 3 0 0 0 183.5 21.5L112 21.5A4 4 0 0 1 108 17.5L108 4A4 4 0 0 1 112 0L191 0A17 17 0 0 1 208 17ZM304 0A17 17 0 0 1 321 17L321 96A4 4 0 0 1 317 100L303.5 100A4 4 0 0 1 299.5 96L299.5 24.5A3 3 0 0 0 296.5 21.5L284.75 21.5A3 3 0 0 0 281.75 24.5L281.75 81A4 4 0 0 1 277.75 85L264.25 85A4 4 0 0 1 260.25 81L260.25 24.5A3 3 0 0 0 257.25 21.5L245.5 21.5A3 3 0 0 0 242.5 24.5L242.5 96A4 4 0 0 1 238.5 100L225 100A4 4 0 0 1 221 96L221 17A17 17 0 0 1 238 0ZM334 17A17 17 0 0 1 351 0L430 0A4 4 0 0 1 434 4L434 17.5A4 4 0 0 1 430 21.5L358.5 21.5A3 3 0 0 0 355.5 24.5L355.5 36.25A3 3 0 0 0 358.5 39.25L415 39.25A4 4 0 0 1 419 43.25L419 56.75A4 4 0 0 1 415 60.75L358.5 60.75A3 3 0 0 0 355.5 63.75L355.5 75.5A3 3 0 0 0 358.5 78.5L430 78.5A4 4 0 0 1 434 82.5L434 96A4 4 0 0 1 430 100L351 100A17 17 0 0 1 334 83Z"/></svg>
       <span class="title">Web configurator</span>
       <span class="chip"><span class="dot"></span><span id="model">Remote</span> <span class="mono" id="version"></span></span>
     </header>
     <nav class="tabs" role="tablist">
-      <button role="tab" id="tab-intg" aria-selected="true" aria-controls="p-intg" data-tab="intg">Integrations</button>
-      <button role="tab" id="tab-global" aria-selected="false" aria-controls="p-global" data-tab="global">Global control</button>
-      <button role="tab" id="tab-inputs" aria-selected="false" aria-controls="p-inputs" data-tab="inputs">Inputs</button>
-      <button role="tab" id="tab-bg" aria-selected="false" aria-controls="p-bg" data-tab="bg">Backgrounds</button>
+      <button role="tab" id="tab-pages" aria-selected="false" aria-controls="p-pages" data-tab="pages"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16H6zM9 8h6M9 11.5h6M9 15h3"/></svg>Your pages</button>
+      <button role="tab" id="tab-intg" aria-selected="true" aria-controls="p-intg" data-tab="intg"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v5M15 3v5M6.5 8h11v3a5.5 5.5 0 0 1-11 0zM12 16.5V21"/></svg>Integrations</button>
+      <button role="tab" id="tab-global" aria-selected="false" aria-controls="p-global" data-tab="global"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 7h6v5H9zM9.5 16h.01M12 16h.01M14.5 16h.01"/></svg>Global control</button>
+      <button role="tab" id="tab-inputs" aria-selected="false" aria-controls="p-inputs" data-tab="inputs"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H4zM9 20h6"/></svg>Inputs</button>
+      <button role="tab" id="tab-bg" aria-selected="false" aria-controls="p-bg" data-tab="bg"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9h.01"/></svg>Backgrounds</button>
     </nav>
-    <div class="stack" id="p-intg" role="tabpanel" aria-labelledby="tab-intg"></div>
-    <div class="stack" id="p-global" role="tabpanel" aria-labelledby="tab-global" hidden></div>
-    <div class="stack" id="p-inputs" role="tabpanel" aria-labelledby="tab-inputs" hidden></div>
-    <div class="stack" id="p-bg" role="tabpanel" aria-labelledby="tab-bg" hidden></div>
+    </div>
+    <div class="panel" id="p-pages" role="tabpanel" aria-labelledby="tab-pages" hidden></div>
+    <div class="panel stack" id="p-intg" role="tabpanel" aria-labelledby="tab-intg"></div>
+    <div class="panel stack" id="p-global" role="tabpanel" aria-labelledby="tab-global" hidden></div>
+    <div class="panel stack" id="p-inputs" role="tabpanel" aria-labelledby="tab-inputs" hidden></div>
+    <div class="panel stack" id="p-bg" role="tabpanel" aria-labelledby="tab-bg" hidden></div>
   </section>
 </div>
+<template id="remote"><svg aria-hidden="true" viewBox="0 0 320 690">
+<defs>
+<linearGradient id="al" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#5d5f62"/><stop offset=".012" stop-color="#eceef0"/><stop offset=".03" stop-color="#9fa1a4"/><stop offset=".3" stop-color="#b4b6b9"/><stop offset=".62" stop-color="#a6a8ab"/><stop offset=".97" stop-color="#8e9093"/><stop offset=".988" stop-color="#d5d7d9"/><stop offset="1" stop-color="#54565a"/></linearGradient>
+<linearGradient id="sh" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".18"/><stop offset=".5" stop-color="#000" stop-opacity=".05"/><stop offset="1" stop-color="#000" stop-opacity=".42"/></linearGradient>
+<linearGradient id="gl" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#1b1c1f"/><stop offset=".45" stop-color="#0b0c0d"/><stop offset="1" stop-color="#060607"/></linearGradient>
+<linearGradient id="ky" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#232427"/><stop offset=".5" stop-color="#17181a"/><stop offset="1" stop-color="#0e0f10"/></linearGradient>
+<linearGradient id="di" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#0c0d0e"/><stop offset=".6" stop-color="#16171a"/><stop offset="1" stop-color="#26272b"/></linearGradient>
+<radialGradient id="ring" cx=".5" cy=".42" r=".6"><stop offset=".2" stop-color="#0d0e0f"/><stop offset=".75" stop-color="#17181a"/><stop offset="1" stop-color="#222327"/></radialGradient>
+<radialGradient id="ok" cx=".5" cy=".3" r=".8"><stop offset="0" stop-color="#2a2b2f"/><stop offset="1" stop-color="#101113"/></radialGradient>
+<filter id="br" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".9 .006" numOctaves="2" seed="4"></feTurbulence><feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  .9 0 0 0 -.33"></feColorMatrix><feComposite in2="SourceGraphic" operator="in"></feComposite></filter>
+<filter id="drop" x="-.3" y="-.05" width="1.6" height="1.12"><feGaussianBlur stdDeviation="16"></feGaussianBlur></filter>
+</defs>
+<rect x="6" y="16" width="318" height="1376" rx="34" fill="#000" opacity=".7" filter="url(#drop)"></rect>
+<path id="b" d="M9 0H311Q320 0 320 9V1346Q320 1384 282 1384H38Q0 1384 0 1346V9Q0 0 9 0Z" fill="url(#al)"></path>
+<path d="M9 0H311Q320 0 320 9V1346Q320 1384 282 1384H38Q0 1384 0 1346V9Q0 0 9 0Z" fill="#fff" filter="url(#br)" opacity=".30"></path>
+<path d="M9 0H311Q320 0 320 9V1346Q320 1384 282 1384H38Q0 1384 0 1346V9Q0 0 9 0Z" fill="url(#sh)"></path>
+<rect x="7" y="7" width="306" height="545" rx="5" fill="url(#gl)" stroke="#2f3135" stroke-width=".8"></rect>
+<rect x="18" y="14" width="284" height="473" rx="2" fill="#000"></rect>
+<rect x="19" y="506" width="282" height="35" rx="12" fill="url(#di)" stroke="#2a2b2f" stroke-width=".7"></rect>
+<rect x="39" y="521.4" width="242" height="3.2" rx="1.6" fill="#4b4d52"></rect><rect x="39" y="521.4" width="102" height="3.2" rx="1.6" fill="#d9dcdf"></rect>
+<path d="M12 556H83V614H20Q8 614 8 602V560Q8 556 12 556Z" fill="url(#ky)" stroke="#2c2d31" stroke-width=".7"></path><rect x="86" y="556" width="148" height="58" fill="url(#ky)" stroke="#2c2d31" stroke-width=".7"></rect><path d="M237 556H308Q312 556 312 560V602Q312 614 300 614H237Z" fill="url(#ky)" stroke="#2c2d31" stroke-width=".7"></path>
+<rect x="17" y="564" width="60" height="42" rx="15" fill="url(#di)"></rect><rect x="95" y="564" width="130" height="42" rx="15" fill="url(#di)"></rect><rect x="243" y="564" width="60" height="42" rx="15" fill="url(#di)"></rect>
+<rect x="8" y="626" width="304" height="304" rx="13" fill="url(#ky)" stroke="#2c2d31" stroke-width=".7"></rect>
+<circle cx="160" cy="777" r="117" fill="url(#ring)" stroke="#050505" stroke-width="2.4"></circle><circle cx="160" cy="777" r="115" fill="none" stroke="#fff" stroke-opacity=".10" stroke-width=".8"></circle><circle cx="160" cy="777" r="38" fill="url(#ok)" stroke="#040404" stroke-width="2"></circle><circle cx="160" cy="776.4" r="36.4" fill="none" stroke="#fff" stroke-opacity=".14" stroke-width=".7"></circle>
+<path d="M20 940H300Q312 940 312 952V1042Q312 1054 300 1054H20Q8 1054 8 1042V952Q8 940 20 940Z" fill="url(#ky)" stroke="#2c2d31" stroke-width=".7"></path><path d="M84 940V1054M160 940V1054M236 940V1054M8 997H312" stroke="#030303" stroke-width="2.4"></path>
+<g fill="url(#di)"><rect x="17" y="948" width="58" height="41" rx="13"></rect><rect x="93" y="948" width="58" height="41" rx="13"></rect><rect x="169" y="948" width="58" height="41" rx="13"></rect><rect x="245" y="948" width="58" height="41" rx="13"></rect><rect x="17" y="1005" width="58" height="41" rx="13"></rect><rect x="93" y="1005" width="58" height="41" rx="13"></rect><rect x="169" y="1005" width="58" height="41" rx="13"></rect><rect x="245" y="1005" width="58" height="41" rx="13"></rect></g>
+<g fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="filter: drop-shadow(0 0 2.4px rgba(255,255,255,.55))"><path d="M49 576l-9 9.500 9 9.500"></path><path d="M150 597v-13l10-9.500 10 9.500v13h-6.500v-7h-7v7z"></path><path d="M274 575v10M268.500 578.600a9.300 9.300 0 1 0 11 0"></path><path d="M39.500 661h11M45 655.500v11M39.500 890.500h11M268 663.500l5.500-5.500 5.500 5.500M268 888l5.500 5.500 5.500-5.500"></path><path d="M36 964.500h4l6-5v17l-6-5h-4zM51 965l6 6M57 965l-6 6"></path><circle cx="122" cy="968" r="7.800"></circle><path d="M190.500 961.500h15M190.500 968h15M190.500 974.500h15"></path><path d="M271 962a3.200 3.200 0 0 1 6.400 0v6a3.200 3.200 0 0 1-6.400 0zM267.600 967.500a6.600 6.600 0 0 0 13.200 0M274.200 974.200v3.600"></path><path d="M40 1019.500v13M52 1019.500l-7 6.500 7 6.500"></path><rect x="115" y="1019" width="14" height="14"></rect><path d="M189 1019.500v13l9-6.500zM203 1019.500v13M208 1019.500v13"></path><path d="M280.500 1019.500v13M268.500 1019.500l7 6.500-7 6.500"></path></g>
+<g fill="#fff" style="filter: drop-shadow(0 0 2.4px rgba(255,255,255,.6))"><circle cx="159.500" cy="691" r="3.200"></circle><circle cx="159.500" cy="863.500" r="3.200"></circle><circle cx="72" cy="777" r="3.200"></circle><circle cx="246.500" cy="777" r="3.200"></circle></g>
+<path d="M7 7H313V260L7 520Z" fill="#fff" opacity=".018"></path>
+</svg></template>
 <div class="saved" id="toast" role="status" hidden><span class="dot"></span><span id="toast-text">Saved to the remote</span></div>
 
 <script>
 "use strict";
 const TOKEN_KEY = "r3cui-webcfg-token";
 const NONE = "", OFF = "-";
-let token = null, cfg = null, tab = "intg";
+let token = null, cfg = null, tab = null;
 const drafts = new Map();
 const targetCache = new Map();
 const errors = new Map();
@@ -201,6 +310,7 @@ function svgIcon(path) {
   /* Silo's own artwork is shown as supplied: https://siloserver.org/brand#usage */
   const art = { "art:silo": "silo-project-icon.svg", "art:nuvio": "nuvio-mark.png", "art:emby": "emby-mark.svg" }[path];
   if (art) return h("img", { class: "brand art", src: "/art/" + art, alt: "" });
+  if (path?.startsWith("art:")) return h("img", { class: "brand art", src: "/art/" + path.slice(4) + ".svg", alt: "" });
   if (isOwn(path)) return ownLogo(path);
   const ns = "http://www.w3.org/2000/svg";
   const s = document.createElementNS(ns, "svg");
@@ -281,11 +391,13 @@ async function submitKey(typed) {
   }
 }
 $("go").addEventListener("click", () => submitKey());
+/* it may have been changed on the remote in the meantime */
+document.addEventListener("visibilitychange", () => { if (!document.hidden && token && cfg) load(); });
 $("retry").addEventListener("click", () => { token ? load() : submitKey(); });
 
 /* tabs */
 document.querySelectorAll("nav.tabs button").forEach((b) => b.addEventListener("click", () => selectTab(b.dataset.tab)));
-const TABS = ["intg", "global", "inputs", "bg"];
+const TABS = ["pages", "intg", "global", "inputs", "bg"];
 function selectTab(t) {
   tab = t;
   document.querySelectorAll("nav.tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === t)));
@@ -294,6 +406,18 @@ function selectTab(t) {
   const bar = document.querySelector("nav.tabs"), on = $("tab-" + t);
   bar.scrollLeft = on.offsetLeft - bar.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2;
 }
+
+/* On a wide window a list of all there are stays beside the one that is open; on a phone they stand one under the other. */
+const opened = {};
+function split(panel, items, cards) {
+  if (!items.some((i) => i.id === opened[panel])) opened[panel] = items[0].id;
+  cards.forEach((card, i) => card.classList.toggle("on", items[i].id === opened[panel]));
+  return h("div", { class: "split" },
+    h("div", { class: "items", role: "group" }, items.map((i) => h("button", { type: "button", id: "it-" + panel + "-" + i.id, "aria-pressed": String(i.id === opened[panel]), onclick: () => { opened[panel] = i.id; renderPanel(panel); } },
+      i.mark == null ? null : svgIcon(i.mark), h("span", {}, i.name, i.state)))),
+    h("div", { class: "detail stack" }, cards));
+}
+const PLUS = "M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z";
 
 /* drafts */
 const dkey = (...p) => p.join("|");
@@ -425,7 +549,7 @@ function errBox(key, cls) { return h("div", { class: "err " + (cls || "pad"), ro
 
 async function mutate(key, fn, okText) {
   busy.add(key); setErr(key, null);
-  try { const c = await fn(); busy.delete(key); setConfig(c); toast(okText); return true; }
+  try { const c = await fn(); busy.delete(key); if (c) setConfig(c); toast(okText); return true; }
   catch (e) { busy.delete(key); if (e instanceof ApiError && e.status !== 401) setErr(key, e.message); renderBusy(key); return false; }
 }
 function renderBusy() {}
@@ -522,7 +646,7 @@ function appsRow(card) {
     const added = { target: o.value.slice(2), name: o.textContent };
     change((apps) => without(added)(apps).concat([added]), added.name + " pinned");
   });
-  return h("div", {}, h("div", { class: "row" }, h("label", { for: id }, "Apps", h("span", { class: "hint" }, "For one touch on the remote: swipe to the last page beside the input of " + card.name)), h("div", { class: "apps" }, h("ul", {}, card.apps.map(one)), sel)), errBox(key));
+  return h("div", {}, h("div", { class: "row" }, h("label", { for: id }, "Apps", h("span", { class: "hint" }, "For one touch on the remote: swipe to the page Apps beside the input of " + card.name)), h("div", { class: "apps" }, h("ul", {}, card.apps.map(one)), sel)), errBox(key));
 }
 
 function integrationCard(card) {
@@ -555,18 +679,20 @@ function integrationCard(card) {
 }
 
 function renderIntegrations() {
-  const p = $("p-intg");
   const kids = cfg.integrations.map(integrationCard);
-  if (!cfg.integrations.length) kids.push(h("div", { class: "card" }, h("div", { class: "empty", style: "border-top:0" }, "Nothing is set up yet. Add an integration below.")));
-  if (cfg.addable.length) {
-    kids.push(h("div", { class: "caption" }, "Add integration"));
-    kids.push(h("div", { class: "add" }, cfg.addable.map((a) => h("button", { class: "btn", type: "button", onclick: async () => {
+  const items = cfg.integrations.map((c) => ({ id: c.id, name: c.name, mark: c.icon, state: h("small", {}, h("span", { class: healthDot(c.status.health) }), c.status.text) }));
+  if (cfg.addable.length || !kids.length) {
+    items.push({ id: "+", name: "Add integration", mark: PLUS });
+    kids.push(h("section", { class: "stack" },
+      cfg.integrations.length ? null : h("div", { class: "card" }, h("div", { class: "empty", style: "border-top:0" }, "Nothing is set up yet. Add an integration below.")),
+      h("div", { class: "caption" }, "Add integration"),
+      h("div", { class: "add" }, cfg.addable.map((a) => h("button", { class: "btn", type: "button", onclick: async () => {
       const ok = await mutate("add", () => api("POST", "/api/integrations", { kind: a.kind }), a.name + " added");
-      if (ok) { const last = cfg.integrations[cfg.integrations.length - 1]; const el = last && $("card-" + last.id); if (el) { el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); const i = el.querySelector("input, select, button"); i && i.focus({ preventScroll: true }); } }
-    } }, "+ " + a.name))));
-    kids.push(errBox("add", "pad"));
+      if (ok) { const last = cfg.integrations.find((c) => c.kind === a.kind); if (last) { opened.intg = last.id; renderPanel("intg"); } const el = last && $("card-" + last.id); if (el) { el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); const i = el.querySelector("input, select, button"); i && i.focus({ preventScroll: true }); } }
+    } }, "+ " + a.name))),
+      errBox("add", "pad")));
   }
-  p.replaceChildren(...kids);
+  $("p-intg").replaceChildren(split("intg", items, kids));
 }
 
 /* global control */
@@ -732,6 +858,7 @@ function logoFoot(inp, mark, key) {
 }
 
 /* inputs */
+const markOf = (inp) => cfg.marks.flatMap((s) => s.marks).find((m) => m.id === inp.icon)?.path || inp.own_mark;
 /* what fills an input's slot, as a select has it: "" for what it is by itself, and OFF for nothing at all */
 const slotSet = (v) => v === NONE ? null : v === OFF ? "" : v;
 const slotValue = (set) => set == null ? NONE : set === "" ? OFF : set;
@@ -802,10 +929,8 @@ function deleteFoot(inp, key) {
     } }, "Yes, delete"));
 }
 function renderInputs() {
-  const kids = cfg.inputs.map(inputCard);
-  if (!cfg.inputs.length) kids.push(h("div", { class: "card" }, h("div", { class: "empty", style: "border-top:0" }, "No inputs yet. Add one.")));
-  kids.push(newInputCard());
-  $("p-inputs").replaceChildren(...kids);
+  const items = cfg.inputs.map((i) => ({ id: i.id, name: i.name, mark: markOf(i), state: h("small", {}, i.hidden ? "Hidden" : "Shown") }));
+  $("p-inputs").replaceChildren(split("inputs", [...items, { id: "+", name: "Add input", mark: PLUS }], [...cfg.inputs.map(inputCard), newInputCard()]));
 }
 /* an input made by hand: a name and its two slots */
 function newInputCard() {
@@ -823,8 +948,9 @@ function newInputCard() {
     // Dropped first: the page is drawn again from the answer, and would put the name back in the empty form.
     const made = { name: name.value, remote: pick(remote), ui: pick(ui) };
     clearDrafts(nameDk);
-    const ok = await mutate("n:new", () => api("POST", "/api/inputs", made), "Input added");
-    if (!ok) drafts.set(nameDk, made.name);
+    const had = cfg.inputs.map((i) => i.id), ok = await mutate("n:new", () => api("POST", "/api/inputs", made), "Input added");
+    if (!ok) { drafts.set(nameDk, made.name); return; }
+    opened.inputs = cfg.inputs.find((i) => !had.includes(i.id))?.id; renderPanel("inputs");
   } }, "Add input");
   return h("section", { class: "card bind", "aria-labelledby": "h-in-new" },
     h("div", { class: "card-head" }, h("h2", { id: "h-in-new" }, "Add input")),
@@ -983,10 +1109,280 @@ function pictureCard(p) {
 }
 function renderBackgrounds() { $("p-bg").replaceChildren(addPictureCard(), ...cfg.backgrounds.pictures.map(pictureCard)); }
 
+/* pages of one's own */
+let pageId = null, pickedTile = null, pickingMark = false, drag = null, dragged = false, looks = null, pageChange = Promise.resolve();
+const offer = { tab: "apps", from: null, find: "" };
+const PARTS = { small: 2, half: 3, wide: 6 }, KINDS = { app: "Apps", script: "Scripts", scene: "Scenes", button: "Buttons", command: "Commands" };
+/* on a phone a button's settings come up from below, over the page: only for a tap on it */
+const isPhone = () => matchMedia("(max-width: 899px)").matches;
+const pageNow = () => cfg.pages.find((p) => p.id === pageId);
+const nameOf = (id) => cfg.integrations.find((c) => c.id === id)?.name || id;
+const isApp = (t) => t.does === "run" && t.target.startsWith("app.");
+/* where tiles of these sizes stand, as `places` in host/src/pages.rs has them */
+function placesOf(sizes) {
+  let row = 0, at = 0;
+  return sizes.map((s) => { if (at + PARTS[s] > 6) { row++; at = 0; } const here = { row, at, parts: PARTS[s] }; at += PARTS[s]; return here; });
+}
+/* Changes the page here at once, and then the one the remote has now: it may have been changed there since. One after the other. */
+let waiting = 0;
+async function changePage(how, said) {
+  const id = pageId, at = "/api/pages/" + encodeURIComponent(id);
+  waiting++;
+  cfg.pages = cfg.pages.map((p) => p.id === id ? how(structuredClone(p)) : p); renderPanel("pages");
+  const ok = await mutate("p:" + id, () => (pageChange = pageChange.catch(() => {}).then(async () => {
+    const now = (await api("GET", "/api/config")).pages.find((p) => p.id === id);
+    if (!now) throw new ApiError("This page is gone.", 404);
+    return api("PUT", at, how(now));
+    /* the answer to one of several knows nothing of the others yet */
+  }).finally(() => waiting--)).then((c) => waiting ? null : c), said);
+  if (!ok) load();
+}
+/* Changes the button that is at `i` here, wherever the remote has it by now: by what it is, and not by its place. */
+const sameTile = (a, b) => ["does", "driver", "target", "input", "lamp", "name", "size", "mark", "shows", "colour"].every((k) => (a[k] || (k === "shows" ? "logo" : "")) === (b[k] || (k === "shows" ? "logo" : "")));
+function withTile(i, how, said) {
+  const t = structuredClone(pageNow().tiles[i]);
+  return changePage((p) => {
+    const at = p.tiles[i] && sameTile(p.tiles[i], t) ? i : p.tiles.findIndex((o) => sameTile(o, t));
+    if (at < 0) throw new ApiError("This button was changed on the remote meanwhile. Here is how it is now.", 409);
+    how(p.tiles, at);
+    return p;
+  }, said);
+}
+const changeTile = (i, set) => withTile(i, (tiles, at) => Object.assign(tiles[at], set));
+const moveTile = (i, to) => withTile(i, (tiles, at) => tiles.splice(to, 0, ...tiles.splice(at, 1)));
+function addTile(t, at) {
+  const to = at ?? pageNow().tiles.length;
+  pickedTile = isPhone() ? null : to; pickingMark = false;
+  return changePage((p) => { p.tiles.splice(to, 0, t); return p; }, (t.name || "It") + " is on the page");
+}
+/* what is to be seen of a button: `own_tile` in view/pages.rs, in short */
+function faceOf(t) {
+  if (t.does === "volume") return ["−", h("span", {}, "Volume"), "+"];
+  if (t.does === "gap") return [h("span", {}, "Room")];
+  const look = isApp(t) && looks?.find((l) => l.name.toLowerCase() === (t.name || "").toLowerCase());
+  const given = cfg.marks.flatMap((s) => s.marks).find((m) => m.id === t.mark), shows = t.shows || "logo";
+  if (shows === "logo" && !given && look?.logo) return [uploadedPicture("/api/app-logo/" + encodeURIComponent(look.name), { class: "word", alt: look.name })];
+  const input = t.does === "input" && cfg.inputs.find((i) => i.id === t.input);
+  const path = given?.path || (t.does === "lamp" ? "M9 21h6v-2H9zM12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z" : input ? markOf(input) : look?.path);
+  const sign = shows === "name" ? null : h("div", { class: "sign", style: !given && look?.path ? "color:" + look.colour : null }, path ? svgIcon(path) : null);
+  /* the icon its store shows, once the remote has it */
+  if (sign && isApp(t) && !given) storeIcon(t.target).then((url) => { if (url) sign.replaceChildren(h("img", { class: "store", src: url, alt: "" })); else if (!path) sign.remove(); });
+  else if (sign && !path) return [h("span", {}, t.name || "Button")];
+  return [sign, shows === "icon" && (path || isApp(t)) ? null : h("span", {}, t.name || "Button")];
+}
+const storeIcons = new Map();
+function storeIcon(target) {
+  if (!storeIcons.has(target)) storeIcons.set(target, fetch("/api/app-icon/" + encodeURIComponent(target), { headers: { Authorization: "Bearer " + token } }).then((r) => r.ok ? r.blob() : null).then((b) => b && URL.createObjectURL(b)).catch(() => null)
+    /* it may be there another time */
+    .then((url) => { if (!url) setTimeout(() => storeIcons.delete(target), 60000); return url; }));
+  return storeIcons.get(target);
+}
+function pickTile(i) {
+  pickedTile = i; pickingMark = false; renderPanel("pages");
+  /* it is to be seen over its settings */
+  if (i != null && isPhone()) $("tile-" + i).scrollIntoView({ block: "start" });
+}
+function tileButton(t, i) {
+  const colour = cfg.swatches.find((s) => s.id === t.colour)?.hex;
+  const b = h("button", { type: "button", id: "tile-" + i, class: ["tile", t.size, t.does, colour && "coloured"].filter(Boolean).join(" "), style: colour ? "--c:" + colour : null, "aria-pressed": String(i === pickedTile), "aria-label": t.name || { volume: "Volume", gap: "Room" }[t.does] || "Button",
+    onclick: () => { if (!dragged) pickTile(i === pickedTile ? null : i); } }, faceOf(t));
+  canDrag(b, () => ({ tile: t, from: i }));
+  return b;
+}
+/* puts the buttons in their places, with room for the one that is being dragged */
+function standTiles(page) {
+  const box = $("own-tiles"); if (!box) return;
+  const all = [...box.querySelectorAll(".tile")], slot = box.querySelector(".slot");
+  const rest = all.filter((_, i) => i !== drag?.from), sizes = page.tiles.filter((_, i) => i !== drag?.from).map((t) => t.size), els = [...rest];
+  if (drag && drag.to != null) { sizes.splice(drag.to, 0, drag.tile.size); els.splice(drag.to, 0, slot); }
+  slot.hidden = !drag || drag.to == null;
+  all.forEach((el, i) => el.classList.toggle("lifted", i === drag?.from));
+  placesOf(sizes).forEach((p, i) => { for (const k in p) els[i].style.setProperty("--" + k, p[k]); });
+}
+/* which place on the page is meant there, among the buttons without the one that is dragged */
+function placeAt(x, y) {
+  const box = $("own-tiles"), r = box.getBoundingClientRect(), u = r.width / 480;
+  if (x < r.left - 20 || x > r.right + 20 || y < r.top - 30 || y > r.bottom + 30) return null;
+  const px = (x - r.left) / u, py = (y - r.top + box.scrollTop) / u, rest = pageNow().tiles.filter((_, i) => i !== drag.from).map((t) => t.size);
+  /* the one whose middle is nearest: a button let go where it was stays there */
+  const far = [...rest, null].map((_, to) => { const p = placesOf([...rest.slice(0, to), drag.tile.size, ...rest.slice(to)])[to]; return Math.hypot(20 + 75 * (p.at + p.parts / 2) - px, 96 * p.row + 43 - py); });
+  return far.indexOf(Math.min(...far));
+}
+/* A mouse drags at once; a finger has to rest first, as it may be about to scroll. */
+function canDrag(el, what) {
+  el.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || !e.isPrimary || drag) return;
+    const from = { x: e.clientX, y: e.clientY }, finger = e.pointerType !== "mouse", mine = (m) => m.pointerId === e.pointerId;
+    let ghost = null, rest = 0;
+    const move = (at) => {
+      ghost.style.transform = "translate(" + (at.x - ghost.offsetWidth / 2) + "px," + (at.y - ghost.offsetHeight / 2) + "px)";
+      const to = placeAt(at.x, at.y);
+      if (to !== drag.to) { drag.to = to; standTiles(pageNow()); }
+    };
+    const begin = (at) => {
+      const r = el.getBoundingClientRect();
+      drag = { ...what(), to: null };
+      ghost = h("div", { class: "offer ghost", style: "width:" + Math.min(r.width, 300) + "px" }); ghost.append(drag.tile.name || el.getAttribute("aria-label") || "");
+      document.body.append(ghost); document.body.classList.add("dragging");
+      move(at);
+    };
+    const over = () => { clearTimeout(rest); removeEventListener("pointermove", onMove); removeEventListener("pointerup", onEnd); removeEventListener("pointercancel", onEnd); };
+    const onMove = (m) => {
+      if (!mine(m)) return;
+      const at = { x: m.clientX, y: m.clientY }, far = Math.hypot(at.x - from.x, at.y - from.y);
+      if (ghost) move(at); else if (!finger && far > 5) begin(at); else if (finger && far > 10) over();
+    };
+    const onEnd = (m) => {
+      if (!mine(m)) return;
+      over();
+      if (!ghost) return;
+      const d = drag; drag = null; dragged = true; setTimeout(() => { dragged = false; });
+      ghost.remove(); document.body.classList.remove("dragging");
+      if (m.type !== "pointerup" || d.to == null) return standTiles(pageNow());
+      /* let go where it was, it was no more than a tap that slipped */
+      if (d.to === d.from) { standTiles(pageNow()); return pickTile(d.from); }
+      if (d.from == null) return addTile(d.tile, d.to);
+      pickedTile = isPhone() ? null : d.to;
+      moveTile(d.from, d.to);
+    };
+    if (finger) rest = setTimeout(() => begin(from), 280);
+    addEventListener("pointermove", onMove); addEventListener("pointerup", onEnd); addEventListener("pointercancel", onEnd);
+  });
+  /* or the page would scroll with the finger */
+  el.addEventListener("touchmove", (e) => { if (drag) e.preventDefault(); }, { passive: false });
+}
+/* a name that is saved once it is typed */
+function nameField(id, now, save) {
+  const el = h("input", { type: "text", id, autocomplete: "off", maxlength: "40", value: now, oninput: () => { typing = true; },
+    onchange: () => { typing = false; const name = el.value.trim(); if (name && name !== now) save(name); }, onblur: () => { typing = false; drawDue(); }, onkeydown: (e) => { if (e.key === "Enter") el.blur(); } });
+  return el;
+}
+/* buttons beside each other of which one is pressed */
+function choose(id, label, options, now, set) {
+  return h("div", { class: "part" }, label && h("span", { class: "label" }, label), h("div", { class: "seg", role: "group", "aria-label": label || "What to add" },
+    options.map(([v, name]) => h("button", { type: "button", id: id + "-" + v, "aria-pressed": String(v === now), onclick: () => v !== now && set(v) }, name))));
+}
+function offers() {
+  const again = () => renderPanel("pages"), list = h("div", { class: "offers", id: "offers" });
+  const show = (tiles) => {
+    const wanted = offer.find.trim().toLowerCase(), found = tiles.filter((t) => t.name.toLowerCase().includes(wanted));
+    list.replaceChildren(...(found.length ? found.map(({ label, ...t }) => {
+      const b = h("button", { class: "offer", type: "button", id: "of-" + (t.target || t.input || t.lamp || t.does), "aria-label": "Add " + (label || t.name), onclick: () => { if (!dragged) addTile(t); } }, label ? h("span", {}, label) : faceOf(t));
+      canDrag(b, () => ({ tile: t, from: null }));
+      return b;
+    }) : [h("p", { class: "hint" }, tiles.length ? "Nothing by that name." : "There is nothing here yet.")]));
+  };
+  const actions = cfg.actions.filter((a) => (a.kind === "app") === (offer.tab === "apps"));
+  let from = null, tiles = [];
+  if (offer.tab === "apps" || offer.tab === "commands") {
+    const key = (a) => a.driver + "|" + a.kind, a = actions.find((x) => key(x) === offer.from) || actions[0];
+    if (actions.length > 1) from = h("select", { id: "offer-from", "aria-label": "Of which device", onchange: (e) => { offer.from = e.target.value; again(); } }, actions.map((x) => h("option", { value: key(x) }, x.name + (x.kind === "app" ? "" : ": " + KINDS[x.kind]))));
+    if (from) from.value = key(a);
+    if (a) {
+      const known = targetCache.get(tkey(a.driver, a.kind))?.list;
+      const fill = (all) => {
+        const pinned = a.kind === "app" ? cfg.integrations.find((c) => c.id === a.driver)?.apps || [] : [], order = (t) => pinned.some((p) => p.target === t.target) ? 0 : 1;
+        tiles = all.map((t) => ({ does: "run", driver: a.driver, target: t.id, name: targetLabel(a.kind, t), size: a.kind === "app" ? "wide" : "small" })).sort((x, y) => order(x) - order(y));
+        show(tiles);
+      };
+      if (known) fill(known);
+      else {
+        list.replaceChildren(h("p", { class: "hint" }, "Loading…"));
+        ensureTargets(a.driver, a.kind).then(fill).catch((e) => list.replaceChildren(h("p", { class: "hint" }, e.message || "It did not answer.")));
+      }
+    }
+  } else if (offer.tab === "inputs") tiles = cfg.inputs.filter((i) => !i.hidden).map((i) => ({ does: "input", input: i.id, name: i.name, size: "small" }));
+  else tiles = [...cfg.lamps.map((l) => ({ does: "lamp", lamp: l.id, name: l.name, size: "wide" })), { does: "volume", name: "", size: "wide", label: "Volume" }, { does: "gap", name: "", size: "small", label: "Room between buttons" }].map((t) => ({ ...t, name: t.name || "" }));
+  if (offer.tab === "more" || offer.tab === "inputs" || !actions.length) show(tiles);
+  const find = h("input", { type: "text", id: "offer-find", placeholder: "Search", "aria-label": "Search what to add", autocomplete: "off", value: offer.find, oninput: () => { offer.find = find.value; show(tiles); } });
+  return h("section", { class: "pal", "aria-labelledby": "h-pal" }, h("h2", { id: "h-pal" }, "Add"),
+    choose("offer", null, [["apps", "Apps"], ["commands", "Commands"], ["inputs", "Inputs"], ["more", "More"]], offer.tab, (v) => { offer.tab = v; offer.from = null; offer.find = ""; again(); }),
+    from, find, list, h("p", { class: "hint" }, isPhone() ? "Tap one to add it." : "Tap one to add it, or drag it onto the remote."));
+}
+function screenOf(page) {
+  const box = h("div", { class: "tiles", id: "own-tiles" }, page.tiles.map(tileButton), h("div", { class: "slot", hidden: true }, "Drop it here"));
+  return h("div", { class: "stand" }, h("div", { class: "device" }, $("remote").content.cloneNode(true),
+    h("div", { class: "lcd" }, h("div", { class: "bar" }, h("span", {}, "20:14"), h("span", {}, "☰")), h("div", { class: "name" }, page.name), box,
+      page.tiles.length ? null : h("div", { class: "none" }, "Put your first button here"))));
+}
+function saysWhat(t) {
+  if (isApp(t)) return "Opens the app on " + nameOf(t.driver) + ".";
+  return { run: () => "Runs it on " + nameOf(t.driver) + ".", input: () => "Goes to " + (cfg.inputs.find((i) => i.id === t.input)?.name || "an input that is gone") + ".", lamp: () => "Switches the lamp on or off.", volume: () => "A button for louder and one for quieter.", gap: () => "Nothing, to keep others apart." }[t.does]();
+}
+function tilePanel(page, i) {
+  const t = page.tiles[i], key = "p:" + page.id, plain = t.does === "run" || t.does === "input", close = () => { pickedTile = null; renderPanel("pages"); };
+  const name = nameField("tile-name", t.name, (name) => changeTile(i, { name }));
+  const swatch = (id, label, hex) => h("button", { class: "sw" + (id ? "" : " auto"), type: "button", id: "col-" + id, title: label, "aria-label": label, "aria-pressed": String((t.colour || null) === id), style: hex ? "--c:" + hex : null, onclick: () => changeTile(i, { colour: id }) }, id ? null : "–");
+  const given = cfg.marks.flatMap((s) => s.marks).find((m) => m.id === t.mark);
+  const mark = (id, label, path) => h("button", { class: "mark", type: "button", title: label, "aria-label": label, "aria-pressed": String(id === (t.mark || null)), onclick: () => { pickingMark = false; changeTile(i, { mark: id }); } }, path ? svgIcon(path) : "–");
+  const go = (by) => { pickedTile = i + by; moveTile(i, i + by); };
+  const tryIt = async () => { setErr(key, null); try { await api("POST", "/api/try", pageNow().tiles[i]); toast("Told to the remote"); } catch (e) { if (e instanceof ApiError) setErr(key, e.message); } };
+  return h("section", { class: "insp of-tile", "aria-labelledby": "h-tile" },
+    h("div", {}, h("h2", { id: "h-tile" }, t.name || { volume: "Volume", gap: "Room" }[t.does]), h("p", { class: "hint" }, saysWhat(t))),
+    t.does === "volume" || t.does === "gap" ? null : h("div", { class: "part" }, h("label", { class: "label", for: name.id }, "Name"), name),
+    plain ? choose("shows", "Shows", [["logo", "Logo"], ["icon", "Icon"], ["name", "Name"]], t.shows || "logo", (v) => changeTile(i, { shows: v })) : null,
+    choose("size", "Size", [["small", "Small"], ["half", "Half"], ["wide", "Wide"]].filter(([v]) => v !== "small" || t.does !== "volume"), t.size, (v) => changeTile(i, { size: v })),
+    t.does === "gap" ? null : h("div", { class: "part" }, h("span", { class: "label" }, "Colour"), h("div", { class: "swatches", role: "group", "aria-label": "Colour" }, swatch(null, "None"), cfg.swatches.map((s) => swatch(s.id, s.name, s.hex)))),
+    plain ? h("div", { class: "part" }, h("span", { class: "label" }, "Icon"), h("button", { class: "btn pickbtn", id: "tile-mark", type: "button", "aria-expanded": String(pickingMark), onclick: () => { pickingMark = !pickingMark; renderPanel("pages"); } }, given ? svgIcon(given.path) : null, given ? given.name : "Automatic"),
+      pickingMark ? h("div", { class: "marks" }, h("div", { class: "grid" }, mark(null, "Automatic")), cfg.marks.flatMap((s) => [h("h3", {}, s.name), h("div", { class: "grid" }, s.marks.map((m) => mark(m.id, m.name, m.path)))])) : null) : null,
+    h("div", { class: "act" }, h("button", { class: "btn", type: "button", id: "tile-before", disabled: i === 0, onclick: () => go(-1) }, "Move up"), h("button", { class: "btn", type: "button", id: "tile-after", disabled: i === page.tiles.length - 1, onclick: () => go(1) }, "Move down")),
+    h("div", { class: "act" }, t.does === "gap" || t.does === "volume" ? null : h("button", { class: "btn primary", type: "button", id: "tile-try", onclick: tryIt }, "Try it"),
+      h("button", { class: "btn danger", type: "button", onclick: () => { pickedTile = null; withTile(i, (tiles, at) => tiles.splice(at, 1), "Taken off"); ($("tile-" + (i - 1)) || $("page-name"))?.focus(); } }, "Take off"),
+      h("button", { class: "btn", type: "button", onclick: close }, "Done")),
+    errBox(key, " "));
+}
+function pagePanel(page) {
+  const key = "p:" + page.id, at = cfg.pages.indexOf(page), path = "/api/pages/" + encodeURIComponent(page.id), asked = confirmRemove.has(key), again = () => renderPanel("pages");
+  const name = nameField("page-name", page.name, (name) => changePage((p) => ({ ...p, name })));
+  const place = (to) => mutate(key, () => api("PUT", path + "/place", { to }));
+  const inputs = cfg.inputs.filter((i) => !i.hidden), on = page.inputs || null;
+  const where = (id, label, pressed, set) => h("button", { type: "button", id, "aria-pressed": String(pressed), onclick: set }, label);
+  return h("section", { class: "insp", "aria-labelledby": "h-page" }, h("h2", { id: "h-page" }, "This page"),
+    h("div", { class: "part" }, h("label", { class: "label", for: name.id }, "Name"), name),
+    h("div", { class: "part" }, h("span", { class: "label" }, "Beside"), h("div", { class: "where", role: "group", "aria-label": "Beside" },
+      where("on-all", "Everything", !on, () => changePage((p) => ({ ...p, inputs: on ? null : inputs.map((i) => i.id) }))),
+      on ? inputs.map((i) => where("on-" + i.id, i.name, on.includes(i.id), () => changePage((p) => { const now = p.inputs || []; return { ...p, inputs: now.includes(i.id) ? now.filter((o) => o !== i.id) : [...now, i.id] }; }))) : null)),
+    h("p", { class: "hint" }, page.tiles.length ? "On the remote, swipe to the left past what plays and your apps. Tap a button here to change it, or drag it to another place." : "The page is on the remote as soon as it has a button."),
+    cfg.pages.length > 1 ? h("div", { class: "act" }, h("button", { class: "btn", type: "button", disabled: at === 0, onclick: () => place(at - 1) }, "Page earlier"), h("button", { class: "btn", type: "button", disabled: at === cfg.pages.length - 1, onclick: () => place(at + 1) }, "Page later")) : null,
+    asked ? h("div", { class: "act" }, h("span", { class: "hint" }, "Delete “" + page.name + "” and its buttons?"), h("button", { class: "btn", type: "button", onclick: () => { confirmRemove.delete(key); again(); } }, "Cancel"),
+      h("button", { class: "btn danger", type: "button", onclick: () => { confirmRemove.delete(key); mutate(key, () => api("DELETE", path), "Deleted"); } }, "Yes, delete"))
+    : h("div", { class: "act" }, h("button", { class: "btn danger", type: "button", onclick: () => { confirmRemove.add(key); again(); } }, "Delete page")),
+    errBox(key, " "));
+}
+function renderPages() {
+  if (!cfg.pages.some((p) => p.id === pageId)) { pageId = cfg.pages[0]?.id ?? null; pickedTile = null; }
+  const page = pageNow(), box = $("p-pages");
+  if (page && !page.tiles[pickedTile]) pickedTile = null;
+  if (!looks) { looks = []; api("GET", "/api/app-looks").then((all) => { looks = all; renderPanel("pages"); }).catch(() => { looks = null; }); }
+  const make = async () => {
+    const had = cfg.pages.map((p) => p.id), ok = await mutate("p:new", () => api("POST", "/api/pages", { name: "Page " + (cfg.pages.length + 1) }), "Page added");
+    if (!ok) return;
+    pageId = cfg.pages.find((p) => !had.includes(p.id))?.id ?? pageId; pickedTile = null; renderPanel("pages");
+    $("page-name")?.select();
+  };
+  const scrolled = [$("own-tiles")?.scrollTop, $("offers")?.scrollTop];
+  box.replaceChildren(
+    h("div", { class: "pgs", role: "group", "aria-label": "Your pages" }, cfg.pages.map((p) => h("button", { type: "button", id: "pg-" + p.id, "aria-pressed": String(p.id === pageId), onclick: () => { pageId = p.id; pickedTile = null; renderPanel("pages"); } }, p.name)), h("button", { type: "button", id: "pg-new", onclick: make }, "+ New page")),
+    errBox("p:new"),
+    page ? h("div", { class: "bench" }, screenOf(page), pickedTile == null ? pagePanel(page) : tilePanel(page, pickedTile), offers())
+      : h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "A page of your own")), h("div", { class: "empty" }, "Put the apps, commands, lamps and inputs you use together on one page of the remote, as large or small as you like."),
+        h("div", { class: "foot" }, h("button", { class: "btn primary", type: "button", onclick: make }, "Make a page"))));
+  if (page) { standTiles(page); [$("own-tiles").scrollTop, $("offers").scrollTop] = scrolled.map((y) => y || 0); }
+}
+
+/* Nothing is drawn anew between a press and its click, which would go nowhere, nor while a name is being typed. */
+let pressed = false, typing = false, released = 0;
+const due = new Set();
+function drawDue() { if (pressed || typing) return; const all = [...due]; due.clear(); all.forEach(renderPanel); }
+/* what opens a list of its own may never tell that it was let go */
+addEventListener("pointerdown", (e) => { clearTimeout(released); pressed = !e.target.closest?.("select, input, summary"); }, true);
+for (const over of ["pointerup", "pointercancel", "blur"]) addEventListener(over, () => { clearTimeout(released); released = setTimeout(() => { pressed = false; drawDue(); }, 80); }, true);
+addEventListener("click", () => { pressed = false; drawDue(); });
 function renderPanel(name) {
+  if (pressed || typing) { due.add(name); return; }
   const y = scrollY, ae = document.activeElement, aid = ae && ae.id;
   const start = ae && ae.selectionStart, end = ae && ae.selectionEnd;
-  ({ intg: renderIntegrations, global: renderGlobal, inputs: renderInputs, bg: renderBackgrounds })[name]();
+  ({ pages: renderPages, intg: renderIntegrations, global: renderGlobal, inputs: renderInputs, bg: renderBackgrounds })[name]();
   if (aid) { const el = document.getElementById(aid); if (el && el !== ae) { el.focus({ preventScroll: true }); try { el.setSelectionRange(start, end); } catch {} } }
   scrollTo(0, y);
 }
@@ -994,6 +1390,8 @@ function render() {
   $("model").textContent = cfg.remote.model;
   $("version").textContent = cfg.remote.version;
   const y = scrollY;
+  /* there is nothing to put on a page yet */
+  tab ||= cfg.integrations.length ? "pages" : "intg";
   TABS.forEach(renderPanel);
   selectTab(tab); scrollTo(0, y);
 }

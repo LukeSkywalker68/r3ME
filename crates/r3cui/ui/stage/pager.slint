@@ -5,6 +5,7 @@ import { Theme, Layout, Motion } from "../theme.slint";
 import { LibMode, PageId, Side } from "../types.slint";
 import { AppsPage } from "apps-page.slint";
 import { LibraryPlace } from "library-place.slint";
+import { OwnPageView } from "own-page.slint";
 
 // The input's own screen, which is the children, and the pages beside it. A finger turns them. The library itself is not
 // in here: it lies over its place, and hears fingers by itself.
@@ -57,6 +58,13 @@ export component Pager inherits Rectangle {
             if Pages.has-apps: AppsPage {
                 x: root.at + Pages.of-apps * Layout.screen-w;
                 visible: abs(self.x / 1px) < self.width / 1px;
+            }
+            for own[i] in Pages.own: OwnPageView {
+                x: root.at + (Pages.of-own + i) * Layout.screen-w;
+                visible: abs(self.x / 1px) < self.width / 1px;
+                page: own;
+                tapped(at) => { Pages.tap-tile(i, at); }
+                held(at) => { Pages.hold-tile(i, at); }
             }
         }
     }

@@ -1,9 +1,10 @@
 import { Art, Glyph, Icons, Logo } from "../marks/icons.slint";
 import { Theme, Motion, Type } from "../theme.slint";
 import { AppsLook, PinnedApp } from "../types.slint";
+import { PlaceTouch } from "place-touch.slint";
 
 // What stands beside an app's name: its icon as its store has it, or its logo until that is there.
-component AppMark inherits Rectangle {
+export component AppMark inherits Rectangle {
     in property <PinnedApp> app;
     in property <length> side;
     property <bool> pictured: root.app.picture.width > 0;
@@ -95,13 +96,15 @@ component AppIcon inherits Rectangle {
 }
 
 // An app as a wide button: the logo that is its name, or else what stands for it and its name, as large as there is room.
-component AppButton inherits Rectangle {
+export component AppButton inherits Rectangle {
     in property <PinnedApp> app;
     in property <bool> adds;
     in property <bool> over;
     in property <bool> pressed;
-    // One of two side by side, which is taller and has less room.
+    // One of two side by side, which has less room.
     in property <bool> half;
+    in property <color> ground: root.adds ? transparent : root.over ? #1A1B1EE8 : #1A1B1E;
+    in property <color> edge: root.adds ? Theme.raised-on : Theme.hair;
     property <bool> has-logo: root.app.wide.width > 0;
     property <length> room-w: root.half ? 150px : 270px;
     property <length> room-h: root.half ? 50px : 54px;
@@ -119,9 +122,9 @@ component AppButton inherits Rectangle {
     property <bool> two-lines: root.half && whole.preferred-width > root.room;
     Rectangle {
         border-radius: min(self.height / 2, 44px);
-        background: root.adds ? transparent : root.over ? #1A1B1EE8 : #1A1B1E;
+        background: root.ground;
         border-width: root.adds ? 2px : 1px;
-        border-color: root.adds ? Theme.raised-on : Theme.hair;
+        border-color: root.edge;
         transform-origin: { x: self.width / 2, y: self.height / 2 };
         transform-scale: root.pressed ? 0.96 : 1;
         animate transform-scale { duration: Motion.fade; easing: ease-out; }
@@ -149,10 +152,11 @@ component AppButton inherits Rectangle {
                 alignment: center;
                 AppMark {
                     app: root.app;
-                    side: root.half ? 38px : 50px;
+                    // Alone it stands for its name too.
+                    side: (root.half ? 38px : 50px) + (whole.text == "" ? 10px : 0px);
                 }
             }
-            Text {
+            if whole.text != "": Text {
                 width: root.two-lines ? root.room - 20px : min(whole.preferred-width, root.room);
                 horizontal-alignment: root.marked ? left : center;
                 vertical-alignment: center;
@@ -190,26 +194,11 @@ component AppPlace inherits Rectangle {
         half: root.look == AppsLook.pairs;
         pressed: touch.pressed;
     }
-    touch := TouchArea {
-        // A long touch is no tap as well, nor is one that went on to scroll or turn the page.
-        property <bool> was-held;
-        property <bool> still: Motion.is-still(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y);
-        mouse-cursor: Theme.cursor;
-        pointer-event(e) => {
-            if (e.kind == PointerEventKind.down) { self.was-held = false; }
-        }
-        clicked => {
-            if (!self.was-held && self.still) { root.tapped(); }
-        }
-    }
-    Timer {
-        interval: Motion.touch-hold;
+    touch := PlaceTouch {
         // There is no more to do with the place to add one.
-        running: !root.adds && touch.pressed && touch.still && !touch.was-held;
-        triggered => {
-            touch.was-held = true;
-            root.held();
-        }
+        holds: !root.adds;
+        tapped => { root.tapped(); }
+        held => { root.held(); }
     }
 }
 

@@ -6,7 +6,7 @@ use crate::{Dot, InputKind, KeyBadge, NavKey, PhysicalKey, RowGlyph};
 use r3cui_sdk::api::{Field, FieldKind, Health, PairError, Paired, Pairing, Provides, ShownCode, Spec, Target, TargetKind, Taught, TAUGHT_INPUT, TAUGHT_KEY, TELLS_APPS};
 use crate::app::keypad::{self, Place};
 use host::config::NOTHING;
-use host::{Binding, HoldAction, Host, Input, KnownTargets, Modules, Pin, Role, Slot};
+use host::{Binding, Does, HoldAction, Host, Input, KnownTargets, Modules, OwnTile, Pin, Role, Slot, TileSize};
 use buttons::Button;
 use crate::view::{add_input, inputs_place, status_word};
 use crate::app::global::own_mark;
@@ -49,6 +49,8 @@ enum Screen {
     App { driver: String, target: String },
     /// Those the box has, to pin or to take off.
     PickApps(String),
+    /// A button on a page of the user's own, by its place: that, its size, and taking it off.
+    Tile { page: String, at: usize },
 }
 
 /// Whose mark the icon picker sets.
@@ -511,6 +513,16 @@ pub(crate) fn providers(host: &Host, role: Role) -> Vec<String> {
     host.modules().drivers.keys().filter(|id| spec_of(host, id).is_some_and(|s| takes(&s.provides))).cloned().collect()
 }
 
+/// What a button on a page of the user's own is called.
+fn tile_name(tile: &OwnTile) -> String {
+    match tile.does {
+        _ if !tile.name.is_empty() => tile.name.clone(),
+        Does::Volume => i18n::tr("Volume").into(),
+        Does::Gap => i18n::tr("Room").into(),
+        _ => i18n::tr("Button").into(),
+    }
+}
+
 /// What a picker says when nothing set up can fill it.
 fn nothing_for(role: Option<Role>) -> Row {
     match role {
@@ -581,6 +593,13 @@ impl Integrations {
             }
             None => self.pick_apps(driver),
         }
+    }
+
+    /// Opens from the page `page` of the user's own: the button at `at`.
+    pub(crate) fn open_for_tile(&mut self, page: String, at: usize) {
+        self.open();
+        self.stack = vec![(Screen::Tile { page, at }, 0)];
+        self.from_home = true;
     }
 
     fn pick_apps(&mut self, driver: &str) -> Effect {
@@ -787,6 +806,22 @@ impl Integrations {
                 let place = at.map_or_else(String::new, |at| i18n::trf("{} of {}", &[&(at + 1), &pins.len()]));
                 let rows = vec![Row { value: place, ..row(i18n::tr("Move up")) }, row(i18n::tr("Move down")), Row { danger: true, ..row(i18n::tr("Remove")) }];
                 (at.map_or_else(|| short(target), |at| pins[at].name.clone()), rows)
+            }
+            Screen::Tile { page, at } => {
+                let tiles = m.page(page).map(|p| &p.tiles[..]).unwrap_or_default();
+                let tile = tiles.get(*at);
+                let size = match tile.map(|t| t.size).unwrap_or_default() {
+                    TileSize::Small => i18n::tr("Small"),
+                    TileSize::Half => i18n::tr("Half"),
+                    TileSize::Wide => i18n::tr("Wide"),
+                };
+                let rows = vec![
+                    Row { value: i18n::trf("{} of {}", &[&(at + 1), &tiles.len()]), ..row(i18n::tr("Move up")) },
+                    row(i18n::tr("Move down")),
+                    Row { value: size.into(), ..row(i18n::tr("Size")) },
+                    Row { danger: true, ..row(i18n::tr("Remove")) },
+                ];
+                (tile.map(tile_name).unwrap_or_default(), rows)
             }
             Screen::PickApps(id) => {
                 let is_pinned = |t: &Target| m.pins(id).iter().any(|p| p.target == t.id);
@@ -1288,6 +1323,21 @@ impl Integrations {
                 m.unpin(&driver, &target);
                 self.pop();
                 if self.stack.is_empty() { Effect::Done(m) } else { Effect::Apply(m) }
+            }
+            Screen::Tile { page, at: tile } => {
+                match at {
+                    0 | 1 => {
+                        let Some(to) = m.move_tile(&page, tile, if at == 0 { -1 } else { 1 }) else { return Effect::Stay };
+                        self.stack.last_mut().expect("it is open").0 = Screen::Tile { page, at: to };
+                    }
+                    2 => m.tile_mut(&page, tile).into_iter().for_each(OwnTile::resize),
+                    _ => {
+                        m.remove_tile(&page, tile);
+                        self.pop();
+                        return Effect::Done(m);
+                    }
+                }
+                Effect::Apply(m)
             }
             Screen::PickApps(driver) => {
                 let Some(app) = self.targets.as_ref().and_then(|t| t.get(at)).cloned() else { return Effect::Stay };
@@ -2227,6 +2277,31 @@ mod tests {
         assert!(without.pins.is_empty());
         ui.open();
         assert_eq!(ui.back(), Effect::Leave, "from the menu it leads to the menu");
+    }
+
+    #[tokio::test]
+    async fn a_held_button_is_moved_resized_and_taken_off() {
+        use host::{OwnPage, TileShows};
+        let (mut host, mut ui) = pairable();
+        let mut m = host.modules().clone();
+        let page = m.add_page("Movie night").unwrap();
+        let tile = |name: &str, does| OwnTile { does, size: TileSize::Wide, name: name.into(), mark: None, shows: TileShows::Logo, colour: None };
+        let app = |name: &str| tile(name, Does::Run { driver: FAKE_PAIRABLE.id.into(), target: format!("app.{name}") });
+        m.change_page(OwnPage { id: page.clone(), tiles: vec![app("One"), app("Two"), tile("", Does::Volume)], ..OwnPage::default() });
+        host.apply(m);
+        ui.open_for_tile(page.clone(), 1);
+        let shown = |ui: &Integrations, host: &Host| { let p = ui.page(host); (p.title, p.rows[0].value.clone(), p.rows[2].value.clone()) };
+        assert_eq!(shown(&ui, &host), ("Two".into(), "2 of 3".into(), "Wide".into()));
+        tap(&mut ui, &mut host, "Move up");
+        tap(&mut ui, &mut host, "Move up");
+        tap(&mut ui, &mut host, "Size");
+        assert_eq!(shown(&ui, &host), ("Two".into(), "1 of 3".into(), "Small".into()), "it stays the one that was held");
+        let Effect::Done(without) = ui.pick(3, &host) else { panic!("there is nothing more to see of it") };
+        assert_eq!(without.page(&page).unwrap().tiles.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["One", ""]);
+        host.apply(without);
+        ui.open_for_tile(page, 1);
+        assert_eq!(ui.page(&host).title, "Volume");
+        assert_eq!(ui.back(), Effect::Home);
     }
 
     #[tokio::test]

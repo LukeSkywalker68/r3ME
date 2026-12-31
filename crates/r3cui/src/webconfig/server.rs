@@ -2,10 +2,11 @@
 //! with the configurator's key. What the API changes, the session does (`app::webconfig`); this only carries it there and back.
 
 use crate::hardware::audio;
-use crate::app::webconfig::{Answer, BackgroundPatch, Call, InputPatch, NewInput, RoleName};
-use crate::app::{backgrounds, logos};
+use crate::app::webconfig::{app_logo, app_looks, Answer, BackgroundPatch, Call, InputPatch, NewInput, RoleName};
+use crate::app::{backgrounds, icons, logos};
 use crate::app::UiAction;
 use crate::configurator::{cleared, local, locked, missed, same_key};
+use host::{OwnPage, OwnTile};
 use r3cui_sdk::api::{PairError, Pairer, TargetKind};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -203,6 +204,10 @@ async fn route(r: Request, sitting: &Shared, actions: &mpsc::UnboundedSender<UiA
         if let Some((_, kind, file)) = ART.iter().find(|(path, ..)| *path == r.path) {
             return Response { status: 200, kind, body: file.to_vec() };
         }
+        // The signs of apps that have several colours: `/art/netflix.svg`.
+        if let Some(svg) = r.path.strip_prefix("/art/").and_then(|name| marks::sign(&format!("art:{}", name.strip_suffix(".svg")?))) {
+            return Response { status: 200, kind: "image/svg+xml", body: svg.to_vec() };
+        }
     }
     if !r.path.starts_with("/api/") {
         return Response::error(404, "Not found");
@@ -252,6 +257,29 @@ async fn route(r: Request, sitting: &Shared, actions: &mpsc::UnboundedSender<UiA
         ("PUT", ["integrations", id, "apps"]) => match serde_json::from_value(body()["apps"].clone()) {
             Ok(pins) => ask(actions, Call::Apps(id.to_string(), pins)).await,
             Err(_) => Response::error(400, "Send the apps to pin"),
+        },
+        ("GET", ["app-looks"]) => Response::json(200, &app_looks(&crate::app::session::data_dir())),
+        ("GET", ["app-logo", name]) => match app_logo(&crate::app::session::data_dir(), &decode(name)) {
+            Some((kind, body)) => Response { status: 200, kind, body },
+            None => Response::error(404, "There is no logo for this app"),
+        },
+        ("GET", ["app-icon", target]) => match icons::kept(&crate::app::session::data_dir(), &decode(target)) {
+            Some(body) => Response { status: 200, kind: "image/png", body },
+            None => Response::error(404, "Its icon is not known yet"),
+        },
+        ("POST", ["pages"]) => ask(actions, Call::AddPage(body()["name"].as_str().unwrap_or_default().to_string())).await,
+        ("PUT", ["pages", id]) => match serde_json::from_slice::<OwnPage>(&r.body) {
+            Ok(page) => ask(actions, Call::Page(OwnPage { id: decode(id), ..page })).await,
+            Err(e) => Response::error(400, e.to_string()),
+        },
+        ("DELETE", ["pages", id]) => ask(actions, Call::RemovePage(decode(id))).await,
+        ("PUT", ["pages", id, "place"]) => match body()["to"].as_u64() {
+            Some(to) => ask(actions, Call::MovePage(decode(id), to as usize)).await,
+            None => Response::error(400, "Say which place"),
+        },
+        ("POST", ["try"]) => match serde_json::from_slice::<OwnTile>(&r.body) {
+            Ok(tile) => ask(actions, Call::Try(tile)).await,
+            Err(e) => Response::error(400, e.to_string()),
         },
         ("POST", ["integrations", id, "pair"]) => pair(id, sitting, actions).await,
         ("POST", ["integrations", id, "pair", "code"]) => code(id, body()["code"].as_str().unwrap_or_default(), sitting, actions).await,

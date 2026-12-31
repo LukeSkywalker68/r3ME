@@ -945,8 +945,8 @@ impl Host {
         self.modules.global.holds.iter().map(|(key, h)| KeyHold { key: *key, name: h.name.clone(), mark: mark(&h.mark) }).collect()
     }
 
-    /// Has a driver do what a held key is set to. `false` when it is gone, or cannot.
-    fn run(&self, Binding { driver, target }: &Binding) -> bool {
+    /// Has a driver do what a held key or a button of the user's pages is set to. `false` when it is gone, or cannot.
+    pub fn run(&self, Binding { driver, target }: &Binding) -> bool {
         let Some(port) = self.running.get(driver).and_then(|r| r.driver.activate(target)) else {
             tracing::warn!("{driver} cannot run {target}");
             return false;

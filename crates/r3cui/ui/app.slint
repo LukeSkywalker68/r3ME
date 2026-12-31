@@ -140,7 +140,7 @@ export component AppWindow inherits Window {
         : Nav.page != PageId.home ? Backgrounds.has(BackgroundOf.menus)
         : Home.view == HomeView.off ? false
         : Home.view == HomeView.wall || Pages.page == Pages.of-library ? Backgrounds.has(BackgroundOf.library)
-        : Pages.page == Pages.of-apps ? Backgrounds.has(BackgroundOf.apps)
+        : Pages.page > 0 ? Backgrounds.has(BackgroundOf.apps)
         : Backgrounds.has(Home.view == HomeView.playing ? BackgroundOf.playing : BackgroundOf.home);
     changed on-picture => { Theme.on-picture = root.on-picture; }
     // Whose picture is behind what is open over the stage, or was last: it is still there as that goes.
@@ -170,7 +170,7 @@ export component AppWindow inherits Window {
     changed at-home => { Tiles.at-home(root.at-home); }
 
     // What is on the screen: a menu's page, or one of those beside each other for an input.
-    property <int> place: Nav.page != PageId.home && !Nav.at-rest ? -1 : Pages.page == Pages.of-library ? 1 : Pages.page == Pages.of-apps ? 2 : 0;
+    property <int> place: Nav.page != PageId.home && !Nav.at-rest ? -1 : Pages.page == Pages.of-library ? 1 : Pages.page == Pages.of-apps ? 2 : Pages.page > 0 ? 3 + Pages.page - Pages.of-own : 0;
     // The key that is down was pressed there, or it was one to put something away.
     property <int> pressed-at;
     property <PageId> pressed-on;

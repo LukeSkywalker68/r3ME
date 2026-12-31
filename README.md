@@ -102,6 +102,7 @@ voice, and updating on the remote itself. R3ME makes a media remote of it, for w
 | **A held key** | Runs a script, scene or button of Home Assistant | That, or opens an app, switches an output, sends a command |
 | **Looks of Now Playing** | One | [Three](#three-looks-to-choose-from) |
 | **Looks of the pinned apps** | No apps | Three: icons, wide buttons, two in a row |
+| **Pages of buttons** | No | [Your own](#your-own-pages), made in the browser by dragging |
 | **Backgrounds and logos** | The ones it comes with | Your own as well |
 | **Inputs, volume, power, voice, lit keys, updates on the remote** | Yes | Yes |
 | **Kodi** | Yes | No, Silo took its place |
@@ -255,13 +256,14 @@ foot show which one you are on.
 |---|---|
 | **First** | What plays, or the app that is open. The keys go to the TV |
 | **Library** | That of the app that is open on the TV: Silo's while it is Silo, Plex's while it is Plex. The keys move about in it, and what you pick starts on this TV |
-| **Last** | The apps you pinned. A tap opens one on the TV, waking it if it sleeps, and leads on to its library if it has one. If one does not open, the remote says why |
+| **Apps** | The apps you pinned. A tap opens one on the TV, waking it if it sleeps, and leads on to its library if it has one. If one does not open, the remote says why |
+| **Your own** | [Pages of buttons](#your-own-pages) you made yourself, if you made some |
 
 **Back** leads to the first page again, from the library once you are at its beginning. While an app is open that has no library on
 the remote, such as Netflix, your apps are the second page.
 
 - **To pin an app**, tap **Add** and pick it. Hold a pinned one to move it or take it off. In a browser it is the row **Apps** of
-  the Shield or Apple TV: open **System**, **Configure** on the remote.
+  the Shield or Apple TV, under **Integrations**: open **System**, **Configure** on the remote.
 - **To have larger logos**, tap the sign at the end of the heading **Apps**, or open **Apps** in the menu, and pick **Wide buttons** or
   **Two in a row** in place of **Icons**. You see your own apps in each before you go back.
 - A Shield or Android TV lists the apps it really has once [Developer access](#nvidia-shield) is on, and the usual ones until then.
@@ -284,6 +286,30 @@ the remote, such as Netflix, your apps are the second page.
 - The names are mostly those the TV shows under its own icons. A Shield or another Android TV tells them from Android 11 on, with
   [Developer access](#nvidia-shield); without that the remote knows several hundred by itself, and asks Google Play for the others you
   pin.
+
+## Your own pages
+
+Put on one page what you use together: Silo, the lights for a film, the volume and the sound mode, for example.
+
+1. On the remote, open **System**, **Configure**, and scan the code or type the address into a browser.
+2. Under **Your pages**, make a page and give it a name.
+3. Tap what you want on it, or on a computer drag it onto the remote in the middle. The remote itself changes with it.
+4. On the remote, swipe to the left past your apps.
+
+| What | What it does |
+|---|---|
+| **Apps** | Opens on its TV box. If that is not on, its activity starts first |
+| **Commands** | What a held key can do too: a script, scene or button of Home Assistant, a sound mode or output of your receiver, a key you taught the remote |
+| **Inputs** | Goes to an input, or starts an activity |
+| **Lamps** | On or off. It shows how bright the lamp is |
+| **Volume** | A touch on the left makes it quieter, one on the right louder |
+
+- **Tap a button in the browser** for its name, size, colour and icon, and whether it shows a logo, an icon or its name. **Try it**
+  does what it is for.
+- **On the remote, hold a button** to move it, change its size or take it off. New ones are added in the browser.
+- **Beside** says where the page is: beside every input, or only those you pick, such as the one of your Shield.
+- While an input shows its own library or list of channels, there are no pages beside it.
+- The picture you put behind your [apps](#your-own-backgrounds) is behind these pages too.
 
 ## Silo
 

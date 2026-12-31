@@ -4,13 +4,15 @@
 
 use crate::app::global::own_mark;
 use crate::app::backgrounds::{self, Shading};
+use crate::app::icons;
 use crate::app::kept;
 use crate::app::logos::{self, Picture};
 use crate::app::swatch::{self, SWATCHES};
-use crate::app::integrations::{add_one, addable, global_driver, name_of, pins_apps, providers, role_kind, set_field, short, slot_drivers, spec_of, GLOBAL_ROLES};
+use crate::app::integrations::{actions, add_one, addable, global_driver, name_of, pins_apps, providers, role_kind, set_field, short, slot_drivers, spec_of, GLOBAL_ROLES};
 use host::config::{Background, Binding, Modules, Role, Slot, NOTHING};
 use host::known::KnownTargets;
-use host::{Host, Pin};
+use host::pages::TILES_AT_MOST;
+use host::{Host, OwnPage, OwnTile, Pin};
 use r3cui_sdk::api::{Driver, FieldKind, Health, Paired, Pairing, Target, TargetKind, Targets};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -26,6 +28,15 @@ pub(crate) enum Call {
     Bind(RoleName, Option<String>, String),
     /// The apps pinned for a box, in their order.
     Apps(String, Vec<Pin>),
+    /// A new page of the user's own, by its name.
+    AddPage(String),
+    /// What such a page is from here on.
+    Page(OwnPage),
+    /// Its place among the others.
+    MovePage(String, usize),
+    RemovePage(String),
+    /// Does what this button is for.
+    Try(OwnTile),
     Input(String, InputPatch),
     AddInput(NewInput),
     RemoveInput(String),
@@ -61,6 +72,11 @@ pub(crate) fn change(host: &Host, call: &Call) -> Option<Result<Modules, String>
         Call::Remove(id) => remove(host, id),
         Call::Bind(role, driver, target) => bind(host, *role, driver.clone(), target.clone()),
         Call::Apps(id, pins) => apps(host, id, pins.clone()),
+        Call::AddPage(name) => pages(host, |m| m.add_page(name).is_some(), "Give the page a name. There can be twelve of them."),
+        Call::Page(page) if page.tiles.len() > TILES_AT_MOST => Err(format!("A page has room for {TILES_AT_MOST} buttons.")),
+        Call::Page(page) => pages(host, |m| m.change_page(page.clone()), NO_PAGE),
+        Call::MovePage(id, to) => pages(host, |m| m.move_page(id, *to), NO_PAGE),
+        Call::RemovePage(id) => pages(host, |m| m.remove_page(id), NO_PAGE),
         Call::Input(id, patch) => input(host, id, patch),
         Call::AddInput(new) => add_input(host, new),
         Call::RemoveInput(id) => remove_input(host, id),
@@ -70,7 +86,7 @@ pub(crate) fn change(host: &Host, call: &Call) -> Option<Result<Modules, String>
         Call::Background(id, patch) => background(host, id, patch),
         Call::RemoveBackground(id) => remove_background(host, id),
         Call::Paired(id, fields) => paired(host, id, fields.clone()),
-        Call::Config | Call::Driver(_) | Call::Ask(..) | Call::Targets { .. } => return None,
+        Call::Config | Call::Driver(_) | Call::Ask(..) | Call::Targets { .. } | Call::Try(_) => return None,
     })
 }
 
@@ -81,12 +97,51 @@ pub(crate) struct Config {
     addable: Vec<Kind>,
     global: Global,
     inputs: Vec<InputView>,
+    /// The user's own pages, and what their buttons can be for beside the inputs: apps and commands, by who has them, and lamps.
+    pages: Vec<OwnPage>,
+    actions: Vec<ActionView>,
+    lamps: Vec<Target>,
     /// What an input about to be made can have in its slots; the ones made have their own lists.
     new_input: NewInputChoices,
     /// The marks and colours an input can be given, as the remote's own pickers offer them.
     marks: Vec<MarkSection>,
     swatches: Vec<SwatchView>,
     backgrounds: BackgroundsView,
+}
+
+#[derive(Debug, Serialize)]
+struct ActionView {
+    driver: String,
+    name: String,
+    kind: TargetKind,
+}
+
+fn hex((r, g, b): (u8, u8, u8)) -> String {
+    format!("#{r:02X}{g:02X}{b:02X}")
+}
+
+/// How an app is shown while its icon is not known: its mark, if it has one, and whether there is a logo with its name written out.
+#[derive(Debug, Serialize)]
+pub(crate) struct AppLook {
+    name: &'static str,
+    path: &'static str,
+    /// The mark's, as `#RRGGBB`.
+    colour: String,
+    logo: bool,
+}
+
+pub(crate) fn app_looks(dir: &std::path::Path) -> Vec<AppLook> {
+    let look = |name| {
+        let mark = marks::app(name);
+        AppLook { name, path: mark.map_or("", |m| m.path), colour: hex(mark.map_or((255, 255, 255), |m| m.rgb)), logo: app_logo(dir, name).is_some() }
+    };
+    marks::app_names().map(look).collect()
+}
+
+/// The logo with the name written out, and what kind of file it is.
+pub(crate) fn app_logo(dir: &std::path::Path, app: &str) -> Option<(&'static str, Vec<u8>)> {
+    let fetched = || Some(("image/png", icons::kept(dir, &icons::wide_name(app)?)?));
+    marks::wordmark(app).map(|svg| ("image/svg+xml", svg.to_vec())).or_else(fetched)
 }
 
 #[derive(Debug, Serialize)]
@@ -478,10 +533,13 @@ pub(crate) fn config(host: &Host, known: &KnownTargets, version: &str) -> Config
         addable: addable(host).map(|s| Kind { kind: s.id, name: s.title(), icon: s.icon }).collect(),
         global: Global { driver: global_id, roles },
         inputs,
+        pages: m.pages.clone(),
+        actions: actions(host).into_iter().map(|(driver, kind)| ActionView { name: name_of(host, &driver), driver, kind }).collect(),
+        lamps: host.lights().into_iter().flatten().map(|l| Target { id: l.id, name: l.name }).collect(),
         new_input: NewInputChoices { remote_choices: choices(slot_drivers(host, Slot::Remote)), ui_choices: choices(slot_drivers(host, Slot::Ui)) },
         marks: mark_sections(m),
         backgrounds: backgrounds_view(host),
-        swatches: SWATCHES.iter().map(|s| SwatchView { id: s.id, name: s.name(), hex: format!("#{:02X}{:02X}{:02X}", s.rgb.0, s.rgb.1, s.rgb.2) }).collect(),
+        swatches: SWATCHES.iter().map(|s| SwatchView { id: s.id, name: s.name(), hex: hex(s.rgb) }).collect(),
     }
 }
 
@@ -625,6 +683,14 @@ fn background(host: &Host, id: &str, patch: &BackgroundPatch) -> Result<Modules,
     Ok(m)
 }
 
+const NO_PAGE: &str = "There is no such page any more";
+
+/// The setup with a page changed by `how`, which says whether it could be.
+fn pages(host: &Host, how: impl FnOnce(&mut Modules) -> bool, why_not: &str) -> Result<Modules, String> {
+    let mut m = host.modules().clone();
+    if how(&mut m) { Ok(m) } else { Err(why_not.into()) }
+}
+
 fn remove_background(host: &Host, id: &str) -> Result<Modules, String> {
     let mut m = host.modules().clone();
     if m.remove_background(id) { Ok(m) } else { Err("There is no such picture".into()) }
@@ -703,6 +769,41 @@ mod tests {
         assert_eq!(c["global"]["driver"], "fake-global");
         assert_eq!(c["global"]["roles"][3], json!({ "role": "voice", "label": "Voice", "target_kind": "pipeline", "bound": null, "providers": [] }));
         assert_eq!(c["global"]["roles"][2]["providers"], json!([{ "driver": "fake-pairable", "name": "Pairable" }]));
+    }
+
+    #[tokio::test]
+    async fn pages_are_made_changed_put_in_order_and_taken_away() {
+        let (mut host, _fakes) = host();
+        let mut does = |call: Call| {
+            let answer = change(&host, &call).expect("it changes something");
+            answer.map(|m| { host.apply(m); json_of(&host)["pages"].clone() })
+        };
+        does(Call::AddPage("Movie night".into())).unwrap();
+        let both = does(Call::AddPage("Music".into())).unwrap();
+        assert_eq!(both, json!([{ "id": "page-1", "name": "Movie night", "tiles": [] }, { "id": "page-2", "name": "Music", "tiles": [] }]));
+        assert!(does(Call::AddPage(" ".into())).is_err());
+        // As a browser sends it.
+        let page: OwnPage = serde_json::from_value(json!({ "id": "page-1", "name": "Films", "inputs": ["custom-1"], "tiles": [{ "does": "run", "driver": "fake-pairable", "target": "app.films", "name": "Films", "size": "half", "colour": "red" }, { "does": "volume" }] })).unwrap();
+        let changed = does(Call::Page(page.clone())).unwrap();
+        assert_eq!((&changed[0]["name"], &changed[0]["tiles"][0]["size"], &changed[0]["tiles"][1]["does"]), (&json!("Films"), &json!("half"), &json!("volume")));
+        let too_many = OwnPage { tiles: vec![page.tiles[1].clone(); TILES_AT_MOST + 1], ..page.clone() };
+        assert_eq!(does(Call::Page(too_many)), Err("A page has room for 48 buttons.".into()), "and none is left out without a word");
+        assert_eq!(does(Call::MovePage("page-2".into(), 0)).unwrap()[0]["name"], "Music");
+        assert_eq!(does(Call::RemovePage("page-2".into())).unwrap().as_array().unwrap().len(), 1);
+        for gone in [Call::Page(OwnPage { id: "page-2".into(), ..page }), Call::MovePage("page-2".into(), 0), Call::RemovePage("page-2".into())] {
+            assert_eq!(does(gone), Err(NO_PAGE.into()));
+        }
+        assert!(json_of(&host)["actions"].as_array().unwrap().contains(&json!({ "driver": "fake-pairable", "name": "Pairable", "kind": "app" })));
+    }
+
+    #[test]
+    fn an_app_has_its_logo_and_one_that_is_not_known_has_none() {
+        let dir = std::env::temp_dir().join("r3cui-no-icons");
+        let looks = app_looks(&dir);
+        let of = |name: &str| looks.iter().find(|l| l.name == name).map(|l| (l.logo, !l.path.is_empty()));
+        assert_eq!((of("Netflix"), of("Disney+"), of("ESPN"), of("Weatherbox")), (Some((true, true)), Some((true, false)), Some((false, false)), None), "one is fetched later");
+        assert_eq!(app_logo(&dir, "netflix").map(|(kind, svg)| (kind, svg.is_empty())), Some(("image/svg+xml", false)));
+        assert!(app_logo(&dir, "../../modules").is_none());
     }
 
     #[tokio::test]

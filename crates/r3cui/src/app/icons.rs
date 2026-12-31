@@ -5,8 +5,8 @@ use crate::app::session::data_dir;
 use crate::art::{app_icon, fetch_image, may_come, wide_logo, Pixels};
 use crate::view::{pages, ui};
 use crate::AppWindow;
-use host::{Host, Pin};
-use r3cui_sdk::api::{NoAnswer, Picture};
+use host::{Does, Host, Pin};
+use r3cui_sdk::api::{NoAnswer, Picture, TargetKind};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -39,14 +39,27 @@ impl Icons {
 
     /// Sees to it that the icons of the apps pinned for the box `on` get on the screen. Within a tokio runtime.
     pub(crate) fn want(&self, weak: &slint::Weak<AppWindow>, host: &Host, on: &str) {
-        for Pin { target, name } in host.modules().pins(on) {
-            if self.is_new(target) {
-                self.fetch(weak, target.clone(), host.app_icon(on, target), app_icon);
+        host.modules().pins(on).iter().for_each(|Pin { target, name }| self.want_one(weak, host, on, target, name));
+    }
+
+    /// The same for the apps on the user's own pages beside `input`, whichever box each is for.
+    pub(crate) fn want_on_pages(&self, weak: &slint::Weak<AppWindow>, host: &Host, input: &str) {
+        for tile in host.modules().pages_beside(input).flat_map(|p| &p.tiles) {
+            if let Does::Run { driver, target } = &tile.does {
+                if TargetKind::App.name_in(target).is_some() {
+                    self.want_one(weak, host, driver, target, &tile.name);
+                }
             }
-            if let Some(wide) = wide_name(name).filter(|wide| self.is_new(wide)) {
-                let address = marks::wide(name).map(lookup::channels::at);
-                self.fetch(weak, wide, Some(Box::pin(async move { Ok(address) })), wide_logo);
-            }
+        }
+    }
+
+    fn want_one(&self, weak: &slint::Weak<AppWindow>, host: &Host, on: &str, target: &str, name: &str) {
+        if self.is_new(target) {
+            self.fetch(weak, target.to_string(), host.app_icon(on, target), app_icon);
+        }
+        if let Some(wide) = wide_name(name).filter(|wide| self.is_new(wide)) {
+            let address = marks::wide(name).map(lookup::channels::at);
+            self.fetch(weak, wide, Some(Box::pin(async move { Ok(address) })), wide_logo);
         }
     }
 
@@ -122,6 +135,11 @@ fn keep(path: &Path, icon: &image::RgbaImage) -> std::io::Result<()> {
     let half = path.with_extension("tmp");
     std::fs::write(&half, png.get_ref())?;
     std::fs::rename(half, path)
+}
+
+/// The one that is kept, as a PNG file: an app's icon by its target, or its wide logo by `wide_name`.
+pub(crate) fn kept(dir: &Path, what: &str) -> Option<Vec<u8>> {
+    std::fs::read(file(dir, what)?).ok()
 }
 
 /// Only what an app can be called leads to a file.
