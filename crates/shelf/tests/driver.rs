@@ -275,6 +275,23 @@ async fn a_server_that_is_away_is_tried_again_and_one_that_wants_a_login_is_not(
 }
 
 #[tokio::test]
+async fn a_server_that_answers_again_is_there_again() {
+    let mut on = on(FakeServer::default()).await;
+    let mut status = on.driver.status();
+    {
+        // Who asks what plays hears nothing meanwhile: the lists alone have to tell.
+        let mut server = on.server.state();
+        (server.holds, server.fails) = (true, Some(Error::Unreachable("dns".into())));
+    }
+    on.ui.send(UiIntent::Focus(0));
+    on.ui.send(UiIntent::Select);
+    until(&mut status, |s| s.health == Health::Down).await;
+    on.server.state().fails = None;
+    on.films().await;
+    until(&mut status, |s| s.health == Health::Up).await;
+}
+
+#[tokio::test]
 async fn a_user_who_may_not_know_what_plays_can_still_start_titles() {
     let server = FakeServer::default();
     (server.state().secret, server.state().link) = (true, Some(Link::new("films://play/", Opens::Title)));

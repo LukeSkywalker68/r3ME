@@ -146,8 +146,9 @@ struct Listing {
 impl Listings {
     pub fn programmes(self) -> Vec<Programme> {
         let time = |t: &str| t.parse::<Time>().ok();
-        // Titles are packed, though not by everybody.
-        let title = |t: &str| base64::engine::general_purpose::STANDARD.decode(t).ok().and_then(|b| String::from_utf8(b).ok()).unwrap_or_else(|| t.into());
+        // Titles are packed, though not by everybody. Some plain ones can be unpacked too, such as "Film", but not to words.
+        let are_words = |t: &String| !t.chars().any(|c| c.is_control() && !c.is_whitespace());
+        let title = |t: &str| base64::engine::general_purpose::STANDARD.decode(t).ok().and_then(|b| String::from_utf8(b).ok()).filter(are_words).unwrap_or_else(|| t.into());
         self.epg_listings.iter().filter_map(|l| Some(Programme { title: title(&l.title).trim().into(), from: time(&l.start_timestamp)?, to: time(&l.stop_timestamp)? })).collect()
     }
 }
@@ -170,8 +171,8 @@ mod tests {
         let channels: Vec<Channel> = streams.into_iter().map(Channel::from).collect();
         assert_eq!(channels[0], Channel { name: "One".into(), logo: String::new(), guide: "77".into() });
         assert_eq!(channels[1].logo, "http://x/2.png");
-        let listings: Listings = serde_json::from_str(r#"{"epg_listings":[{"title":"UmFpbiBNYW4=","start_timestamp":"100","stop_timestamp":200},{"title":"Plain, not packed","start_timestamp":200,"stop_timestamp":300},{"title":"x"}]}"#).unwrap();
+        let listings: Listings = serde_json::from_str(r#"{"epg_listings":[{"title":"UmFpbiBNYW4=","start_timestamp":"100","stop_timestamp":200},{"title":"Plain, not packed","start_timestamp":200,"stop_timestamp":300},{"title":"Film","start_timestamp":300,"stop_timestamp":400},{"title":"x"}]}"#).unwrap();
         let titles: Vec<_> = listings.programmes().into_iter().map(|p| (p.title, p.from, p.to)).collect();
-        assert_eq!(titles, [("Rain Man".into(), 100, 200), ("Plain, not packed".to_string(), 200, 300)]);
+        assert_eq!(titles, [("Rain Man".into(), 100, 200), ("Plain, not packed".to_string(), 200, 300), ("Film".into(), 300, 400)]);
     }
 }

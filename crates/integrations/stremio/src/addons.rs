@@ -2,7 +2,7 @@
 //! none is ever logged: they go by name.
 
 use crate::wire::{Catalog, Manifest, Meta, Metas, One};
-use shelf::http::{escape, Http, Request, Result};
+use shelf::http::{escape, Error, Http, Request, Result};
 
 /// The catalogue Stremio and Nuvio start with, which knows films and series by IMDb's numbers.
 pub const CINEMETA: &str = "https://v3-cinemeta.strem.io/manifest.json";
@@ -44,7 +44,10 @@ impl Addon {
     async fn page(&self, http: &Http, catalog: &Catalog, extra: &str) -> Result<Vec<Meta>> {
         let (kind, id) = (escape(&catalog.kind), escape(&catalog.id));
         let extra = if extra.is_empty() { String::new() } else { format!("/{extra}") };
-        Ok(http.json::<Metas>(Request::get(format!("{}/catalog/{kind}/{id}{extra}.json", self.base))).await?.metas)
+        let answer = http.json::<Metas>(Request::get(format!("{}/catalog/{kind}/{id}{extra}.json", self.base))).await;
+        // It is the key in the add-on's own address that is refused, and not the user's account.
+        let answer = answer.map_err(|e| if e == Error::SignedOut { Error::Refused { status: 401, said: "This add-on refuses its key".into() } } else { e });
+        Ok(answer?.metas)
     }
 
     /// The first titles of a list.

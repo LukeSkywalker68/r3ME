@@ -7,6 +7,7 @@ use crate::driver::NUVIO;
 use crate::playing::best;
 use crate::wire::{larger, Catalog, Key, LibraryItem, Meta};
 use r3cui_sdk::api::{LinkBox, Links, Media, Showing, Spec};
+use r3cui_sdk::run::is_over;
 use shelf::browser::Kind;
 use shelf::http::{escape, with_query, Error, Http, Result};
 use shelf::said::Said;
@@ -15,7 +16,7 @@ use shelf::title::{home, season, seasons, tile, whole, Card, Contents, Place, Ti
 use shelf::words::count;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, SystemTime};
 use tokio::task::JoinSet;
 
 /// The lists of a Stremio account.
@@ -42,12 +43,12 @@ struct State {
     addons: RwLock<Arc<Vec<Addon>>>,
     library: RwLock<Arc<Vec<LibraryItem>>>,
     /// The first titles of each list, by its place among the add-ons'.
-    first: Mutex<BTreeMap<String, (Instant, Vec<Title>)>>,
+    first: Mutex<BTreeMap<String, (SystemTime, Vec<Title>)>>,
     links: Mutex<Option<Arc<dyn Links>>>,
     /// The boxes that are looked at, by their ids.
     looks: Mutex<BTreeMap<String, Showing>>,
     /// The title last sent to the TV from here.
-    sent: Mutex<Option<(Title, Instant)>>,
+    sent: Mutex<Option<(Title, SystemTime)>>,
     /// What a box said last, and which title that was.
     known: Mutex<Option<(Said, Title)>>,
 }
@@ -123,14 +124,14 @@ impl Apps {
     }
 
     async fn catalog_tile(&self, id: String, name: String) -> Option<Card> {
-        let kept = lock(&self.state.first).get(&id).filter(|(at, _)| at.elapsed() < LIST_OLD).map(|(_, titles)| titles.clone());
+        let kept = lock(&self.state.first).get(&id).filter(|(at, _)| !is_over(*at, LIST_OLD)).map(|(_, titles)| titles.clone());
         let (addon, catalog) = self.catalog(&id).ok()?;
         let titles = match kept {
             Some(titles) => titles,
             None => {
                 let found = addon.first(&self.http, &catalog).await.map_err(|e| tracing::debug!("{}, {name}: {e}", addon.manifest.name)).ok()?;
                 let titles: Vec<Title> = found.iter().take(shelf::title::SCENES).map(Meta::title).collect();
-                lock(&self.state.first).insert(id.clone(), (Instant::now(), titles.clone()));
+                lock(&self.state.first).insert(id.clone(), (SystemTime::now(), titles.clone()));
                 titles
             }
         };
@@ -161,7 +162,7 @@ impl Apps {
 
     /// Which title it is that a box says plays.
     async fn identify(&self, said: Said, is_named: bool) -> Title {
-        let sent = lock(&self.state.sent).clone().filter(|(title, at)| at.elapsed() < SENT_FOR && (!is_named || said.is(title)));
+        let sent = lock(&self.state.sent).clone().filter(|(title, at)| !is_over(*at, SENT_FOR) && (!is_named || said.is(title)));
         if let Some((title, _)) = sent {
             return title;
         }
@@ -364,7 +365,7 @@ impl Server for Apps {
         let Some((title, key)) = title.and_then(|t| Some((t, Key::read(&t.id)?))) else {
             return Link::new(if is_nuvio { "nuvio://open" } else { "stremio:///board" }, Opens::App);
         };
-        *lock(&self.state.sent) = Some((title.clone(), Instant::now()));
+        *lock(&self.state.sent) = Some((title.clone(), SystemTime::now()));
         // Both apps show the title, and Stremio plays it if it has something it played it from before.
         let address = if is_nuvio { with_query("nuvio://meta", &[("type", &key.kind), ("id", &key.id)]) } else { format!("stremio:///detail/{}/{}/{}?autoPlay=true", escape(&key.kind), escape(&key.id), escape(&key.video)) };
         Link::new(address, Opens::Page)

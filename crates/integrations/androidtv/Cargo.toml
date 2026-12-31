@@ -23,6 +23,9 @@ serde_json.workspace = true
 tracing.workspace = true
 thiserror = "2"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+socket2 = { version = "0.6", features = ["all"] }
+
 [dev-dependencies]
 androidtv = { path = ".", features = ["testing"] }
 r3cui-sdk = { path = "../../sdk", features = ["testing"] }

@@ -35,6 +35,7 @@ use crate::view::software::show as show_software;
 use crate::view::{finish_join, flash_volume, render, set_poster_accent, set_status, show_settings, show_tracks, show_volume_going, ui};
 use coreapi::{CoreEvent, SystemCommand};
 use r3cui_sdk::api::{Health, Media, PairError, Pairer, Progress, Song, Stage, Status, UiIntent, VolumeIntent};
+use host::config::BAD_FILE;
 use host::{Elsewhere, Host, Input, KnownTargets, Modules, Role, Store};
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -360,6 +361,10 @@ fn first_modules(store: &Store) -> Modules {
         }
         Err(e) => {
             tracing::error!("{e}: starting with no drivers");
+            match store.keep_copy() {
+                Ok(()) => tracing::warn!("what was set up is kept as {BAD_FILE}"),
+                Err(e) => tracing::error!("{}: {e}", store.path.display()),
+            }
             Modules::default()
         }
     }
@@ -1336,6 +1341,18 @@ async fn next_bridge(bridge: &mut Option<r3cui_bridge::link::Link>) -> Option<r3
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_setup_that_cannot_be_read_is_kept_when_another_is_saved() {
+        let dir = std::env::temp_dir().join(format!("r3cui-bad-setup-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::new(&dir, None);
+        std::fs::write(&store.path, r#"{ "drivers": { "shield": { "typ"#).unwrap();
+        assert_eq!(first_modules(&store), Modules::default());
+        store.save(&Modules::default()).unwrap();
+        assert!(std::fs::read_to_string(dir.join(BAD_FILE)).unwrap().contains("shield"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn another_song_is_another_picture_only_while_it_brings_none() {

@@ -335,10 +335,14 @@ struct Talk {
 impl Talk {
     async fn run(mut self, who: Who, mut messages: mpsc::Receiver<Value>, mut orders: mpsc::UnboundedReceiver<Order>, let_in: oneshot::Sender<Hello>) {
         let mut let_in = Some(let_in);
+        let mut last_heard = Instant::now();
         loop {
             let done = tokio::select! {
-                message = tokio::time::timeout(SILENCE, messages.recv()) => match message {
-                    Ok(Some(message)) => self.heard(&message, &who, &mut let_in).await,
+                message = tokio::time::timeout_at(last_heard + SILENCE, messages.recv()) => match message {
+                    Ok(Some(message)) => {
+                        last_heard = Instant::now();
+                        self.heard(&message, &who, &mut let_in).await
+                    }
                     Ok(None) | Err(_) => return,
                 },
                 order = orders.recv() => match order {
@@ -466,5 +470,29 @@ mod tests {
         let mut frames = Frames::default();
         frames.push(&(LARGEST as u32 + 1).to_be_bytes());
         assert!(frames.next().is_err());
+    }
+
+    #[tokio::test]
+    async fn a_tv_that_says_nothing_any_more_is_gone_however_much_it_is_told() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let found = Found { name: "TV".into(), at: listener.local_addr().unwrap(), transport: Transport::Plain, server: String::new(), identity: "home".into(), playing: false };
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            for said in [json!({ "type": "hello", "hello": { "serverIdentity": "home" } }), json!({ "type": "state", "state": {} })] {
+                let said = said.to_string();
+                stream.write_all(&[&(said.len() as u32).to_be_bytes()[..], said.as_bytes()].concat()).await.unwrap();
+            }
+            // The power goes: the connection stays as it is.
+            std::future::pending::<()>().await;
+        });
+        let tv = connect(&found, &Who { identity: "home".into(), ..Who::default() }).await.unwrap();
+        tokio::time::pause();
+        for _ in 0..10 {
+            if !tv.say("nudge", "nudge", json!({})) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+        panic!("twenty seconds without a word, and it still counts as there");
     }
 }

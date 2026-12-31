@@ -8,6 +8,7 @@ use crate::xtream::WRONG;
 use crate::{same_name, Channel};
 use lookup::channels::{countries, search, Logo, Search};
 use r3cui_sdk::api::*;
+use r3cui_sdk::run::is_over;
 use r3cui_sdk::spot::Spot;
 use r3cui_sdk::DriverEntry;
 use shelf::http::Error;
@@ -68,6 +69,8 @@ const LOOKED_FOR: Duration = Duration::from_secs(60);
 const LIST_OLD: Duration = Duration::from_secs(6 * 3600);
 /// A guide that knew nothing of a channel is not asked again before this.
 const GUIDE_OLD: Duration = Duration::from_secs(15 * 60);
+/// A file that still knows something is read again after this long: it is kept for the next twelve hours alone.
+const GUIDE_AGAIN: Duration = Duration::from_secs(6 * 3600);
 /// So many channels around the highlighted one have what is on ready, and so many are asked for at a time.
 const NEAR: usize = 9;
 const AT_ONCE: usize = 3;
@@ -115,7 +118,7 @@ impl LiveTv {
         if let Some(setup) = setup {
             let (done, answers) = mpsc::unbounded_channel();
             let follows = setup.group.is_none();
-            let brain = Brain { follows, last: last_tx, said: None, sought: None, sure: None, stranger: None, sent: None, reading_guide: false, guide_id: 0, source: Source::new(setup), links: links.clone(), done, stage, status: status_tx, groups: groups_tx, country: entry.text(field::COUNTRY).filter(|c| !c.is_empty()), own_logos: entry.flag(field::OWN_LOGOS), logos: Vec::new(), search: None, list: None, list_id: 0, revision: 0, read_at: None, tries: 0, guide: Guide::default(), asked: HashMap::new(), asking: 0, guide_at: None, shown: false, browse: false, looks: false, look: None, on: None, known: None, is_iptvx: false, used: None, focus: 0, moved: false, way: Way::default(), notice: None };
+            let brain = Brain { follows, last: last_tx, said: None, sought: None, sure: None, stranger: None, sent: None, reading_guide: false, guide_id: 0, source: Source::new(setup), links: links.clone(), done, stage, status: status_tx, groups: groups_tx, country: entry.text(field::COUNTRY).filter(|c| !c.is_empty()), own_logos: entry.flag(field::OWN_LOGOS), logos: Vec::new(), search: None, list: None, list_id: 0, revision: 0, read_at: None, again: None, tries: 0, guide: Guide::default(), asked: HashMap::new(), asking: 0, guide_at: None, shown: false, browse: false, looks: false, look: None, on: None, known: None, is_iptvx: false, used: None, focus: 0, moved: false, way: Way::default(), notice: None };
             tokio::spawn(brain.run(keys, intents, answers, news));
         }
         Self { status, remote, ui, groups, last, links, linked }
@@ -169,7 +172,6 @@ enum Done {
     List(Result<Channels, Error>),
     /// The same list, with the channels of all groups.
     Whole(Result<Channels, Error>),
-    Again,
     /// Each with the number of the guide it is for.
     Guide(u64, Result<Guide, Error>),
     Programmes(u64, String, Result<Vec<Programme>, Error>),
@@ -241,7 +243,9 @@ struct Brain {
     list: Option<Arc<Channels>>,
     list_id: u64,
     revision: u64,
-    read_at: Option<Instant>,
+    read_at: Option<SystemTime>,
+    /// When a list that did not come is asked for again.
+    again: Option<Instant>,
     tries: u32,
     guide: Guide,
     /// Which guide is waited for: one that was asked for before the list was another is not.
@@ -249,9 +253,9 @@ struct Brain {
     /// A file is being read, whichever list that is for. It may be long: one at a time.
     reading_guide: bool,
     /// The channels asked about one by one, and when.
-    asked: HashMap<String, Instant>,
+    asked: HashMap<String, SystemTime>,
     asking: usize,
-    guide_at: Option<Instant>,
+    guide_at: Option<SystemTime>,
     shown: bool,
     browse: bool,
     looks: bool,
@@ -289,6 +293,17 @@ fn status_of(e: &Error) -> Status {
         Error::Refused { status: 429, .. } => Status::with(Health::Down, "Too many attempts. It is tried again in a while"),
         e => Status::with(Health::Down, e.to_string()),
     }
+}
+
+/// Whether a guide file that was read `at` is to be read again. That it `knows` what is on may be by one channel alone.
+fn is_to_be_read(at: Option<SystemTime>, knows: bool) -> bool {
+    at.is_none_or(|at| is_over(at, if knows { GUIDE_AGAIN } else { GUIDE_OLD }))
+}
+
+/// When something would have been read that would be `old` in a minute: it did not come, as the net may not be there yet when the
+/// remote wakes up.
+fn old_soon(old: Duration) -> SystemTime {
+    SystemTime::now() - (old - LOOKED_FOR)
 }
 
 /// When to ask again after this, the `tries`th time in a row.
@@ -359,18 +374,10 @@ impl Brain {
         self.list.as_ref().map(|l| l.channels.as_slice()).unwrap_or_default()
     }
 
-    fn after(&self, wait: Duration, then: Done) {
-        let done = self.done.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(wait).await;
-            let _ = done.send(then);
-        });
-    }
-
     // The list and the guide.
 
     fn read(&mut self) {
-        self.read_at = Some(Instant::now());
+        (self.read_at, self.again) = (Some(SystemTime::now()), None);
         let (source, done) = (self.source.clone(), self.done.clone());
         tokio::spawn(async move {
             let list = source.channels().await;
@@ -392,12 +399,12 @@ impl Brain {
                     let status = if e.is_nobody() { Status::with(Health::Down, self.source.nobody()) } else { status_of(&e) };
                     self.status.send_replace(status);
                 }
-                self.after(again_in(&e, self.tries), Done::Again);
+                self.again = Some(Instant::now() + again_in(&e, self.tries));
                 self.tries += 1;
                 return;
             }
         };
-        self.tries = 0;
+        (self.tries, self.again) = (0, None);
         // The channels of the other groups are still on their way: until then those from before do.
         if list.has_more() && self.list.as_ref().is_some_and(|was| was.has_all()) {
             return;
@@ -509,11 +516,10 @@ impl Brain {
     /// Finds out what is on, while somebody looks: all at once from a file, or else for the channels near the highlight.
     fn ask(&mut self) {
         let Some(list) = self.list.clone().filter(|_| self.shown) else { return };
-        let is_old = |at: Option<&Instant>| at.is_none_or(|at| at.elapsed() > GUIDE_OLD);
         let now = now();
         if !list.one_by_one {
-            if !self.reading_guide && !self.guide.knows(now) && is_old(self.guide_at.as_ref()) {
-                (self.guide_at, self.reading_guide) = (Some(Instant::now()), true);
+            if !self.reading_guide && is_to_be_read(self.guide_at, self.guide.knows(now)) {
+                (self.guide_at, self.reading_guide) = (Some(SystemTime::now()), true);
                 let (source, done, id) = (self.source.clone(), self.done.clone(), self.guide_id);
                 tokio::spawn(async move { drop(done.send(Done::Guide(id, source.guide(&list, now).await.unwrap_or_else(|| Ok(Guide::default()))))) });
             }
@@ -527,10 +533,10 @@ impl Brain {
             if self.asking >= AT_ONCE {
                 return;
             }
-            if id.is_empty() || self.guide.at(id, now).0.is_some() || !is_old(self.asked.get(id)) {
+            if id.is_empty() || self.guide.at(id, now).0.is_some() || self.asked.get(id).is_some_and(|at| !is_over(*at, GUIDE_OLD)) {
                 continue;
             }
-            self.asked.insert(id.clone(), Instant::now());
+            self.asked.insert(id.clone(), SystemTime::now());
             self.asking += 1;
             let (source, done, id, of) = (self.source.clone(), self.done.clone(), id.clone(), self.guide_id);
             tokio::spawn(async move {
@@ -739,7 +745,7 @@ impl Brain {
                         Some(_) => LIST_OLD,
                         None => LOOKED_FOR,
                     };
-                    if self.read_at.is_some_and(|at| at.elapsed() > old) {
+                    if self.read_at.is_some_and(|at| is_over(at, old)) {
                         self.read();
                     }
                 }
@@ -767,7 +773,6 @@ impl Brain {
             Done::Whole(Err(e)) => {
                 tracing::info!("livetv: the channels of all groups did not come: {e}");
             }
-            Done::Again => self.read(),
             Done::Logos(id, logos) if id == self.list_id => self.logos = logos,
             Done::Logos(..) => {}
             Done::Stranger(names, logos) => {
@@ -781,15 +786,27 @@ impl Brain {
                 match guide {
                     // The list is another one since, and is asked for its own next.
                     _ if id != self.guide_id => {}
-                    Ok(guide) => self.guide = guide,
-                    Err(e) => tracing::warn!("livetv guide: {e}"),
+                    Ok(guide) if guide.knows(now()) || !self.guide.knows(now()) => self.guide = guide,
+                    // The one from before still knows more.
+                    Ok(_) => {}
+                    Err(e) => {
+                        tracing::warn!("livetv guide: {e}");
+                        if matches!(e, Error::Unreachable(_)) {
+                            self.guide_at = Some(old_soon(if self.guide.knows(now()) { GUIDE_AGAIN } else { GUIDE_OLD }));
+                        }
+                    }
                 }
             }
             Done::Programmes(_, id, programmes) => {
                 self.asking = self.asking.saturating_sub(1);
                 match programmes {
                     Ok(programmes) => self.guide.put(&id, programmes),
-                    Err(e) => tracing::debug!("livetv guide of {id}: {e}"),
+                    Err(e) => {
+                        tracing::debug!("livetv guide of {id}: {e}");
+                        if matches!(e, Error::Unreachable(_)) {
+                            self.asked.insert(id, old_soon(GUIDE_OLD));
+                        }
+                    }
                 }
             }
             Done::Told(id, went) => {
@@ -806,12 +823,15 @@ impl Brain {
         let guide = guide.map(|t| at + Duration::from_secs((t - now()).clamp(1, 60) as u64));
         // The bars go on.
         let bars = self.shown.then(|| at + Duration::from_secs(60));
-        let others = [guide, bars, self.notice.as_ref().map(|n| n.1), self.way.due(self.tv())];
+        let others = [guide, bars, self.notice.as_ref().map(|n| n.1), self.way.due(self.tv()), self.again];
         others.into_iter().flatten().min().unwrap_or(at + Duration::from_secs(3600))
     }
 
     fn time_passes(&mut self) {
         self.notice.take_if(|n| n.1 <= Instant::now());
+        if self.again.is_some_and(|at| at <= Instant::now()) {
+            self.read();
+        }
     }
 
     // What there is to see.
@@ -891,7 +911,7 @@ impl Brain {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{server, FakeBox};
+    use crate::testing::{server, server_saying, FakeBox};
     use crate::way::{GATHER, NUMBER_ENDS, SETTLES};
     use r3cui_sdk::testing::{entry, until};
 
@@ -1253,6 +1273,27 @@ mod tests {
         until(&mut ui.view.clone(), |s| poster(s) == Some(format!("{at}/united-states/quartz-us.png"))).await;
         let tv = LiveTv::start(&DriverEntry::new(SPEC.id));
         assert!(tv.targets(TargetKind::Country).await.contains(&Target { id: "Philippines".into(), name: "Philippines".into() }));
+    }
+
+    #[test]
+    fn a_guide_is_read_again_before_its_hours_are_over_even_if_one_channel_is_on_all_night() {
+        let ago = |hours: u64| SystemTime::now().checked_sub(Duration::from_secs(hours * 3600));
+        assert!(is_to_be_read(None, false) && is_to_be_read(ago(7), true) && is_to_be_read(ago(1), false));
+        assert!(!is_to_be_read(ago(5), true) && !is_to_be_read(ago(0), false));
+        // One that did not come is asked for again, though not at once.
+        for (old, knows) in [(GUIDE_AGAIN, true), (GUIDE_OLD, false)] {
+            assert!(!is_to_be_read(Some(old_soon(old)), knows) && is_to_be_read(Some(old_soon(old) - 2 * LOOKED_FOR), knows));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_list_that_did_not_come_is_asked_for_again() {
+        let (address, asked) = server_saying(vec![("/", 503, Vec::new())]).await;
+        let tv = LiveTv::start(&entry(&SPEC, &[(field::ADDRESS, &format!("{address}/list"))]));
+        until(&mut tv.status(), |s| s.health == Health::Down).await;
+        let before = asked.lock().unwrap().len();
+        tokio::time::sleep(RETRY + Duration::from_secs(1)).await;
+        assert!(asked.lock().unwrap().len() > before);
     }
 
     #[test]

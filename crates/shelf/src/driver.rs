@@ -12,10 +12,11 @@ use crate::play::{News, Play, Started};
 use crate::server::{alike, Command, Player, Playing, Server, Stream};
 use crate::title::{Card, Contents, Open, Place, What};
 use r3cui_sdk::api::*;
+use r3cui_sdk::run::is_over;
 use r3cui_sdk::spot::Spot;
 use r3cui_sdk::DriverEntry;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::{mpsc, watch};
 
 /// How long a notice stays up.
@@ -291,7 +292,7 @@ struct Brain<S> {
     starting: Option<Starting>,
     /// The title that a touch would put in the place of what plays, and until when a second one does.
     asked: Option<(String, Instant)>,
-    home_at: Option<Instant>,
+    home_at: Option<SystemTime>,
     signed_at: Instant,
     keys_until: Option<(Instant, Busy)>,
     /// When the user went to this input before the server had answered.
@@ -498,7 +499,7 @@ impl<S: Server> Brain<S> {
             UiIntent::Shown(yes) => {
                 self.shown = yes;
                 self.play.follower.shown(yes && self.connected);
-                if yes && self.home_at.is_some_and(|t| t.elapsed() > HOME_OLD) {
+                if yes && self.home_at.is_some_and(|t| is_over(t, HOME_OLD)) {
                     self.reload_home();
                 }
             }
@@ -589,7 +590,7 @@ impl<S: Server> Brain<S> {
     fn done(&mut self, done: Done) {
         match done {
             Done::Connected(Ok(home), _) => {
-                (self.connected, self.home_at) = (true, Some(Instant::now()));
+                (self.connected, self.home_at) = (true, Some(SystemTime::now()));
                 self.status.send_replace(Status::new(Health::Up));
                 self.browser.enter(Place::Home, home);
                 self.play.follower.shown(self.shown);
@@ -603,13 +604,19 @@ impl<S: Server> Brain<S> {
                 tracing::info!("{}: {e}{}", self.id(), if again { "; trying again" } else { "" });
                 self.status.send_replace(status_of(&e));
             }
-            Done::Home(Ok(home)) => self.browser.renew_home(home),
+            Done::Home(Ok(home)) => {
+                self.heard(Heard::Well);
+                self.browser.renew_home(home);
+            }
             Done::Home(Err(e)) => self.failed(&e),
             Done::Opened(ticket, _) if self.opening != Some(ticket) => {}
             Done::Opened(_, answer) => {
                 (self.opening, self.notice) = (None, None);
                 match answer {
-                    Ok((place, contents)) => self.enter(place, contents),
+                    Ok((place, contents)) => {
+                        self.heard(Heard::Well);
+                        self.enter(place, contents);
+                    }
                     Err(e) => {
                         self.failed(&e);
                         self.say(e.to_string(), false);
@@ -617,8 +624,11 @@ impl<S: Server> Brain<S> {
                 }
             }
             Done::Part(want, answer) => {
-                let cards = answer.map_err(|e| self.failed(&e)).ok();
-                self.browser.arrived(want.list, want.offset, cards);
+                match &answer {
+                    Ok(_) => self.heard(Heard::Well),
+                    Err(e) => self.failed(e),
+                }
+                self.browser.arrived(want.list, want.offset, answer.ok());
             }
             Done::Letters(list, runs) => self.browser.lettered(list, runs),
             Done::Viewers(all) => self.known = all,
@@ -712,7 +722,7 @@ impl<S: Server> Brain<S> {
         if self.known.is_empty() {
             self.ask_who();
         }
-        self.home_at = Some(Instant::now());
+        self.home_at = Some(SystemTime::now());
         let server = self.play.server.clone();
         self.beside(async move { Done::Home(server.home().await) });
     }

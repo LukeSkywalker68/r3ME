@@ -14,10 +14,11 @@ use crate::signin::SignIn;
 use crate::wire::{Account, Device, Identity, Item, Page, PinCheck, Profile, Version, Whose};
 use crate::{catalog, entry, labels};
 use r3cui_sdk::api::*;
+use r3cui_sdk::run::is_over;
 use r3cui_sdk::spot::Spot;
 use r3cui_sdk::DriverEntry;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::{mpsc, watch};
 
 pub mod field {
@@ -126,7 +127,7 @@ impl Silo {
             choice: Choice { set: setup.text(field::TV), seen: setup.text(field::SEEN).and_then(|t| Spot::read(&t)), viewer: setup.text(VIEWER), ..Choice::default() },
             who,
             signing_on: false,
-            offer_at: Instant::now(),
+            offer_at: SystemTime::now(),
             done,
             stage,
             status: status_tx,
@@ -145,7 +146,7 @@ impl Silo {
             starting: None,
             asked: None,
             home_at: None,
-            links_at: Instant::now(),
+            links_at: SystemTime::now(),
             keys_until: None,
             last: None,
             waking_until: None,
@@ -276,7 +277,7 @@ struct Brain {
     who: Arc<Who>,
     /// Under way: picking the profile and reading the first list.
     signing_on: bool,
-    offer_at: Instant,
+    offer_at: SystemTime,
     done: mpsc::UnboundedSender<Done>,
     stage: watch::Sender<Stage>,
     status: watch::Sender<Status>,
@@ -302,8 +303,8 @@ struct Brain {
     starting: Option<Starting>,
     /// The title that a touch would put in the place of what plays, and until when a second one does.
     asked: Option<(String, Instant)>,
-    home_at: Option<Instant>,
-    links_at: Instant,
+    home_at: Option<SystemTime>,
+    links_at: SystemTime,
     keys_until: Option<(Instant, shelf::need::Busy)>,
     /// What played when that was last known, and until when it stands for what plays now.
     last: Option<Now>,
@@ -637,7 +638,7 @@ impl Brain {
             }
             Done::Connected(Ok(home), _) => {
                 self.signing_on = false;
-                (self.connected, self.home_at, self.links_at) = (true, Some(Instant::now()), Instant::now());
+                (self.connected, self.home_at, self.links_at) = (true, Some(SystemTime::now()), SystemTime::now());
                 self.status.send_replace(Status::new(Health::Up));
                 self.browser.enter(Place::Home, home);
                 self.follow();
@@ -653,7 +654,10 @@ impl Brain {
                 tracing::info!("silo: {}{}", status.word(), if again { "; trying again" } else { "" });
                 self.status.send_replace(status);
             }
-            Done::Home(Ok(home)) => self.browser.renew_home(home),
+            Done::Home(Ok(home)) => {
+                self.linked(Link::Up);
+                self.browser.renew_home(home);
+            }
             Done::Home(Err(e)) => self.failed(&e),
             Done::Opened(ticket, _) if self.opening.as_ref().is_none_or(|(id, _)| *id != ticket) => {}
             // It is opened once the PIN has been proved again.
@@ -661,7 +665,10 @@ impl Brain {
             Done::Opened(_, answer) => {
                 (self.opening, self.notice) = (None, None);
                 match answer {
-                    Ok((place, contents)) => self.browser.enter(place, contents),
+                    Ok((place, contents)) => {
+                        self.linked(Link::Up);
+                        self.browser.enter(place, contents);
+                    }
                     Err(e) => {
                         self.failed(&e);
                         self.say(e.to_string(), false);
@@ -669,8 +676,11 @@ impl Brain {
                 }
             }
             Done::Part(want, answer) => {
-                let cards = answer.map_err(|e| self.failed(&e)).ok();
-                self.browser.arrived(want.list, want.offset, cards);
+                match &answer {
+                    Ok(_) => self.linked(Link::Up),
+                    Err(e) => self.failed(e),
+                }
+                self.browser.arrived(want.list, want.offset, answer.ok());
             }
             Done::Details(id, answer) => {
                 if self.details.as_ref().is_some_and(|(shown, _)| *shown == id) {
@@ -740,22 +750,22 @@ impl Brain {
     }
 
     fn refresh(&mut self) {
-        if self.offer_at.elapsed() > OFFER_OLD {
-            self.offer_at = Instant::now();
+        if is_over(self.offer_at, OFFER_OLD) {
+            self.offer_at = SystemTime::now();
             let api = self.player.api.clone();
             self.beside(async move { Done::Looked(api.look().await) });
         }
-        if self.links_at.elapsed() > LINKS_OLD {
-            self.links_at = Instant::now();
+        if is_over(self.links_at, LINKS_OLD) {
+            self.links_at = SystemTime::now();
             self.browser.stale();
         }
-        if self.home_at.is_some_and(|t| t.elapsed() > HOME_OLD) {
+        if self.home_at.is_some_and(|t| is_over(t, HOME_OLD)) {
             self.reload_home();
         }
     }
 
     fn reload_home(&mut self) {
-        self.home_at = Some(Instant::now());
+        self.home_at = Some(SystemTime::now());
         let api = self.player.api.clone();
         self.beside(async move { Done::Home(catalog::home(&api).await) });
     }
@@ -1056,7 +1066,7 @@ impl Brain {
             if session.is_empty() {
                 // What was just watched shows as such where it is on the wall.
                 self.browser.stale();
-                self.home_at = self.home_at.map(|_| Instant::now());
+                self.home_at = self.home_at.map(|_| SystemTime::now());
                 if self.shown {
                     self.reload_home();
                 }

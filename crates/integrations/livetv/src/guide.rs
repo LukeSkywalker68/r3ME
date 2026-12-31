@@ -120,6 +120,10 @@ pub fn read(from: &mut dyn Read, wanted: &HashSet<String>, now: Time) -> Result<
         if current.is_some() || raw.windows(10).any(|w| w == b"<programme") {
             let piece = String::from_utf8_lossy(&raw);
             let (before, tag) = piece.rfind('<').map_or((piece.as_ref(), ""), |at| piece.split_at(at));
+            // A title may have a `>` of its own, as `<![CDATA[News]]>` has: it goes on up to its end.
+            if in_title && !tag.starts_with("</title") && !tag.starts_with("</programme") {
+                continue;
+            }
             if tag.starts_with("<programme") {
                 let channel = attribute(tag, "channel").map(plain).unwrap_or_default();
                 let times = attribute(tag, "start").and_then(time).zip(attribute(tag, "stop").and_then(time));
@@ -129,6 +133,7 @@ pub fn read(from: &mut dyn Read, wanted: &HashSet<String>, now: Time) -> Result<
                 if let Some((channel, programme)) = current.take() {
                     all.entry(channel).or_default().push(programme);
                 }
+                in_title = false;
             } else if tag.starts_with("<title") {
                 in_title = !tag.ends_with("/>");
             } else if tag.starts_with("</title") {
@@ -188,5 +193,17 @@ mod tests {
         assert!(guide.knows(now) && !guide.knows(now + 7 * 3600));
         assert_eq!(guide.next_change(["one", "none"].into_iter(), now), time("20261229143000"));
         assert_eq!(read(&mut "<html>no".as_bytes(), &HashSet::new(), now).unwrap(), Guide::default());
+    }
+
+    #[test]
+    fn a_title_goes_on_up_to_its_end() {
+        let now = time("20261229133000").unwrap();
+        for (title, shown) in [("<![CDATA[Law & Order]]>", Some("Law & Order")), ("A > B", Some("A > B")), ("<![CDATA[A > B]]>", Some("A > B")), ("<i>News</i>", Some("<i>News</i>")), ("", None)] {
+            // One before it whose title has no end takes nothing from it.
+            let broken = r#"<programme start="20261229120000" stop="20261229140000" channel="two"><title>Broken</programme>"#;
+            let file = format!(r#"<tv>{broken}<programme start="20261229130000" stop="20261229143000" channel="one"><title>{title}</title><desc>x</desc></programme></tv>"#);
+            let guide = read(&mut file.as_bytes(), &HashSet::from(["one".to_string(), "two".into()]), now).unwrap();
+            assert_eq!(guide.at("one", now).0.map(|p| p.title.as_str()), shown, "{title}");
+        }
     }
 }

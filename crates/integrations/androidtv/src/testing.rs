@@ -19,7 +19,7 @@ use rustls::pki_types::{CertificateDer, UnixTime};
 use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
 use rustls::{CertificateError, DigitallySignedStruct, DistinguishedName, ServerConfig, SignatureScheme};
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use tokio::net::TcpListener;
@@ -103,6 +103,7 @@ struct Shared {
     cast_sessions: AtomicUsize,
     cast_senders: AtomicUsize,
     seeks: Mutex<Vec<f64>>,
+    cast_is_mute: AtomicBool,
     ping_every: Duration,
 }
 
@@ -139,6 +140,7 @@ impl FakeTv {
             cast_sessions: AtomicUsize::new(0),
             cast_senders: AtomicUsize::new(0),
             seeks: Mutex::default(),
+            cast_is_mute: AtomicBool::new(false),
             ping_every: options.ping_every,
         });
         let remote = TcpListener::bind(&options.remote_addr).await.expect("bind the fake TV's remote port");
@@ -242,6 +244,11 @@ impl FakeTv {
     /// Senders connected to the Cast port now.
     pub fn cast_senders(&self) -> usize {
         self.shared.cast_senders.load(Ordering::SeqCst)
+    }
+
+    /// The Cast port answers no ping from here on, though its connections stay open: as a box that lost its power.
+    pub fn mute_cast(&self) {
+        self.shared.cast_is_mute.store(true, Ordering::SeqCst);
     }
 
     fn closed(&self, app: Option<CastApp>) {
@@ -460,6 +467,7 @@ impl<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin> CastSender<'_, S> 
             (namespace::CONNECTION, kind::CLOSE) => {
                 self.open.remove(&message.destination_id);
             }
+            (namespace::HEARTBEAT, kind::PING) if self.shared.cast_is_mute.load(Ordering::SeqCst) => {}
             (namespace::HEARTBEAT, kind::PING) => self.say(cast::RECEIVER, namespace::HEARTBEAT, serde_json::json!({ "type": kind::PONG })).await?,
             (namespace::RECEIVER, kind::GET_STATUS) if self.open.contains(cast::RECEIVER) => self.receiver_status(request).await?,
             (namespace::MEDIA, kind::GET_STATUS) if self.open.contains(&message.destination_id) => self.media_status(request, true).await?,

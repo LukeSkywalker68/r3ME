@@ -3,6 +3,23 @@
 R3ME, the Remote 3 Media Edition, began on 27 December 2026 as a fork of [r3cui](https://github.com/jackhric/r3cui) by jackhric, from its version 0.7.0. This is what changed since then.
 What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
+## 0.23.1 (31 December 2026)
+
+Ten faults found by going through the whole app.
+
+### Fixed
+
+- **Home Assistant:** An aircon or a lamp that was just told something, as the connection was lost, kept the remote busy without a pause and used up its battery.
+- **Setup:** A setup file that cannot be read is kept as `modules.json.bad`. The next change wrote over it before. It is also safer when the battery runs out while it is saved.
+- **Share logs:** The names of your servers in web addresses are taken out too, as is the name of a Plex server.
+- **Android TV and Silo at home:** A connection that was lost unnoticed is noticed after some seconds. Pressing keys, or having Now Playing open, put that off again and again.
+- **Live TV:** Programme titles written as `<![CDATA[…]]>`, or with a `>` in them, are shown. Short titles of servers that do not pack them are no longer garbled.
+- **Live TV:** The guide of a playlist is read again every six hours. One long programme could keep all the other channels blank for hours.
+- **Live TV:** A list that did not come is asked for again once at a time. Each look at the screen started one more row of attempts.
+- **After sleep:** Lists, links and programmes from before the remote slept are renewed. They counted as new, as the clock they went by stood still. An Eversolo that was switched off meanwhile can be switched on at once.
+- **Libraries:** Stremio, Nuvio, Plex, Jellyfin, Emby and Silo no longer say that they cannot be reached once they answer again.
+- **Stremio:** An add-on that refuses its key no longer counts as being signed out of Stremio.
+
 ## 0.23.0 (31 December 2026)
 
 Activities show what plays in them, and the apps have their official logos.

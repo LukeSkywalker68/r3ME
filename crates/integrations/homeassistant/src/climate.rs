@@ -79,7 +79,9 @@ impl Asked {
         known
     }
 
-    fn next_end(&self) -> Option<Instant> {
+    /// When the next of these is over. Those that are go here too: while Home Assistant is away, `over` is not asked.
+    fn next_end(&mut self) -> Option<Instant> {
+        self.0.retain(|_, (_, since)| since.elapsed() < STANDS);
         self.0.values().map(|(_, since)| *since + STANDS).min()
     }
 }
@@ -232,5 +234,10 @@ mod tests {
         assert_eq!(asked.over(known()).target, Some(22.0));
         assert_eq!(asked.over(Climate { target: Some(22.0), ..known() }).target, Some(22.0));
         assert_eq!(asked.over(known()).target, Some(24.0), "it was so, and then changed there");
+
+        asked.ask(attribute::TEMPERATURE, json!(22.0));
+        assert!(asked.next_end().is_some());
+        asked.0.values_mut().for_each(|(_, since)| *since -= STANDS);
+        assert_eq!(asked.next_end(), None, "an end that has passed would be waited for again and again");
     }
 }

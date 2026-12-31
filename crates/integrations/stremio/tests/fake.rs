@@ -96,6 +96,18 @@ async fn a_code_signs_in_and_the_accounts_library_and_add_ons_are_there() {
 }
 
 #[tokio::test]
+async fn an_add_on_that_refuses_its_key_is_not_the_account_signed_out() {
+    let fake = FakeStremio::start().await;
+    let mut on = on(with_account(&fake)).await;
+    fake.state().addon_refuses = true;
+    on.ui.send(UiIntent::Focus(2));
+    on.ui.send(UiIntent::Select);
+    until(&mut on.stage, |s| s.library.as_ref().is_some_and(|l| l.notice == "This add-on refuses its key")).await;
+    assert_eq!(on.driver.status().borrow().health, Health::Up);
+    on.open(1, "LIBRARY").await;
+}
+
+#[tokio::test]
 async fn a_series_opens_on_the_episode_the_account_was_last_in() {
     let fake = FakeStremio::start().await;
     let mut on = on(with_account(&fake)).await;

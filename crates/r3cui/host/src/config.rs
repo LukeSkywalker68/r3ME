@@ -7,6 +7,7 @@ use r3cui_sdk::api::Field;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -513,6 +514,8 @@ impl Modules {
 
 pub const KNOWN_FILE: &str = "targets.json";
 pub const MODULES_FILE: &str = "modules.json";
+/// A copy of a `modules.json` that could not be read, for whoever wants to mend it.
+pub const BAD_FILE: &str = "modules.json.bad";
 
 /// Where `modules.json` lives: read and written in `dir`, with `seed` the copy shipped in the archive. Whichever was
 /// written last wins: a new archive (with a token pasted into its copy) takes over, and changes made on the remote
@@ -544,14 +547,24 @@ impl Store {
         Modules::parse(&text).map(Some).map_err(|e| format!("{}: {e}", path.display()))
     }
 
-    /// Written beside and renamed over, so a power loss leaves the old file or the new one, never half of one.
+    /// Keeps a copy of the setup when `load` could not read it: the next `save` writes over it. It stays where it is until then,
+    /// as it may be the archive's that is bad.
+    pub fn keep_copy(&self) -> std::io::Result<()> {
+        std::fs::copy(&self.path, self.path.with_file_name(BAD_FILE)).map(drop)
+    }
+
+    /// Written beside and renamed over, so a power loss leaves the old file or the new one, never half of one. What is written
+    /// has to have reached the storage first: the new name may get there before it.
     pub fn save(&self, modules: &Modules) -> Result<(), String> {
         let tmp = self.path.with_extension("json.tmp");
         if let Some(dir) = self.path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
-        std::fs::write(&tmp, modules.to_json()).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &self.path).map_err(|e| e.to_string())
+        let written = std::fs::File::create(&tmp).and_then(|mut file| {
+            file.write_all(modules.to_json().as_bytes())?;
+            file.sync_all()
+        });
+        written.and_then(|()| std::fs::rename(&tmp, &self.path)).map_err(|e| e.to_string())
     }
 }
 

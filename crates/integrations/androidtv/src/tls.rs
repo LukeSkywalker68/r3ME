@@ -15,6 +15,10 @@ pub use r3cui_sdk::ws::tls::provider;
 use r3cui_sdk::ws::tls::AcceptAnyServer;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+/// What the TV's network has not taken after this long never gets there: the connection is lost. While keys go out nothing else
+/// tells, as the TV says nothing to them, and pings only when it hears nothing.
+#[cfg(target_os = "linux")]
+const UNTAKEN: Duration = Duration::from_secs(16);
 
 pub fn client_config(credentials: &Credentials) -> Result<Arc<ClientConfig>> {
     let provider = provider();
@@ -38,6 +42,10 @@ pub async fn dial(endpoint: &Endpoint, port: u16, config: Arc<ClientConfig>) -> 
     let connecting = async {
         let tcp = TcpStream::connect((endpoint.host.as_str(), port)).await?;
         tcp.set_nodelay(true)?;
+        #[cfg(target_os = "linux")]
+        if let Err(e) = socket2::SockRef::from(&tcp).set_tcp_user_timeout(Some(UNTAKEN)) {
+            tracing::debug!("androidtv: a lost connection is noticed late: {e}");
+        }
         TlsConnector::from(config).connect(name, tcp).await.map_err(Error::from_read)
     };
     let stream = tokio::time::timeout(CONNECT_TIMEOUT, connecting).await.map_err(|_| Error::Timeout)??;

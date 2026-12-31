@@ -5,13 +5,14 @@
 use crate::wire::{Account, Capabilities, HouseholdSession, LiveStreams, LiveViewer, Page, Tokens, Whose};
 use base64::Engine as _;
 use r3cui_sdk::api::Paired;
+use r3cui_sdk::run::is_over;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use shelf::http::with_query;
 pub use shelf::http::{base_url, escape, uuid};
 use std::io::Read;
 use std::sync::{Arc, RwLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::{watch, Mutex};
 
 pub const TIMEOUT: Duration = Duration::from_secs(12);
@@ -139,7 +140,7 @@ impl Acting {
 struct Session {
     refresh: String,
     access: Option<(String, Instant)>,
-    kept: Option<Instant>,
+    kept: Option<SystemTime>,
 }
 
 enum Body {
@@ -322,8 +323,8 @@ impl Api {
         session.access = Some((new.access_token.clone(), Instant::now() + Duration::from_secs(new.expires_in)));
         if !new.refresh_token.is_empty() {
             session.refresh = new.refresh_token;
-            if session.kept.is_none_or(|t| t.elapsed() > KEEP_EVERY) {
-                session.kept = Some(Instant::now());
+            if session.kept.is_none_or(|at| is_over(at, KEEP_EVERY)) {
+                session.kept = Some(SystemTime::now());
                 self.keep(crate::driver::field::SESSION, session.refresh.clone());
             }
         }

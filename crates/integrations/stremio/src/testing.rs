@@ -33,6 +33,8 @@ pub struct State {
     /// The account's library, as it is kept.
     pub library: Vec<Value>,
     pub addon_is_away: bool,
+    /// The add-on gives its lists to nobody any more.
+    pub addon_refuses: bool,
 }
 
 #[derive(Clone)]
@@ -62,7 +64,7 @@ impl FakeStremio {
             json!({ "_id": film_id(9), "name": films[9.min(films.len() - 1)].title, "type": "movie", "removed": false, "temp": false, "_mtime": "2026-11-01T10:00:00.000Z", "state": { "timeOffset": 0, "duration": 0 } }),
             json!({ "_id": "gone", "name": "Gone", "type": "movie", "removed": true, "temp": false, "state": { "timeOffset": 5 } }),
         ];
-        let state = Arc::new(Mutex::new(State { films, show, approved: false, key: KEY.into(), library, addon_is_away: false }));
+        let state = Arc::new(Mutex::new(State { films, show, approved: false, key: KEY.into(), library, addon_is_away: false, addon_refuses: false }));
         let addon = {
             let state = state.clone();
             Arc::new(Site::at(addon, move |asked| catalogue(&state.lock().unwrap(), &asked, pictures.as_deref())).await?)
@@ -113,6 +115,9 @@ fn services(s: &State, asked: &Asked, addon: &str) -> Answer {
 fn catalogue(s: &State, asked: &Asked, pictures: Option<&str>) -> Answer {
     if s.addon_is_away {
         return Answer::status(503);
+    }
+    if s.addon_refuses && asked.path.starts_with("/catalog") {
+        return Answer::status(401);
     }
     let picture = |file: &str| if file.is_empty() { String::new() } else { format!("http://{}/pictures/{file}", asked.headers.get("host").map_or("", String::as_str)) };
     let film = |i: usize| {

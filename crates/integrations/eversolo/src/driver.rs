@@ -6,11 +6,12 @@ use crate::playing::{settled, stage};
 use crate::wake::{self, Card};
 use crate::wire::{self, Loudness, Socket, Sockets, Waking};
 use r3cui_sdk::api::*;
+use r3cui_sdk::run::is_over;
 use r3cui_sdk::DriverEntry;
 use serde_json::Value;
 use std::collections::VecDeque;
 use std::net::SocketAddr;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
@@ -156,7 +157,7 @@ impl Eversolo {
                 wake_to,
                 tempo,
                 link: Link::Unknown,
-                misses: 0, heard: Instant::now(),
+                misses: 0, heard: SystemTime::now(),
                 leaving: false,
                 shown: false,
                 eager: Instant::now(),
@@ -336,7 +337,7 @@ struct Brain {
     link: Link,
     misses: u32,
     /// When it last answered.
-    heard: Instant,
+    heard: SystemTime,
     /// It was told to switch off: the next silence is just that.
     leaving: bool,
     shown: bool,
@@ -450,7 +451,7 @@ impl Brain {
             RemoteKey::Previous | RemoteKey::Left => self.go(path::PREVIOUS, Vec::new()).await,
             // It knows no stop: what plays is paused, and what is not is left as it is.
             RemoteKey::Stop => {
-                if self.heard.elapsed() >= self.tempo.fresh {
+                if is_over(self.heard, self.tempo.fresh) {
                     // It may have been paused elsewhere since, and would go on.
                     let now = look(self.player.clone(), false).await;
                     self.hear(now);
@@ -536,7 +537,7 @@ impl Brain {
 
     async fn switch(&mut self, on: bool) {
         match (on, self.link) {
-            (true, Link::Here) if !self.leaving && self.misses == 0 && self.heard.elapsed() < self.tempo.fresh => {}
+            (true, Link::Here) if !self.leaving && self.misses == 0 && !is_over(self.heard, self.tempo.fresh) => {}
             (true, _) => match self.card {
                 Some(card) => {
                     if let Err(e) = wake::wake(card, self.wake_to).await {
@@ -591,7 +592,7 @@ impl Brain {
                 Waking::Unsaid => {}
             }
         }
-        (self.link, self.misses, self.heard) = (Link::Here, 0, Instant::now());
+        (self.link, self.misses, self.heard) = (Link::Here, 0, SystemTime::now());
         self.loudness = Loudness::read(&look.state);
         let volume = self.loudness.map(|l| {
             let level = if l.muted && l.now == 0 { self.level.unwrap_or(0) } else { l.level() };

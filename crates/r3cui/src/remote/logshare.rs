@@ -99,7 +99,20 @@ pub(crate) fn redact(text: &str) -> String {
             }),
         ]
     });
-    RULES.iter().fold(text.to_string(), |text, (pattern, with)| pattern.replace_all(&text, |c: &Captures| with(c)).into_owned())
+    RULES.iter().fold(without_servers(text), |text, (pattern, with)| pattern.replace_all(&text, |c: &Captures| with(c)).into_owned())
+}
+
+/// Takes the names of servers out of web addresses, and where they have a dot, out of the rest too: an error names the server
+/// alone. An address in numbers is left to the rules.
+fn without_servers(text: &str) -> String {
+    static IN_ADDRESS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b((?:https?|wss?)://(?:[^/\s@]*@)?)([\w-]+(?:\.[\w-]+)*)").unwrap());
+    let is_name = |server: &str| !server.bytes().all(|b| b.is_ascii_digit() || b == b'.');
+    let mut names: Vec<String> = IN_ADDRESS.captures_iter(text).map(|c| c[2].to_string()).filter(|name| is_name(name) && name.contains('.')).collect();
+    // One may be the end of another.
+    names.sort_unstable_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+    names.dedup();
+    let text = IN_ADDRESS.replace_all(text, |c: &Captures| if is_name(&c[2]) { format!("{}[host]", &c[1]) } else { c[0].to_string() }).into_owned();
+    names.iter().fold(text, |text, name| text.replace(name, "[host]"))
 }
 
 /// Returns the paste's link.
@@ -134,6 +147,10 @@ mod tests {
             ("digest 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "digest [key]"),
             ("key aGVsbG8gd29ybGQgaGVsbG8gd29ybGQxMjM0NTY3OA== here", "key [key] here"),
             ("from jack@example.com", "from [email]"),
+            ("https://plex.smith.example/library?x: resolve dns name 'plex.smith.example:443' at smith.example", "https://[host]/library?x: resolve dns name '[host]:443' at smith.example"),
+            ("http://tower:8096/Items/12: HTTP 404 from tower", "http://[host]:8096/Items/12: HTTP 404 from tower"),
+            ("reached at https://203-0-113-7.0123456789abcdef0123456789abcdef.plex.direct:32400", "reached at https://[host]:32400"),
+            ("wss://ann:pass@home.smith.example/api", "wss://[login]@[host]/api"),
         ];
         for (raw, shared) in cases {
             assert_eq!(redact(raw), shared, "{raw}");

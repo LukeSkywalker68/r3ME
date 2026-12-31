@@ -4,14 +4,14 @@
 
 use crate::app::{backgrounds, boot, icons, logos, onboarding, prefs};
 use crate::configurator;
-use host::config::{KNOWN_FILE, MODULES_FILE};
+use host::config::{BAD_FILE, KNOWN_FILE, MODULES_FILE};
 use crate::remote::software::UPDATE_FOLDER;
 use std::path::Path;
 
 /// Everything r3cui writes into the data folder, each next to the temp file it is written through. Not the marker
 /// that tells the next start to switch the core's web configurator off again (`remote::software`): that is a debt to
 /// the core, not r3cui's own data, and erasing it would leave the web configurator on.
-const FILES: [&str; 13] = [MODULES_FILE, KNOWN_FILE, prefs::FILE, clock::FILE, configurator::FILE, configurator::LEGACY_FILE, onboarding::SEEN, boot::LAST_BOOT, UPDATE_FOLDER, statistics::FILE, logos::FOLDER.name, backgrounds::FOLDER.name, icons::FOLDER];
+const FILES: [&str; 14] = [MODULES_FILE, BAD_FILE, KNOWN_FILE, prefs::FILE, clock::FILE, configurator::FILE, configurator::LEGACY_FILE, onboarding::SEEN, boot::LAST_BOOT, UPDATE_FOLDER, statistics::FILE, logos::FOLDER.name, backgrounds::FOLDER.name, icons::FOLDER];
 
 const WRITTEN_THROUGH_TEMP: [&str; 5] = [MODULES_FILE, KNOWN_FILE, prefs::FILE, clock::FILE, statistics::FILE];
 
@@ -57,7 +57,7 @@ mod tests {
         prefs::Prefs::first(&Settings::default()).save(&dir).unwrap();
         onboarding::mark_seen(&dir).unwrap();
         boot::set_shown(&dir, true).unwrap();
-        for name in [clock::FILE, configurator::FILE, configurator::LEGACY_FILE, statistics::FILE] {
+        for name in [BAD_FILE, clock::FILE, configurator::FILE, configurator::LEGACY_FILE, statistics::FILE] {
             std::fs::write(dir.join(name), "{}").unwrap();
         }
         for name in WRITTEN_THROUGH_TEMP {

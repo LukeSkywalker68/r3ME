@@ -240,7 +240,8 @@ async fn run(ha: HaHandle, watched: Watched, left_out: Vec<String>, view: watch:
                 }
             }
         }
-        asked.retain(|_, a| a.next().is_some());
+        // A lamp that is not listed any more says nothing that would end it.
+        asked.retain(|id, a| a.next().is_some() && all.iter().flatten().any(|(listed, _)| listed == id));
     }
 }
 

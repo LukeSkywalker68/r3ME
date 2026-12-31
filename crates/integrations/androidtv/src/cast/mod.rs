@@ -159,9 +159,13 @@ async fn session(endpoint: &Endpoint, media: &watch::Sender<Option<CastMedia>>, 
         receiver.say(RECEIVER, namespace::CONNECTION, connect()).await?;
         receiver.ask(RECEIVER, namespace::RECEIVER, kind::GET_STATUS).await?;
         let mut ping = tokio::time::interval(PING_EVERY);
+        let mut last_heard = tokio::time::Instant::now();
         loop {
             tokio::select! {
-                incoming = tokio::time::timeout(IDLE, receiver.channel.recv()) => receiver.take(incoming.map_err(|_| Error::Timeout)??).await?,
+                incoming = tokio::time::timeout_at(last_heard + IDLE, receiver.channel.recv()) => {
+                    last_heard = tokio::time::Instant::now();
+                    receiver.take(incoming.map_err(|_| Error::Timeout)??).await?;
+                }
                 _ = ping.tick() => receiver.say(RECEIVER, namespace::HEARTBEAT, json!({ key::TYPE: kind::PING })).await?,
                 Some(command) = commands.recv() => receiver.perform(command).await?,
             }

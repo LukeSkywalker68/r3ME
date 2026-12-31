@@ -197,7 +197,7 @@ async fn the_server_is_picked_by_name_from_those_of_the_account() {
     let away = signed_in(&fake, &[(field::SERVER, "a friend's")]);
     until(&mut away.status(), |s| s.health == Health::Down).await;
     let gone = signed_in(&fake, &[(field::SERVER, "Attic")]);
-    assert_eq!(until(&mut gone.status(), |s| s.health == Health::NotSetUp).await.word(), "Attic is not on this Plex account");
+    assert_eq!(until(&mut gone.status(), |s| s.health == Health::NotSetUp).await.word(), "The chosen server is not on this Plex account");
     let out = start(&fake.plex_tv(), &entry(&SPEC, &[(field::TOKEN, "old")]));
     until(&mut out.status(), |s| s.health == Health::NotPaired).await;
 }

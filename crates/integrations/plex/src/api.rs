@@ -255,12 +255,12 @@ impl Api {
         *self.0.looked.lock().await = Some(Instant::now());
         let servers = self.servers().await?;
         let server = match &self.0.chosen {
-            Some(name) => servers.into_iter().find(|s| s.name.trim().eq_ignore_ascii_case(name.trim())).ok_or_else(|| Error::Missing(format!("{name} is not on this Plex account")))?,
+            Some(name) => servers.into_iter().find(|s| s.name.trim().eq_ignore_ascii_case(name.trim())).ok_or_else(|| Error::Missing("The chosen server is not on this Plex account".into()))?,
             None => servers.into_iter().next().ok_or_else(|| Error::Missing("There is no server on this Plex account".into()))?,
         };
         let address = self.reach(&server).await.ok_or_else(|| Error::Unreachable(format!("{} at none of its {} addresses", server.name, server.connections.len())))?;
         let way = Way { address, machine: server.client_identifier, token: server.access_token.unwrap_or_else(|| self.0.account.clone()) };
-        tracing::info!("plex: {} is reached at {}", server.name, way.address);
+        tracing::info!("plex: the server is reached at {}", way.address);
         if way != self.way() {
             *self.0.way.write().unwrap_or_else(|e| e.into_inner()) = way;
             self.keep();

@@ -121,6 +121,18 @@ async fn it_reconnects_after_the_tv_drops_it() {
 }
 
 #[tokio::test]
+async fn a_tv_that_says_nothing_while_keys_are_pressed_is_not_given_up() {
+    let tv = FakeTv::start_with(FakeOptions { ping_every: Duration::from_secs(3600), ..FakeOptions::default() }).await;
+    let handle = ready(&tv).await;
+    tokio::time::pause();
+    for _ in 0..15 {
+        handle.press(KeyCode::DpadDown).unwrap();
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+    assert_eq!((handle.state().link, tv.accepted()), (Link::Up, 1));
+}
+
+#[tokio::test]
 async fn a_tv_that_forgot_us_reports_that_pairing_is_needed() {
     let tv = FakeTv::start().await;
     let handle = ready(&tv).await;
@@ -170,6 +182,20 @@ async fn the_cast_receiver_tells_what_is_playing_and_follows_it() {
 
     tv.stop_casting();
     cast_until(&handle, Option::is_none).await;
+}
+
+#[tokio::test]
+async fn a_cast_receiver_that_answers_no_ping_is_gone_and_so_is_what_it_played() {
+    let tv = FakeTv::start().await;
+    tv.cast(film());
+    let handle = cast::follow(tv.endpoint());
+    handle.set_wanted(true);
+    cast_until(&handle, Option::is_some).await;
+    tv.mute_cast();
+    tokio::time::pause();
+    let mut media = handle.watch();
+    let gone = tokio::time::timeout(Duration::from_secs(30), media.wait_for(Option::is_none)).await;
+    assert!(gone.is_ok(), "half a minute without an answer, and it still counts as there");
 }
 
 #[tokio::test]
