@@ -124,6 +124,8 @@ jobs:
   # The site carries the latest release for its web installer, so it's built again from main.
   site:
     name: Redeploy site
+    # Only r3cui has the site, see pages.yml.
+    if: github.repository == 'jackhric/r3cui'
     needs: release
     runs-on: ubuntu-26.04
     permissions:
