@@ -77,6 +77,8 @@ pub struct Host {
     starts: u64,
     /// The drivers told that they are on screen, and whether they were told the remote is awake.
     shown: BTreeMap<String, bool>,
+    /// The user sees nothing, whatever the drivers were told: on its charger the remote follows what plays all the same.
+    is_dark: bool,
     /// The remote's own infrared, while its core is there.
     infrared: Option<Arc<dyn Infrared>>,
     /// Its activities, likewise.
@@ -117,6 +119,7 @@ impl Host {
             forwarders: Vec::new(),
             starts: 0,
             shown: BTreeMap::new(),
+            is_dark: false,
             infrared: None,
             activities: None,
             boxes: Arc::default(),
@@ -741,7 +744,7 @@ impl Host {
     fn key_in_library(&mut self, input: Option<&Input>, key: RemoteKey) -> Option<bool> {
         let b = self.beside_of(input).filter(|_| self.page == Page::Library)?;
         let (driver, inside) = (self.running.get(&b.driver)?.driver.clone(), self.is_inside(b));
-        let is_dark = self.shown.get(&b.driver) == Some(&false);
+        let is_dark = self.is_dark || self.shown.get(&b.driver) == Some(&false);
         let plays = self.stage(input).media.is_some();
         match key {
             // What plays there may be another app's than the one whose library this is.
@@ -831,6 +834,10 @@ impl Host {
     }
 
     /// Keeps the library beside the screen of `input` that of the app in front there, before it is asked for.
+    pub fn set_dark(&mut self, yes: bool) {
+        self.is_dark = yes;
+    }
+
     pub fn follow_library(&mut self, input: Option<&Input>, awake: bool) {
         self.boxes.watching(input);
         let failed = self.launch.as_mut().and_then(|l| l.just_failed().then(|| (l.on.clone(), l.library.clone())));

@@ -51,6 +51,16 @@ fn lights(app: &AppWindow, lit: bool) {
     }
 }
 
+/// The dark screen is about to light up for something new that plays: on that, and not on the home screen. Whether it can.
+pub(super) fn glance(app: &AppWindow) -> bool {
+    let is_long = DARK.get().is_some_and(|since| since.elapsed().unwrap_or(LONG) >= LONG);
+    let goes = app.global::<Nav>().invoke_glance(is_long);
+    if goes {
+        DARK.set(None);
+    }
+    goes
+}
+
 /// With what is shown for the first time after the start, the remote goes to its home screen, unless the user has gone
 /// somewhere by then. The first-run tour is waited for.
 pub(super) fn first(app: &AppWindow) {
@@ -266,6 +276,36 @@ mod tests {
         put(&app, Some(host::Amp { there: false, ..an_amp() }));
         keys(&[Key::Return, Key::Escape]);
         assert_eq!((place(&app), did()), (REST, vec!["on 0".to_string()]));
+    }
+
+    #[test]
+    fn on_the_charger_the_dark_screen_lights_up_for_what_comes_on() {
+        use crate::view::idle::glance;
+        let app = a_window();
+        listen(&app);
+        apply(&app, &Model { charging: true, ..on(2, 0) });
+        let (sys, nav, woken) = (app.global::<Sys>(), app.global::<Nav>(), Rc::new(Cell::new(0)));
+        sys.on_wake({ let woken = woken.clone(); move || woken.set(woken.get() + 1) });
+        let rest = || { sys.set_resting(true); wait(900) };
+        nav.invoke_lights_up(false);
+        glance(&app);
+        assert_eq!((place(&app), woken.get()), (REST, 0), "it is lit, and somebody may be at it");
+        rest();
+        glance(&app);
+        wait(900);
+        assert_eq!((place(&app), sys.get_lit(), woken.get()), (PLAYING, true, 1));
+        rest();
+        assert_eq!(place(&app), REST, "and for who picks it up next it is as ever");
+        // It stays dark over settings, and off the charger.
+        nav.invoke_go(PageId::Display, 0);
+        rest();
+        glance(&app);
+        assert_eq!((place(&app).0, sys.get_lit()), (PageId::Display, false));
+        nav.invoke_go(PageId::Home, 0);
+        apply(&app, &on(2, 0));
+        rest();
+        glance(&app);
+        assert_eq!((sys.get_lit(), woken.get()), (false, 1));
     }
 
     #[test]

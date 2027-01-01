@@ -7,7 +7,8 @@ export global Prefs {
     out property <int> screen-off-row: 2;
     out property <int> sleep-row: 3;
     out property <int> wake-row: 4;
-    out property <int> display-rows: 5;
+    out property <int> glance-row: 5;
+    out property <int> display-rows: 6;
     // The Sound & Haptics page's.
     out property <int> sound-row: 0;
     out property <int> haptics-row: 1;
@@ -34,6 +35,9 @@ export global Prefs {
     // How far it goes for how far the finger does: 0 is low, 1 normal and 2 high.
     in-out property <int> strip-speed: 1;
     out property <string> strip-speed-name: self.strip-speed == 0 ? @tr("Low") : self.strip-speed == 2 ? @tr("High") : @tr("Normal");
+
+    // On the charger the dark screen lights up for a moment when something new plays.
+    in-out property <bool> glances: true;
 
     // How Now Playing looks, and the names of the looks in the order they are offered.
     in-out property <NowLook> look;

@@ -78,6 +78,7 @@ pub(crate) struct Frontend {
     backgrounds: Backgrounds,
     put_away: PutAway,
     home: AtHome,
+    latest: Latest,
     /// r3cui's and the firmware's updates, and the web configurator.
     software: Software,
 }
@@ -93,6 +94,41 @@ struct AtHome {
     run: Newest,
     /// An app they touched, and the input that has to come on first.
     wanted: Option<(String, HomeApp)>,
+}
+
+/// What played last, for the remote on its charger: it lights up for what comes next.
+struct Latest {
+    began: Instant,
+    /// Its two lines, as the episodes of a series have one title, and when it was last there.
+    known: Option<(String, String, Instant)>,
+}
+
+impl Latest {
+    /// What plays as the app starts is heard of by then, and is nothing new.
+    const STARTS: Duration = Duration::from_secs(30);
+    /// The same again after so long is somebody who starts it anew.
+    const FORGOTTEN: Duration = Duration::from_secs(300);
+
+    fn new(began: Instant) -> Self {
+        Self { began, known: None }
+    }
+
+    /// Whether this is something new that plays. What is paused is not, and what goes on after a pause is the same. One whose
+    /// picture is still to come is told once that is there.
+    fn is_new(&mut self, media: Option<&Media>, now: Instant) -> bool {
+        let Some(m) = media.filter(|m| !m.title.is_empty()) else { return false };
+        if let Some((title, subtitle, seen)) = &mut self.known {
+            if (&*title, &*subtitle) == (&m.title, &m.subtitle) && now.duration_since(*seen) < Self::FORGOTTEN {
+                *seen = now;
+                return false;
+            }
+        }
+        if m.paused || m.poster_pending {
+            return false;
+        }
+        self.known = Some((m.title.clone(), m.subtitle.clone(), now));
+        now.duration_since(self.began) >= Self::STARTS
+    }
 }
 
 /// What the user has put away, by its run: that stays away. An app that did not open and an activity are counted apart, so
@@ -132,7 +168,7 @@ impl Frontend {
         // Now, and not once the core is there: they are what the screen looks like.
         let mut backgrounds = Backgrounds::default();
         backgrounds.show(&weak, data_dir(), &modules.backgrounds);
-        Self { host: Host::new(crate::app::registry::registry(), modules), store: Some(store), global: Global::default(), wall: Wall::new(weak), favourites: Favourites::default(), settings: Integrations::with_known(known), pairer: None, waiting: None, artwork: Artwork::default(), poster_run: Newest::default(), icons: Icons::default(), backgrounds, put_away: PutAway::default(), home: AtHome::default(), software: Software::new(crate::remote::selfupdate::current_version(), move || software::kept_pin(&data_dir())) }
+        Self { host: Host::new(crate::app::registry::registry(), modules), store: Some(store), global: Global::default(), wall: Wall::new(weak), favourites: Favourites::default(), settings: Integrations::with_known(known), pairer: None, waiting: None, artwork: Artwork::default(), poster_run: Newest::default(), icons: Icons::default(), backgrounds, put_away: PutAway::default(), home: AtHome::default(), latest: Latest::new(Instant::now()), software: Software::new(crate::remote::selfupdate::current_version(), move || software::kept_pin(&data_dir())) }
     }
 
     /// Back to a first run after the data folder was wiped: the drivers are stopped and set up again as a first launch
@@ -156,7 +192,7 @@ impl Frontend {
             text.and_then(|t| Modules::parse(&t)).unwrap_or_else(|e| panic!("{}: {e}", path.to_string_lossy()))
         });
         let modules = own.unwrap_or_else(crate::app::demo::integration::modules);
-        Self { host: Host::new(crate::app::registry::registry(), modules), store: None, global: Global::default(), wall: Wall::new(weak), favourites: Favourites::default(), settings: Integrations::default(), pairer: None, waiting: None, artwork: Artwork::default(), poster_run: Newest::default(), icons: Icons::default(), backgrounds: Backgrounds::default(), put_away: PutAway::default(), home: AtHome::default(), software: Software::new(crate::remote::selfupdate::current_version(), demo_pins()) }
+        Self { host: Host::new(crate::app::registry::registry(), modules), store: None, global: Global::default(), wall: Wall::new(weak), favourites: Favourites::default(), settings: Integrations::default(), pairer: None, waiting: None, artwork: Artwork::default(), poster_run: Newest::default(), icons: Icons::default(), backgrounds: Backgrounds::default(), put_away: PutAway::default(), home: AtHome::default(), latest: Latest::new(Instant::now()), software: Software::new(crate::remote::selfupdate::current_version(), demo_pins()) }
     }
 
     /// All that is set up now, for a backup.
@@ -558,8 +594,12 @@ impl Session<'_> {
     /// Put everything on screen, and tell the UI slot whether it is showing.
     fn show(&mut self, weak: &slint::Weak<AppWindow>) {
         let current = self.front.current();
-        let lit = self.system.awake && self.front.global.view(&self.front.host).on;
-        self.front.host.follow_library(current.as_ref(), lit);
+        let on = self.front.global.view(&self.front.host).on;
+        let lit = self.system.awake && on;
+        // On the charger it does not sleep, and what plays is followed in the dark, to light up for what comes on.
+        let glances = self.system.charging && on && crate::view::idle::glances();
+        self.front.host.set_dark(!lit);
+        self.front.host.follow_library(current.as_ref(), lit || glances);
         let stage = self.front.host.stage(current.as_ref());
         for todo in self.voice.answered(self.front.host.voice().as_ref()) {
             if let (voice_key::Do::Report(msg), Some(bridge)) = (todo, &self.bridge) {
@@ -570,7 +610,7 @@ impl Session<'_> {
             self.front.home.other = self.front.host.elsewhere(current.as_ref());
         }
         let m = self.model(current.as_ref(), &stage);
-        self.front.host.show(current.as_ref(), lit, self.system.awake && self.front.home.open);
+        self.front.host.show(current.as_ref(), lit || glances, self.system.awake && self.front.home.open);
         self.front.arrive();
         if let Some(on) = self.front.host.box_of(current.as_ref()).filter(|_| lit) {
             self.front.icons.want(weak, &self.front.host, &on);
@@ -595,6 +635,10 @@ impl Session<'_> {
         crate::view::typing::show(weak, self.front.host.typing(current.as_ref()));
         crate::remote::power_saving::show(weak, self.system.power_saving);
         render(weak, &m);
+        // What is new is on the screen by then, dark as that is.
+        if self.front.latest.is_new(stage.media.as_ref(), Instant::now()) && glances {
+            ui(weak, |app| crate::view::idle::glance(&app));
+        }
         // After the rest, so that what plays is there as the wall goes, and one gives way to the other.
         let beside = self.front.host.library(current.as_ref()).map(|(id, library)| (self.front.host.name_of(id), library));
         self.front.wall.show(stage.library.as_ref(), beside);
@@ -1555,7 +1599,7 @@ mod tests {
     /// The window is kept, as the front has only a weak hold of it.
     fn front(host: Host) -> (AppWindow, Frontend) {
         let app = crate::view::library::tests::a_window();
-        let front = Frontend { host, store: None, global: Global::default(), wall: Wall::new(app.as_weak()), favourites: Favourites::default(), settings: Integrations::default(), pairer: None, waiting: None, artwork: Artwork::default(), poster_run: Newest::default(), icons: Icons::default(), backgrounds: Backgrounds::default(), put_away: PutAway::default(), home: AtHome::default(), software: Software::new("0.0.0".parse().unwrap(), || "0000".to_string()) };
+        let front = Frontend { host, store: None, global: Global::default(), wall: Wall::new(app.as_weak()), favourites: Favourites::default(), settings: Integrations::default(), pairer: None, waiting: None, artwork: Artwork::default(), poster_run: Newest::default(), icons: Icons::default(), backgrounds: Backgrounds::default(), put_away: PutAway::default(), home: AtHome::default(), latest: Latest::new(Instant::now()), software: Software::new("0.0.0".parse().unwrap(), || "0000".to_string()) };
         (app, front)
     }
 
@@ -1707,6 +1751,23 @@ mod tests {
         telly.set_activity(Some("Watch Telly"));
         front.select(made);
         assert_eq!((front.host.modules().current.clone(), activities.source_intents()), (None, vec![SourceIntent::Select("Watch Telly".into())]));
+    }
+
+    #[test]
+    fn only_another_title_that_plays_is_new() {
+        let began = Instant::now();
+        let mut latest = Latest::new(began);
+        let mut is_new = |second: u64, media: Option<Media>| latest.is_new(media.as_ref(), began + Duration::from_secs(second));
+        let plays = |title: &str, subtitle: &str| Some(Media { subtitle: subtitle.into(), ..Media::titled(title) });
+        let paused = |title: &str| Some(Media { paused: true, ..Media::titled(title) });
+        assert!(!is_new(2, plays("Up", "")) && !is_new(40, plays("Up", "")), "it played before the app was there");
+        assert!(!is_new(41, paused("Down")) && is_new(42, plays("Down", "")) && !is_new(43, plays("Down", "")));
+        assert!(!is_new(44, None) && !is_new(60, plays("Down", "")) && !is_new(61, plays("", "")), "the same again");
+        assert!((62..2000).all(|second| !is_new(second, paused("Down"))) && !is_new(2000, plays("Down", "")), "a long pause");
+        assert!(is_new(2400, plays("Down", "")), "another evening");
+        assert!(is_new(2401, plays("A series", "S1 E1")) && is_new(2402, plays("A series", "S1 E2")));
+        let coming = Media { poster_pending: true, ..Media::titled("Brave") };
+        assert!(!is_new(2403, Some(coming.clone())) && is_new(2405, Some(Media { poster_pending: false, ..coming })), "with its own picture");
     }
 
     #[test]

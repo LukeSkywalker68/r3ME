@@ -9,6 +9,7 @@ use crate::app::settings;
 use crate::view::lava;
 
 use slint::ComponentHandle;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// On the charger, the screen and keys go dark after this long without a touch or key.
@@ -17,6 +18,34 @@ const CHARGER_CHECK: Duration = Duration::from_millis(500);
 /// 20 fps.
 const LAVA_FRAME: Duration = Duration::from_millis(50);
 pub(crate) static LAST_INPUT: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+static GLANCES: AtomicBool = AtomicBool::new(true);
+
+/// The user wants to see what comes on while the remote stands on its charger.
+pub(crate) fn set_glances(yes: bool) {
+    GLANCES.store(yes, Ordering::Relaxed);
+}
+
+pub(crate) fn glances() -> bool {
+    GLANCES.load(Ordering::Relaxed)
+}
+
+/// Something new plays while the remote is dark on its charger: it lights up on that, and goes dark again as after a touch.
+pub(crate) fn glance(app: &AppWindow) {
+    let sys = app.global::<Sys>();
+    if sys.get_lit() || !sys.get_charging() {
+        return;
+    }
+    // Where the user is in the middle of something it stays dark.
+    if !crate::view::opens::glance(app) {
+        return;
+    }
+    poke();
+    sys.set_charge_card(false);
+    sys.set_resting(false);
+    // The core may have turned the display off by then.
+    sys.invoke_wake();
+}
+
 /// A key or touch: the charger's countdown to dark starts over.
 pub(crate) fn poke() {
     *LAST_INPUT.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());

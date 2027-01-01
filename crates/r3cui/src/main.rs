@@ -231,6 +231,8 @@ fn main() -> anyhow::Result<()> {
         pages.on_hold_tile(move |page, at| drop(tx.send(UiAction::Integrations(Settings::OpenForTile(place(page), place(at))))));
         let tx = act_tx.clone();
         pages.on_volume(move |up| drop(tx.send(UiAction::Button(if up { Button::VolumeUp } else { Button::VolumeDown }))));
+        let tx = act_tx.clone();
+        app.global::<Sys>().on_wake(move || drop(tx.send(UiAction::Wake)));
         view::air::listen(&app, &act_tx);
         view::amp::listen(&app, &act_tx);
         view::lamps::listen(&app, &act_tx);
@@ -470,6 +472,7 @@ fn main() -> anyhow::Result<()> {
             hardware::feedback::set_user(now.sound, now.haptics);
             input::slider::set_seeks(now.strip_seeks);
             input::slider::set_speed(now.strip_speed);
+            view::idle::set_glances(now.glances);
             if let Err(e) = now.save(&app::session::data_dir()) {
                 tracing::warn!("the switches and the look of Now Playing were not saved: {e}");
             }

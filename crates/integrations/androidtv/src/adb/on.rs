@@ -9,7 +9,8 @@ use lookup::Songs;
 use std::time::Duration;
 use tokio::time::Instant;
 
-/// When the helper is asked again about something it did not say the length of: many an app knows that later than the title.
+/// When the helper is asked again about something it did not say the length of, or that is to have a picture still: many an app
+/// knows them later than the title.
 /// The first is for the next look.
 const AGAIN: [Duration; 3] = [Duration::from_secs(1), Duration::from_secs(5), Duration::from_secs(15)];
 /// What is this far from where it should be by now may be another of the same name, or none. It is not asked about more often
@@ -67,7 +68,7 @@ impl On {
     /// Takes what the helper said of it, which is nothing when something else is on by now.
     pub(super) fn told(&mut self, details: Option<Details>) {
         self.details = details.or(self.details.take());
-        let is_enough = self.details.as_ref().is_some_and(|d| !d.length.is_zero());
+        let is_enough = self.details.as_ref().is_some_and(|d| !d.length.is_zero() && !d.is_picture_to_come);
         self.last = Instant::now();
         self.next = AGAIN.get(self.asked).filter(|_| !is_enough).map(|after| self.last + *after);
         self.asked += 1;
@@ -82,7 +83,7 @@ impl On {
     pub(super) fn media(&self, songs: &Songs, is_asked: bool) -> CastMedia {
         let s = &self.session;
         // Its first answer may have been about something else, as one that was skipped to in between.
-        let is_awaited = self.details.is_none() && (is_asked || self.asked == 1);
+        let is_awaited = self.details.as_ref().map_or(is_asked || self.asked == 1, |d| d.is_picture_to_come);
         let mut media = CastMedia {
             title: s.title.clone(),
             subtitle: s.subtitle.clone(),
@@ -280,6 +281,35 @@ mod tests {
         on = On::now(Some(on), up(4, 6));
         assert!(!on.is_to_be_asked(), "nothing is missing");
         assert!(On::now(Some(on), session("a.b", 4, "Down, null, null", 0)).is_to_be_asked());
+    }
+
+    /// As YouTube told of a video on a Shield in January 2027: its size is the same with the picture and without.
+    #[tokio::test(start_paused = true)]
+    async fn a_picture_that_comes_after_the_title_is_asked_for_again() {
+        let at = |position: u64| session("a.b", 5, "Up, Somebody, null", position);
+        let mut on = On::now(None, at(0));
+        on.told(details("ARTIST=Somebody\nDURATION=148681\nART=null\nALBUM=\nTITLE=Up", on.described()));
+        let shown = on.media(&Songs::default(), false);
+        assert_eq!((shown.title.as_str(), shown.total.as_secs(), shown.is_partial, on.is_to_be_asked()), ("Up", 148, true, false));
+        advance(Duration::from_secs(2)).await;
+        on = On::now(Some(on), at(2));
+        assert!(on.is_to_be_asked());
+        on.told(details("ARTIST=Somebody\nDURATION=148681\nALBUM=\nTITLE=Up\nart=AAAA", on.described()));
+        let shown = on.media(&Songs::default(), false);
+        assert!(shown.image.starts_with("data:image/jpeg") && !shown.is_partial);
+        advance(Duration::from_secs(60)).await;
+        assert!(!On::now(Some(on), at(3)).is_to_be_asked(), "nothing is missing");
+        // One that never has it is not asked for ever, and the picture of what was before does not stay for it.
+        let (mut on, mut asked) = (On::now(None, at(0)), 0);
+        for second in 0..60 {
+            if on.is_to_be_asked() {
+                on.told(details("TITLE=Up\nDURATION=148681\nART=null", on.described()));
+                asked += 1;
+            }
+            advance(Duration::from_secs(1)).await;
+            on = On::now(Some(on), at(second));
+        }
+        assert_eq!((asked, on.media(&Songs::default(), false).is_partial), (4, false));
     }
 
     #[tokio::test(start_paused = true)]

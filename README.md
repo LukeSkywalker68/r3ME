@@ -250,6 +250,8 @@ your activities or inputs, the apps you [pinned](#the-library-and-your-apps-a-sw
 - **Hold a tile to arrange them.** Then drag each to its place: activities, apps, lights, aircon and receiver in any order. **×** takes one off
   the home screen and nowhere else, and **Add** at the end brings it back. **Done**, Back or OK ends it. What you pin or add later comes
   after the others. Your order here is its own: moving an app on the page of your apps does not change it.
+- **On its charger** the remote goes dark after 10 seconds. When something new starts to play, it lights up on Now Playing for about as
+  long. To leave it dark, turn off **Menu > Hardware > Display & Lighting > Show what comes on**.
 - After it was dark, the remote is on its home screen again. A library, a lamp or your apps stay for a minute, and settings as long
   as you need.
 

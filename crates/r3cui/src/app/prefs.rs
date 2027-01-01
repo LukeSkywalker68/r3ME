@@ -149,6 +149,9 @@ pub(crate) struct Prefs {
     /// How sensitive it is: low, normal or high (0, 1, 2).
     #[serde(default = "normal")]
     pub strip_speed: u8,
+    /// On the charger the dark screen lights up for a moment when something new plays.
+    #[serde(default = "yes")]
+    pub glances: bool,
 }
 
 fn yes() -> bool {
@@ -162,7 +165,7 @@ fn normal() -> u8 {
 impl Prefs {
     /// As r3cui comes: silent, with haptics, unless `settings.json` says otherwise.
     pub(crate) fn first(settings: &Settings) -> Self {
-        Self { sound: settings.sound_enabled.unwrap_or(false), haptics: settings.haptics_enabled.unwrap_or(true), look: Look::default(), home: Home::default(), opens: Opens::default(), apps: Apps::default(), types_itself: true, searches: true, strip_seeks: false, strip_speed: normal() }
+        Self { sound: settings.sound_enabled.unwrap_or(false), haptics: settings.haptics_enabled.unwrap_or(true), look: Look::default(), home: Home::default(), opens: Opens::default(), apps: Apps::default(), types_itself: true, searches: true, strip_seeks: false, strip_speed: normal(), glances: true }
     }
 
     /// What was saved in `dir`, or else `first`. A file that does not parse is said so and passed over.
@@ -194,13 +197,15 @@ impl Prefs {
         crate::input::slider::set_seeks(self.strip_seeks);
         g.set_strip_speed(self.strip_speed.into());
         crate::input::slider::set_speed(self.strip_speed);
+        g.set_glances(self.glances);
+        crate::view::idle::set_glances(self.glances);
     }
 
     /// As they are on the screen.
     pub(crate) fn shown(app: &crate::AppWindow) -> Self {
         use slint::ComponentHandle;
         let g = app.global::<crate::Prefs>();
-        Self { sound: g.get_sound_on(), haptics: g.get_haptics_on(), look: g.get_look().into(), home: g.get_home().into(), opens: g.get_opens().into(), apps: g.get_apps().into(), types_itself: g.get_types_itself(), searches: g.get_keeps_searches(), strip_seeks: g.get_strip_seeks(), strip_speed: g.get_strip_speed() as u8 }
+        Self { sound: g.get_sound_on(), haptics: g.get_haptics_on(), look: g.get_look().into(), home: g.get_home().into(), opens: g.get_opens().into(), apps: g.get_apps().into(), types_itself: g.get_types_itself(), searches: g.get_keeps_searches(), strip_seeks: g.get_strip_seeks(), strip_speed: g.get_strip_speed() as u8, glances: g.get_glances() }
     }
 
     /// Written beside and renamed over, so a power loss leaves the old file or the new one.
@@ -221,13 +226,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("r3cui-prefs-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let first = Prefs::first(&Settings::default());
-        assert_eq!(first, Prefs { sound: false, haptics: true, look: Look::Edge, home: Home::Tiles, opens: Opens::HomeScreen, apps: Apps::Icons, types_itself: true, searches: true, strip_seeks: false, strip_speed: 1 });
+        assert_eq!(first, Prefs { sound: false, haptics: true, look: Look::Edge, home: Home::Tiles, opens: Opens::HomeScreen, apps: Apps::Icons, types_itself: true, searches: true, strip_seeks: false, strip_speed: 1, glances: true });
         assert_eq!(Prefs::load(&dir, first), first, "nothing saved yet");
-        let left = Prefs { sound: true, haptics: false, look: Look::Whole, home: Home::Cards, opens: Opens::NowPlaying, apps: Apps::Wide, types_itself: false, searches: false, strip_seeks: true, strip_speed: 2 };
+        let left = Prefs { sound: true, haptics: false, look: Look::Whole, home: Home::Cards, opens: Opens::NowPlaying, apps: Apps::Wide, types_itself: false, searches: false, strip_seeks: true, strip_speed: 2, glances: false };
         left.save(&dir).unwrap();
         assert_eq!(Prefs::load(&dir, first), left);
         std::fs::write(dir.join(FILE), r#"{"sound":true,"haptics":false}"#).unwrap();
-        assert_eq!(Prefs::load(&dir, first), Prefs { look: Look::Edge, home: Home::Tiles, opens: Opens::HomeScreen, apps: Apps::Icons, types_itself: true, searches: true, strip_seeks: false, strip_speed: 1, ..left }, "from before there was a look to choose");
+        assert_eq!(Prefs::load(&dir, first), Prefs { look: Look::Edge, home: Home::Tiles, opens: Opens::HomeScreen, apps: Apps::Icons, types_itself: true, searches: true, strip_seeks: false, strip_speed: 1, glances: true, ..left }, "from before there was a look to choose");
         std::fs::write(dir.join(FILE), "not json").unwrap();
         assert_eq!(Prefs::load(&dir, first), first, "a broken file is passed over");
         let _ = std::fs::remove_dir_all(&dir);

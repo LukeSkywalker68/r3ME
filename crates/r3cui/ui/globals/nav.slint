@@ -140,13 +140,28 @@ export global Nav {
         }
         Nav.go(PageId.inputs, Prefs.tiled ? -1 : max(0, Control.input-index));
     }
+    // Whether what is on the dark screen may make room for something else.
+    pure function is-free(long: bool) -> bool {
+        let settled = !Nav.held && !Software.blocking && !Power.shown && Wifi.join-state != JoinState.joining;
+        settled && ((Nav.page == PageId.home && Pages.page == 0) || Nav.page == PageId.inputs || (long && !Nav.in-settings()))
+    }
+    // It is to light up by itself for something new that plays. `false` when that has to wait.
+    public function glance(long: bool) -> bool {
+        let goes = Nav.is-free(long);
+        if (goes) {
+            Pages.at-once = true;
+            Pages.page = 0;
+            Nav.under = PageId.home;
+            Nav.focus = 0;
+            Nav.page = PageId.home;
+        }
+        goes
+    }
     // The screen lights up, or has gone dark: from Now Playing the home screen takes its place, if that is what the remote is
     // to open on and it is there: the cards are no such thing. From a library, the apps or a page of the home screen only after a longer time, and never from the settings,
     // where the user may be in the middle of something.
     public function lights-up(long: bool) {
-        let settled = !Nav.held && !Software.blocking && !Power.shown && Wifi.join-state != JoinState.joining;
-        let here = (Nav.page == PageId.home && Pages.page == 0) || Nav.page == PageId.inputs;
-        if (Prefs.opens-at-home && settled && Control.inputs.length > 0 && (here || (long && !Nav.in-settings()))) {
+        if (Prefs.opens-at-home && Control.inputs.length > 0 && Nav.is-free(long)) {
             Pages.at-once = true;
             Pages.page = 0;
             Nav.under = PageId.inputs;
@@ -709,6 +724,10 @@ export global Nav {
                 Prefs.strip-speed = Math.mod(Prefs.strip-speed + 1, 3);
                 Prefs.toggled();
             }
+        } else if (Nav.page == PageId.display && i == Prefs.glance-row) {
+            Fx.haptic(Haptic.select);
+            Prefs.glances = !Prefs.glances;
+            Prefs.toggled();
         } else if (Nav.page == PageId.display && i >= Prefs.screen-off-row) {
             Nav.open-power(i == Prefs.screen-off-row ? PowerSetting.screen-off : i == Prefs.sleep-row ? PowerSetting.sleep : PowerSetting.wake);
         } else if (Nav.page == PageId.time) {

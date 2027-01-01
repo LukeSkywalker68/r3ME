@@ -84,6 +84,8 @@ pub(crate) struct Details {
     pub(crate) length: Duration,
     /// Where its picture is, or the picture itself in a `data:` address. Empty when there is none.
     pub(crate) picture: String,
+    /// The app names one that it does not have yet: YouTube is still fetching it for a second or two after the title is there.
+    pub(crate) is_picture_to_come: bool,
     /// What Spotify calls the song and its artist, `spotify:track:...` and `spotify:artist:...`. Empty in other apps.
     pub(crate) track: String,
     pub(crate) by: String,
@@ -140,6 +142,7 @@ fn details(said: &[&str]) -> Details {
     let length = of("DURATION").parse().map(Duration::from_millis).ok().filter(|length| *length <= LONGEST).unwrap_or_default();
     let address = ["ALBUM_ART_URI", "ART_URI", "DISPLAY_ICON_URI"].into_iter().map(of).find(|is| is.starts_with("https://"));
     let picture = address.map(str::to_string).or_else(|| Some(of("art")).filter(|art| !art.is_empty()).map(|art| format!("data:image/jpeg;base64,{art}")));
+    let is_picture_to_come = picture.is_none() && all.iter().any(|(name, is)| ["ALBUM_ART", "ART", "DISPLAY_ICON"].contains(name) && *is == "null");
     let track = ["MEDIA_URI", "MEDIA_ID"].into_iter().map(of).find(|is| is.starts_with("spotify:track:"));
     Details {
         lines,
@@ -148,6 +151,7 @@ fn details(said: &[&str]) -> Details {
         album: any(&["ALBUM"]),
         length,
         picture: picture.unwrap_or_default(),
+        is_picture_to_come,
         track: track.unwrap_or_default().into(),
         by: any(&["com.spotify.music.extra.ARTIST_URI"]),
     }

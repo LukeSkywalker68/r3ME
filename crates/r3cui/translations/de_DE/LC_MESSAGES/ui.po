@@ -15,7 +15,7 @@ msgstr ""
 msgid "{0} is off"
 msgstr ""
 
-#: ui/globals/amp.slint ui/overlays/hold.slint ui/pages/aircon.slint ui/pages/inputs.slint ui/pages/lights.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint ui/pages/typing.slint ui/stage/off.slint ui/stage/own-page.slint src/app/integrations.rs src/app/session.rs src/app/teaching.rs src/remote/power_saving.rs src/view/clock.rs src/view/lamps.rs src/view/mod.rs
+#: ui/globals/amp.slint ui/overlays/hold.slint ui/pages/aircon.slint ui/pages/display.slint ui/pages/inputs.slint ui/pages/lights.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint ui/pages/typing.slint ui/stage/off.slint ui/stage/own-page.slint src/app/integrations.rs src/app/session.rs src/app/teaching.rs src/remote/power_saving.rs src/view/clock.rs src/view/lamps.rs src/view/mod.rs
 msgid "Off"
 msgstr "Aus"
 
@@ -251,7 +251,7 @@ msgstr "Abbrechen"
 msgid "{}% Charged"
 msgstr "{} % geladen"
 
-#: ui/overlays/hold.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint ui/pages/typing.slint ui/widgets/home-tiles.slint src/app/integrations.rs src/app/software.rs src/app/teaching.rs src/view/clock.rs src/view/lamps.rs src/view/mod.rs
+#: ui/overlays/hold.slint ui/pages/display.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint ui/pages/typing.slint ui/widgets/home-tiles.slint src/app/integrations.rs src/app/software.rs src/app/teaching.rs src/view/clock.rs src/view/lamps.rs src/view/mod.rs
 msgid "On"
 msgstr "An"
 
@@ -374,6 +374,14 @@ msgstr "Automatisch"
 #: ui/pages/display.slint
 msgid "Auto brightness"
 msgstr "Automatische Helligkeit"
+
+#: ui/pages/display.slint
+msgid "Show what comes on"
+msgstr ""
+
+#: ui/pages/display.slint
+msgid "On the charger, for 10 seconds"
+msgstr ""
 
 #: ui/pages/integrations.slint
 msgid "Code"

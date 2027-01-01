@@ -21,6 +21,8 @@ export global Sys {
     in-out property <bool> resting;
     in-out property <bool> charge-card;
     out property <bool> lit: Sys.awake && !Sys.resting;
+    // Has the remote turn its display on, should that be off.
+    callback wake();
     // Any key or touch: restarts the charger's countdown to dark.
     callback activity();
 }

@@ -3,6 +3,18 @@
 R3ME, the Remote 3 Media Edition, began on 27 December 2026 as a fork of [r3cui](https://github.com/jackhric/r3cui) by jackhric, from its version 0.7.0. This is what changed since then.
 What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
+## 0.28.0 (1 January 2027)
+
+The pictures of YouTube on a Shield, and a remote that lights up on its charger for what comes on.
+
+### New
+
+- **On the charger:** When something new starts to play while the remote is dark on its charger, the screen lights up on Now Playing for about 10 seconds. To leave it dark, turn off **Menu > Hardware > Display & Lighting > Show what comes on**.
+
+### Fixed
+
+- **Shield and Android TV:** Many YouTube videos came without their picture. YouTube tells the title first and has the picture a second or two later, and the remote asked only once. It asks again now until the picture is there.
+
 ## 0.27.0 (1 January 2027)
 
 A page for your Denon or Marantz receiver, a touch strip as sensitive as you like it, and only the apps of the TV box that is on.
