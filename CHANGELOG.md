@@ -3,6 +3,21 @@
 R3ME, the Remote 3 Media Edition, began on 27 December 2026 as a fork of [r3cui](https://github.com/jackhric/r3cui) by jackhric, from its version 0.7.0. This is what changed since then.
 What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
+## 0.26.0 (1 January 2027)
+
+A PlayStation 5 to control, a home screen to arrange with a finger, and a touch strip that goes forward and back in what plays.
+
+### New
+
+- **Home screen:** Hold a tile, and you can drag all of them to where you want them: activities, apps, lights and aircon in any order. **×** takes a tile off the home screen; it stays everywhere else, and **Add** brings it back.
+- **PlayStation 5:** The remote has the buttons of a controller, wakes the PS5 and sends it to rest mode, over Sony's Remote Play. Link it once with the eight digits the PS5 shows, and pick your PS5 activity: its keys go to the PS5 then, and the PS5 wakes with it.
+- **Touch strip:** Under **Menu > Hardware > Touch strip** choose **Forward and back** in place of **Volume**. Slide right to go on and left to go back; the screen shows the place you get to, and the TV goes there as you lift your finger. The volume stays on **+** and **−**, and two taps on the strip still mute.
+- **Touch strip:** For an app that cannot be told where to go, such as YouTube on a Shield, a slide presses the left or right arrow on the TV, as far as that app goes with each.
+
+### Changed
+
+- **Web configurator:** **Pair** saves what you typed first. Before, an address that was not saved yet was not used, and the pairing failed.
+
 ## 0.25.0 (1 January 2027)
 
 Favourite channels, typing on the TV, a backup in one file, and a look of black glass.

@@ -1,7 +1,19 @@
-//! The touch strip below the screen as a volume control: sliding steps the volume, a double tap
-//! toggles mute. Pure gesture logic; positions are 0..1 along the strip.
+//! The touch strip below the screen: sliding steps the volume, or goes forward and back in what plays, as the user has it; a
+//! double tap toggles mute. Pure gesture logic; positions are 0..1 along the strip.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
+
+static SEEKS: AtomicBool = AtomicBool::new(false);
+
+/// The user wants to go forward and back in what plays with it, and not the volume.
+pub(crate) fn set_seeks(yes: bool) {
+    SEEKS.store(yes, Ordering::Relaxed);
+}
+
+pub(crate) fn seeks() -> bool {
+    SEEKS.load(Ordering::Relaxed)
+}
 
 /// How far a finger travels for one step: the whole strip is 100 steps, which the caller maps
 /// onto the device's usable range.
@@ -13,8 +25,10 @@ const DOUBLE_TAP_GAP: Duration = Duration::from_millis(400);
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Gesture {
-    /// Positive is louder.
-    Steps(i32),
+    /// Positive is to the right. `all` is how far the finger is from where it was sure to be no tap, and not only to rest there.
+    Steps { by: i32, all: Option<i32> },
+    /// The finger has left, when `all` was this.
+    Slid(i32),
     DoubleTap,
 }
 
@@ -30,30 +44,38 @@ struct Touch {
     /// Where the last whole step was taken.
     anchor: f32,
     travelled: f32,
+    /// Where it became a slide, and how many steps from there it was last said to be.
+    from: Option<f32>,
+    all: Option<i32>,
 }
 
 impl Slider {
     pub fn feed(&mut self, touching: bool, pos: f32, now: Instant) -> Option<Gesture> {
         match (&mut self.touch, touching) {
             (None, true) => {
-                self.touch = Some(Touch { since: now, start: pos, anchor: pos, travelled: 0.0 });
+                self.touch = Some(Touch { since: now, start: pos, anchor: pos, travelled: 0.0, from: None, all: None });
                 None
             }
             (Some(t), true) => {
                 t.travelled = t.travelled.max((pos - t.start).abs());
+                if t.from.is_none() && t.travelled >= TAP_TRAVEL {
+                    t.from = Some(t.start + TAP_TRAVEL.copysign(pos - t.start));
+                }
                 let steps = ((pos - t.anchor) / STEP).trunc() as i32;
                 if steps == 0 {
                     return None;
                 }
                 t.anchor += steps as f32 * STEP;
-                Some(Gesture::Steps(steps))
+                t.all = t.from.map(|from| ((pos - from) / STEP).trunc() as i32);
+                Some(Gesture::Steps { by: steps, all: t.all })
             }
             (Some(t), false) => {
                 let tap = t.travelled < TAP_TRAVEL && now.duration_since(t.since) < TAP_TIME;
+                let all = t.all;
                 self.touch = None;
                 if !tap {
                     self.last_tap = None;
-                    return None;
+                    return all.map(Gesture::Slid);
                 }
                 if self.last_tap.is_some_and(|at| now.duration_since(at) < DOUBLE_TAP_GAP) {
                     self.last_tap = None;
@@ -202,10 +224,16 @@ mod tests {
         let mut s = Slider::default();
         assert_eq!(s.feed(true, 0.5, t0), None);
         assert_eq!(s.feed(true, 0.5 + 0.5 * STEP, ms(t0, 20)), None);
-        assert_eq!(s.feed(true, 0.5 + 2.5 * STEP, ms(t0, 40)), Some(Gesture::Steps(2)));
-        assert_eq!(s.feed(true, 0.5 + 3.2 * STEP, ms(t0, 60)), Some(Gesture::Steps(1)));
-        assert_eq!(s.feed(true, 0.5 - 0.4 * STEP, ms(t0, 80)), Some(Gesture::Steps(-3)));
-        assert_eq!(s.feed(false, 0.5, ms(t0, 100)), None);
+        assert_eq!(s.feed(true, 0.5 + 2.5 * STEP, ms(t0, 40)), Some(Gesture::Steps { by: 2, all: None }));
+        assert_eq!(s.feed(true, 0.5 + 3.2 * STEP, ms(t0, 60)), Some(Gesture::Steps { by: 1, all: None }));
+        assert_eq!(s.feed(true, 0.5 - 0.4 * STEP, ms(t0, 80)), Some(Gesture::Steps { by: -3, all: None }));
+        assert_eq!(s.feed(true, 0.5 - 9.5 * STEP, ms(t0, 100)), Some(Gesture::Steps { by: -9, all: Some(-4) }), "no tap any more, from here on");
+        assert_eq!(s.feed(true, 0.5 - 7.9 * STEP, ms(t0, 120)), Some(Gesture::Steps { by: 1, all: Some(-2) }));
+        assert_eq!(s.feed(false, 0.5, ms(t0, 140)), Some(Gesture::Slid(-2)));
+        // A finger that rests, and moves a little as it does, goes nowhere.
+        s.feed(true, 0.5, ms(t0, 1000));
+        assert_eq!(s.feed(true, 0.5 + 1.5 * STEP, ms(t0, 1400)), Some(Gesture::Steps { by: 1, all: None }));
+        assert_eq!(s.feed(false, 0.5 + 1.5 * STEP, ms(t0, 1500)), None);
     }
 
     #[test]
@@ -229,7 +257,7 @@ mod tests {
         s.feed(false, 0.3, ms(t0, 60));
         s.feed(true, 0.3, ms(t0, 120));
         s.feed(true, 0.6, ms(t0, 160));
-        assert_eq!(s.feed(false, 0.6, ms(t0, 200)), None);
+        assert!(matches!(s.feed(false, 0.6, ms(t0, 200)), Some(Gesture::Slid(24..))));
         s.feed(true, 0.6, ms(t0, 260));
         assert_eq!(s.feed(false, 0.6, ms(t0, 300)), None);
     }

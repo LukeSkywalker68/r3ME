@@ -3,6 +3,7 @@ import { Fx } from "../globals/fx.slint";
 import { KeyChars } from "../globals/keys.slint";
 import { Nav } from "../globals/nav.slint";
 import { Prefs } from "../globals/prefs.slint";
+import { Tiles } from "../globals/tiles.slint";
 import { Icons } from "../marks/icons.slint";
 import { Theme, Motion } from "../theme.slint";
 import { Haptic, HoldKind, KeyAction, PageId } from "../types.slint";
@@ -101,7 +102,10 @@ export component HoldOverlay inherits Overlay {
                     Control.key(KeyChars.menu);
                 } else if (Nav.page != PageId.home && !Nav.at-rest) {
                     // A tap: back from anywhere else, or the input's own home.
+                    Tiles.arranging = false;
                     Nav.leave();
+                } else if (Tiles.arranging) {
+                    Tiles.arranging = false;
                 } else {
                     Control.key(KeyChars.home);
                 }
@@ -168,7 +172,8 @@ export component HoldOverlay inherits Overlay {
             } else if (root.key-held == HoldKind.menu) {
                 Nav.go(PageId.menu, 0);
             } else {
-                Nav.go(PageId.inputs, max(0, Control.input-index));
+                Tiles.arranging = false;
+                Nav.go(PageId.inputs, Tiles.place(Control.input-index));
             }
         }
     }

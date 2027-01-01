@@ -51,7 +51,7 @@ export global Nav {
     out property <bool> holds-in-settings: false;
     // The stage's pages are not Settings; the menu and everything under it are.
     pure function in-settings() -> bool {
-        Nav.page != PageId.home && Nav.page != PageId.inputs && Nav.page != PageId.aircon && Nav.page != PageId.lights && Nav.page != PageId.lamp && Nav.page != PageId.tracks && !Nav.types-there
+        Nav.page != PageId.home && Nav.page != PageId.inputs && Nav.page != PageId.aircon && Nav.page != PageId.lights && Nav.page != PageId.lamp && Nav.page != PageId.add-tile && Nav.page != PageId.tracks && !Nav.types-there
     }
     pure public function holds-run() -> bool {
         Nav.holds-in-settings || !Nav.in-settings()
@@ -96,6 +96,11 @@ export global Nav {
         Fx.haptic(Haptic.home-hold);
         Prefs.looks-from-stage = true;
         Nav.go(PageId.look, Prefs.look-row);
+    }
+    // To the tiles that were taken off the home screen. The others are arranged meanwhile.
+    public function add-tile() {
+        Tiles.arranging = true;
+        Nav.go(PageId.add-tile, 0);
     }
     // From the pinned apps: how they are to look.
     public function open-apps-looks() {
@@ -151,12 +156,12 @@ export global Nav {
 
     pure function back-to(p: PageId) -> Dest {
         if (p == PageId.aircon || p == PageId.lights) {
-            return { page: PageId.inputs, focus: Nav.from-home ? -1 : p == PageId.lights ? Tiles.of-lights : Tiles.of-air };
+            return { page: PageId.inputs, focus: Nav.from-home ? -1 : Tiles.place(p == PageId.lights ? Tiles.of-lights : Tiles.of-air) };
         }
         if (p == PageId.lamp) {
             return { page: PageId.lights, focus: Lamps.scenes + Lamps.at };
         }
-        if ((p == PageId.menu || p == PageId.inputs) && Nav.from-home) {
+        if (p == PageId.add-tile || ((p == PageId.menu || p == PageId.inputs) && Nav.from-home)) {
             return { page: PageId.inputs, focus: -1 };
         }
         if (p == PageId.hardware) {
@@ -316,6 +321,7 @@ export global Nav {
             : Nav.page == PageId.tracks ? Tracks.rows.length
             : Nav.page == PageId.language ? Lang.rows.length
             : Nav.page == PageId.look ? Prefs.looks.length
+            : Nav.page == PageId.add-tile ? Tiles.gone.length
             : Nav.page == PageId.apps-look ? Prefs.apps-looks.length
             : Nav.page == PageId.backup ? (Backup.can-undo ? 2 : 1)
             : Nav.page == PageId.typing ? (Typing.has-earlier ? Typing.forget-row : Typing.earlier-row) + 1
@@ -597,8 +603,14 @@ export global Nav {
     public function activate(i: int) {
         // Of a home screen at rest the tile is only touched, and does not take the ring.
         let picks = Nav.page == PageId.inputs && Wifi.join-state != JoinState.joining && Control.inputs.length > 0;
-        if (picks && i >= Control.inputs.length) {
-            Nav.activate-tile(i);
+        let tile = picks && Prefs.tiled ? Tiles.order[i] : i;
+        if (picks && i >= Tiles.count) {
+            // All were taken off.
+            if (Tiles.count == 0) { Nav.add-tile(); }
+            return;
+        }
+        if (picks && tile >= Control.inputs.length) {
+            Nav.activate-tile(tile);
             return;
         }
         Nav.focus = i;
@@ -607,7 +619,7 @@ export global Nav {
         } else if (Nav.page == PageId.inputs && Control.inputs.length == 0) {
             Cfg.open-for-inputs();
         } else if (Nav.page == PageId.inputs) {
-            Control.select-input(Control.inputs[i].id);
+            Control.select-input(Control.inputs[tile].id);
             Nav.go(PageId.home, 0);
         } else if (Nav.has-header-action() && i == Nav.header-action) {
             if (Nav.page == PageId.menu) {
@@ -620,6 +632,13 @@ export global Nav {
             } else if (!Wifi.scanning) {
                 Wifi.scan();
             }
+        } else if (Nav.page == PageId.add-tile) {
+            if (i >= Tiles.gone.length) { return; }
+            Fx.haptic(Haptic.select);
+            let is-last = Tiles.gone.length <= 1;
+            Tiles.bring-back(Tiles.gone[i]);
+            Nav.focus = clamp(i, 0, max(0, Tiles.gone.length - 1));
+            if (is-last) { Nav.back(); }
         } else if (Nav.page == PageId.lights) {
             Fx.haptic(Haptic.select);
             if (i < Lamps.scenes) {
@@ -636,6 +655,9 @@ export global Nav {
                 Nav.go(PageId.sound, 0);
             } else if (i == Hardware.time-row) {
                 Nav.go(PageId.time, 0);
+            } else if (i == Hardware.strip-row) {
+                Prefs.strip-seeks = !Prefs.strip-seeks;
+                Prefs.toggled();
             }
         } else if (Nav.page == PageId.display && i >= Prefs.screen-off-row) {
             Nav.open-power(i == Prefs.screen-off-row ? PowerSetting.screen-off : i == Prefs.sleep-row ? PowerSetting.sleep : PowerSetting.wake);

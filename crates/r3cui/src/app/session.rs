@@ -35,9 +35,9 @@ use crate::view::screen::Screen;
 use crate::{Menu, MenuItem, PageId, PowerAction};
 use crate::{InputKind, KbPurpose, Picker};
 use crate::view::software::show as show_software;
-use crate::view::{finish_join, flash_volume, render, set_poster_accent, set_status, show_settings, show_tracks, show_volume_going, ui};
+use crate::view::{finish_join, flash_seek, flash_volume, Seeking, render, set_poster_accent, set_status, show_settings, show_tracks, show_volume_going, ui};
 use coreapi::{CoreEvent, SystemCommand};
-use r3cui_sdk::api::{Health, LibraryItem, LightIntent, LightsIntent, Media, PairError, Pairer, Progress, Song, Stage, Status, TargetKind, UiIntent, VolumeIntent};
+use r3cui_sdk::api::{Health, LibraryItem, LightIntent, LightsIntent, Media, PairError, Pairer, Progress, RemoteKey, Song, Stage, Status, TargetKind, UiIntent, VolumeIntent};
 use host::config::{BAD_FILE, KNOWN_FILE};
 use host::{Binding, Does, Elsewhere, Host, Input, KnownTargets, Modules, OwnTile, Pin, Role, Store};
 
@@ -287,6 +287,42 @@ impl Frontend {
         }
     }
 
+    /// The strip goes forward and back in what plays: shown while the finger is on it, and done as that leaves. `pressed` is how
+    /// many keys this slide has made so far, more or fewer than none by where to.
+    fn seek(&mut self, weak: &slint::Weak<AppWindow>, overlay: &Arc<AtomicU64>, gesture: &slider::Gesture, pressed: &mut i32) {
+        let (all, by) = match gesture {
+            slider::Gesture::Steps { by, all: Some(all) } => (*all, Some(*by)),
+            slider::Gesture::Slid(all) => (*all, None),
+            _ => return,
+        };
+        let input = self.current();
+        let Some(m) = self.host.stage(input.as_ref()).media.filter(|m| !m.total.is_zero() && (m.seekable || self.host.arrows_skip(input.as_ref()))) else {
+            return if by.is_some() { flash_seek(weak, overlay, Seeking::Nowhere) };
+        };
+        if m.seekable {
+            let (at, total) = (m.position_at(Instant::now()).as_secs_f64(), m.total.as_secs_f64());
+            let to = global::seconds(all, at, total);
+            if let Some(by) = by {
+                let is_end = to == global::seconds(all - by.signum(), at, total);
+                feedback::play(if is_end { feedback::SLIDER_LIMIT } else { feedback::VOLUME });
+            } else if to != 0 {
+                self.host.send_ui(input.as_ref(), UiIntent::Seek(to));
+            }
+            return flash_seek(weak, overlay, Seeking::To { at: (at + f64::from(to)).max(0.0), by: to, total, is_done: by.is_none() });
+        }
+        // Its app cannot be told where to go. Nearly all have the arrows for that while something plays.
+        // shortcut: how far a press goes is the app's own, until one is found that needs to be told otherwise.
+        let wanted = if by.is_some() { all / global::STEPS_A_PRESS } else { *pressed };
+        let (presses, forward) = ((wanted - *pressed).abs(), wanted > *pressed);
+        *pressed = if by.is_some() { wanted } else { 0 };
+        if presses > 0 {
+            feedback::play(feedback::VOLUME);
+            let key = if forward { RemoteKey::Right } else { RemoteKey::Left };
+            let arrive = (0..presses).all(|_| self.host.press_there(input.as_ref(), key));
+            flash_seek(weak, overlay, if arrive { Seeking::Towards { forward } } else { Seeking::Nowhere });
+        }
+    }
+
     /// An app that did not open, or how far an activity has got.
     fn progress(&self) -> Option<Progress> {
         self.put_away.left(self.host.not_opened(), self.host.progress())
@@ -336,7 +372,7 @@ impl Frontend {
     fn home_screen(&self, current: Option<&Input>) -> HomeScreen {
         let is_on = current.is_some_and(|i| self.host.is_on(i).unwrap_or_else(|| self.global.view(&self.host).on));
         let other = self.home.other.as_ref().map(|o| Other { title: o.media.title.clone(), place: self.host.name_of(&o.on), paused: o.media.paused, leads: o.input.is_some() });
-        HomeScreen { apps: global::home_apps(&self.host, current, is_on), other }
+        HomeScreen { apps: global::home_apps(&self.host, current, is_on), arranged: self.host.modules().home.clone(), other }
     }
 
     /// An app touched on the home screen.
@@ -1055,6 +1091,8 @@ pub(crate) async fn serve(
     let mut volume_gate = slider::Pacer::new(Duration::from_millis(settings::get().volume_interval_ms.unwrap_or(DEFAULT_VOLUME_GAP_MS)), VOLUME_MAX_WAIT);
     // What the slides over a volume without a level have not made a press of yet.
     let mut slid = 0;
+    // The keys the slide under way has made, where the strip goes forward and back.
+    let mut pressed = 0;
     // Spawns the timer a `Send::Later` asks for, or sends at once.
     let pace = |gate: &mut slider::Pacer, send: slider::Send, host: &Host| match send {
         slider::Send::Now(v) => {
@@ -1264,6 +1302,8 @@ pub(crate) async fn serve(
                     UiAction::Type(intent) => front.host.type_there(front.current().as_ref(), intent),
                     UiAction::AtHome(yes) => front.home.open = yes,
                     UiAction::OpenHomeApp(at) => front.open_home_app(at),
+                    UiAction::ArrangeHome(home) if home != front.host.modules().home => front.apply(Modules { home, ..front.host.modules().clone() }),
+                    UiAction::ArrangeHome(_) => {}
                     UiAction::GoElsewhere => {
                         if let Some(input) = front.home.other.as_ref().and_then(|other| other.input.clone()) {
                             front.select(input);
@@ -1339,14 +1379,17 @@ pub(crate) async fn serve(
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(app) = weak.upgrade() {
                                 match gesture {
-                                    slider::Gesture::Steps(n) => app.global::<crate::Onboard>().invoke_slide(n),
+                                    slider::Gesture::Steps { by, .. } => app.global::<crate::Onboard>().invoke_slide(by),
+                                    slider::Gesture::Slid(_) => {}
                                     slider::Gesture::DoubleTap => app.global::<crate::Onboard>().invoke_toggle_mute(),
                                 }
                             }
                         });
                     }
+                    UiAction::Slider(gesture) if slider::seeks() && gesture != slider::Gesture::DoubleTap => front.seek(weak, &overlay, &gesture, &mut pressed),
+                    UiAction::Slider(slider::Gesture::Slid(_)) => {}
                     UiAction::Slider(_) if !global::ready(&front.host, session.links_down, Role::Volume) => flash_volume(weak, &overlay),
-                    UiAction::Slider(slider::Gesture::Steps(n)) if front.global.view(&front.host).blind => {
+                    UiAction::Slider(slider::Gesture::Steps { by: n, .. }) if front.global.view(&front.host).blind => {
                         let presses = global::presses(&mut slid, n);
                         if presses != 0 {
                             show_volume_going(weak, presses > 0);
@@ -1357,7 +1400,7 @@ pub(crate) async fn serve(
                             front.host.send_volume(if presses > 0 { VolumeIntent::Up } else { VolumeIntent::Down });
                         }
                     }
-                    UiAction::Slider(slider::Gesture::Steps(n)) => {
+                    UiAction::Slider(slider::Gesture::Steps { by: n, .. }) => {
                         let g = front.global.view(&front.host);
                         let v = slide(g.volume, n, g.volume_max);
                         feedback::play(if v == g.volume { feedback::SLIDER_LIMIT } else { feedback::VOLUME });
@@ -1563,6 +1606,42 @@ mod tests {
         let (_, app) = front.own_tile(0, 0).unwrap();
         assert!(!front.do_tile(app), "there is no input to watch it on");
         assert!(front.own_tile(1, 0).is_none() && front.own_tile(0, 6).is_none());
+    }
+
+    #[tokio::test]
+    async fn the_strip_goes_forward_and_back_in_what_plays() {
+        use host::testing::{Fakes, FAKE_PAIRABLE};
+        use slider::Gesture::{Slid, Steps};
+        let fakes = Fakes::default();
+        let mut m = Modules::default();
+        m.add_driver(FAKE_PAIRABLE.id, Default::default());
+        m.current = m.add_input("Watch", Some(FAKE_PAIRABLE.id.into()), Some(FAKE_PAIRABLE.id.into()));
+        let (app, mut front) = front(Host::new(fakes.registry_of(&[&FAKE_PAIRABLE]), m));
+        let (tv, weak, overlay) = (fakes.get(FAKE_PAIRABLE.id), app.as_weak(), Arc::default());
+        let plays = |seekable, front: Option<&str>| tv.set_stage(Stage { media: Some(Media { total: Duration::from_secs(6000), position: Duration::from_secs(60), paused: true, seekable, ..Media::titled("Up") }), front: front.map(Into::into), ..Stage::default() });
+        let mut slide = |all: i32| {
+            tv.ui_intents();
+            tv.keys();
+            let mut pressed = 0;
+            front.seek(&weak, &overlay, &Steps { by: 1, all: None }, &mut pressed);
+            for all in [all / 2, all] {
+                front.seek(&weak, &overlay, &Steps { by: all, all: Some(all) }, &mut pressed);
+            }
+            assert!(tv.ui_intents().is_empty(), "only as the finger leaves");
+            front.seek(&weak, &overlay, &Slid(all), &mut pressed);
+            assert_eq!(pressed, 0);
+            (tv.ui_intents(), tv.keys())
+        };
+        plays(true, None);
+        assert_eq!(slide(6), (vec![UiIntent::Seek(30)], vec![]));
+        assert_eq!(slide(-40), (vec![UiIntent::Seek(-60)], vec![]), "no further than to where it begins");
+        assert_eq!(slide(0), (vec![], vec![]), "the finger came back");
+        plays(false, None);
+        assert_eq!(slide(-11), (vec![], vec![RemoteKey::Left; 2]), "its app cannot be told: as with the arrows");
+        plays(false, Some("com.example.launcher"));
+        assert_eq!(slide(20), (vec![], vec![]), "they are for what is in front of it");
+        tv.set_stage(Stage::default());
+        assert_eq!(slide(20), (vec![], vec![]), "nothing plays");
     }
 
     #[tokio::test]

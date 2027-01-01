@@ -33,6 +33,14 @@ export component InputsPage inherits Layer {
         has-air: Air.has;
         air-on: Air.on;
         air: Air.on ? Air.target : Air.there ? @tr("Off") : "";
+        places: Tiles.places;
+        count: Tiles.count;
+        has-gone: Tiles.gone.length > 0;
+        arranging <=> Tiles.arranging;
+        put(tile, place) => { Tiles.put(tile, place); }
+        settled => { Tiles.settled(); }
+        take-off(tile) => { Tiles.take-off(tile); }
+        add => { Nav.add-tile(); }
         focused-row: Nav.focus;
         time: Clock.time;
         date: Clock.date;

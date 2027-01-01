@@ -18,6 +18,7 @@ const CARRIED: &[Integration] = &[
     appletv::driver::INTEGRATION,
     denon::driver::INTEGRATION,
     eversolo::driver::INTEGRATION,
+    ps5::driver::INTEGRATION,
     infrared::driver::INTEGRATION,
     infrared::local::INTEGRATION,
     livetv::driver::INTEGRATION,

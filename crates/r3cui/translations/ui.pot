@@ -49,6 +49,18 @@ msgstr ""
 msgid "Time"
 msgstr ""
 
+#: ui/globals/hardware.slint
+msgid "Touch strip"
+msgstr ""
+
+#: ui/globals/hardware.slint
+msgid "Forward and back"
+msgstr ""
+
+#: ui/globals/hardware.slint ui/pages/onboarding/global-control.slint ui/pages/onboarding/keys.slint src/app/integrations.rs src/app/teaching.rs
+msgid "Volume"
+msgstr ""
+
 #: ui/globals/menu.slint ui/pages/wifi/wifi.slint
 msgid "Wi-Fi"
 msgstr ""
@@ -241,8 +253,32 @@ msgstr ""
 msgid "“{}”"
 msgstr ""
 
-#: ui/pages/aircon.slint ui/widgets/home-tiles.slint
+#: ui/pages/add-tile.slint src/app/integrations.rs
+msgid "Activity"
+msgstr ""
+
+#: ui/pages/add-tile.slint
+msgid "Input"
+msgstr ""
+
+#: ui/pages/add-tile.slint
+msgid "App"
+msgstr ""
+
+#: ui/pages/add-tile.slint
+msgid "App on {0}"
+msgstr ""
+
+#: ui/pages/add-tile.slint ui/pages/lights.slint ui/widgets/home-tiles.slint src/app/integrations.rs
+msgid "Lights"
+msgstr ""
+
+#: ui/pages/add-tile.slint ui/pages/aircon.slint ui/widgets/home-tiles.slint
 msgid "Aircon"
+msgstr ""
+
+#: ui/pages/add-tile.slint
+msgid "Add a tile"
 msgstr ""
 
 #: ui/pages/aircon.slint
@@ -333,10 +369,6 @@ msgstr ""
 msgid "Cold"
 msgstr ""
 
-#: ui/pages/lights.slint ui/widgets/home-tiles.slint src/app/integrations.rs
-msgid "Lights"
-msgstr ""
-
 #: ui/pages/lights.slint
 msgid "Film"
 msgstr ""
@@ -355,10 +387,6 @@ msgstr ""
 
 #: ui/pages/onboarding/global-control.slint
 msgid "Pick the device that runs your room, usually a receiver or TV. Four things then answer from any screen in {}."
-msgstr ""
-
-#: ui/pages/onboarding/global-control.slint ui/pages/onboarding/keys.slint src/app/integrations.rs src/app/teaching.rs
-msgid "Volume"
 msgstr ""
 
 #: ui/pages/onboarding/global-control.slint
@@ -877,7 +905,7 @@ msgstr ""
 msgid "Band"
 msgstr ""
 
-#: ui/stage/apps-list.slint
+#: ui/stage/apps-list.slint ui/widgets/home-tiles.slint
 msgid "Add"
 msgstr ""
 
@@ -911,6 +939,18 @@ msgstr ""
 
 #: ui/widgets/hold-page.slint
 msgid "Keep the remote powered."
+msgstr ""
+
+#: ui/widgets/home-tiles.slint
+msgid "Arrange"
+msgstr ""
+
+#: ui/widgets/home-tiles.slint src/view/keyboard.rs
+msgid "Done"
+msgstr ""
+
+#: ui/widgets/home-tiles.slint
+msgid "Drag a tile to its place, or take it off with ×"
 msgstr ""
 
 #: ui/widgets/mini-screen.slint
@@ -1203,10 +1243,6 @@ msgstr ""
 
 #: src/app/integrations.rs
 msgid "Developer access (ADB)"
-msgstr ""
-
-#: src/app/integrations.rs
-msgid "Activity"
 msgstr ""
 
 #: src/app/integrations.rs
@@ -2014,10 +2050,6 @@ msgid "Mono"
 msgstr ""
 
 #: src/view/keyboard.rs
-msgid "Done"
-msgstr ""
-
-#: src/view/keyboard.rs
 msgid "Save"
 msgstr ""
 
@@ -2039,6 +2071,10 @@ msgstr ""
 
 #: src/view/language.rs
 msgid "{} · draft translation"
+msgstr ""
+
+#: src/view/mod.rs
+msgid "Nothing plays here that you can skip through"
 msgstr ""
 
 #: src/view/mod.rs

@@ -27,6 +27,7 @@ lookup = { path = "../lookup" }
 activities = { path = "../integrations/activities" }
 homeassistant = { path = "../integrations/homeassistant" }
 denon = { path = "../integrations/denon" }
+ps5 = { path = "../integrations/ps5" }
 eversolo = { path = "../integrations/eversolo" }
 infrared = { path = "../integrations/infrared" }
 livetv = { path = "../integrations/livetv" }

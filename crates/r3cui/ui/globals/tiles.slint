@@ -1,4 +1,4 @@
-import { PinnedApp } from "../types.slint";
+import { PinnedApp, TileOf } from "../types.slint";
 import { Air } from "air.slint";
 import { Control } from "control.slint";
 import { Lamps } from "lamps.slint";
@@ -25,9 +25,28 @@ export global Tiles {
     // The user has come to the home screen, or has left it.
     callback at-home(bool);
 
+    // The tiles as the user has them: which one is in each place, the place of each, below 0 for one they took off, and which those
+    // are. They are counted through the inputs, the apps, the lights and the air conditioner, in this order.
+    in property <[int]> order;
+    in property <[int]> places;
+    in property <[int]> gone;
+    // They are being arranged on the screen. A tile is put in a place, and the finger has left it there; one is taken off; or it
+    // comes back.
+    in-out property <bool> arranging;
+    callback put(int, int);
+    callback settled();
+    callback take-off(int);
+    callback bring-back(int);
+
     // Where each begins, after the inputs. The cards have the inputs alone.
     out property <int> of-apps: Control.inputs.length;
     out property <int> of-lights: Tiles.of-apps + (Prefs.tiled ? Tiles.apps.length : 0);
     out property <int> of-air: Tiles.of-lights + (Prefs.tiled && Lamps.all.length > 0 ? 1 : 0);
-    out property <int> count: Tiles.of-air + (Prefs.tiled && Air.has ? 1 : 0);
+    // So many are on the screen.
+    out property <int> count: Prefs.tiled ? Tiles.order.length : Control.inputs.length;
+    pure public function of(tile: int) -> TileOf {
+        tile < Tiles.of-apps ? TileOf.input : tile < Tiles.of-lights ? TileOf.app : tile < Tiles.of-air ? TileOf.lights : TileOf.aircon
+    }
+    // The place of a tile, or the first one for none.
+    pure public function place(tile: int) -> int { max(0, Prefs.tiled && tile >= 0 ? Tiles.places[tile] : tile) }
 }

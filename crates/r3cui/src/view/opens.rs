@@ -82,7 +82,7 @@ mod tests {
     fn on(inputs: usize, apps: usize) -> Model {
         let input = |i: usize| InputEntry { id: format!("in-{i}"), name: format!("Input {i}"), on: i == 1, ..Default::default() };
         let app = |i: usize| HomeApp { target: format!("app.{i}"), name: format!("App {i}"), ..Default::default() };
-        let home = HomeScreen { apps: (0..apps).map(app).collect(), other: None };
+        let home = HomeScreen { apps: (0..apps).map(app).collect(), ..Default::default() };
         Model { input: "in-1".into(), inputs: (0..inputs).map(input).collect(), home, power_on: true, awake: true, ..Model::default() }
     }
 
@@ -179,6 +179,7 @@ mod tests {
         apply(&app, &on(2, 0));
         app.global::<Lamps>().set_all(ModelRc::new(VecModel::from(vec![Lamp { there: true, colours: true, ..Default::default() }; 2])));
         app.global::<Air>().set_has(true);
+        crate::view::tiles::fit(&app);
         let (nav, tiles, done) = (app.global::<Nav>(), app.global::<Tiles>(), noted(&app));
         assert_eq!([tiles.get_of_apps(), tiles.get_of_lights(), tiles.get_of_air(), tiles.get_count()], [2, 2, 3, 4]);
         nav.invoke_lights_up(false);
@@ -332,6 +333,153 @@ mod tests {
         assert_eq!((went.replace(0), paused.replace(0)), (1, 0));
         tap(428.0, 438.0);
         assert_eq!((went.replace(0), paused.replace(0)), (0, 1));
+    }
+
+    #[test]
+    fn a_finger_arranges_the_tiles() {
+        use crate::app::UiAction;
+        use slint::platform::PointerEventButton;
+        let app = a_window();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        crate::view::tiles::listen(&app, &tx);
+        let m = on(3, 3);
+        apply(&app, &m);
+        let (nav, tiles, done) = (app.global::<Nav>(), app.global::<Tiles>(), noted(&app));
+        nav.invoke_lights_up(false);
+        let order = || tiles.get_order().iter().collect::<Vec<_>>();
+        let mut told = || std::iter::from_fn(|| rx.try_recv().ok()).filter_map(|a| match a { UiAction::ArrangeHome(home) => Some(home), _ => None }).collect::<Vec<_>>();
+        let send = |event: WindowEvent| { app.window().dispatch_event(event); wait(50) };
+        let (at, button) = (|(x, y)| slint::LogicalPosition::new(x, y), PointerEventButton::Left);
+        let drag = |from: (f32, f32), rests: u64, way: &[(f32, f32)]| {
+            send(WindowEvent::PointerPressed { position: at(from), button });
+            wait(rests);
+            way.iter().for_each(|to| send(WindowEvent::PointerMoved { position: at(*to) }));
+            send(WindowEvent::PointerReleased { position: at(*way.last().unwrap_or(&from)), button });
+            wait(400);
+        };
+        // The middle of each place while they are arranged, and the corner to take it off by.
+        let middle = |place: usize| (88.0 + 152.0 * (place % 3) as f32, 260.0 + 162.0 * (place / 3) as f32);
+        let corner = |place: usize| (middle(place).0 + 49.0, middle(place).1 - 37.0);
+
+        // A finger is never quite still: its moves come all the while.
+        send(WindowEvent::PointerPressed { position: at((88.0, 530.0)), button });
+        for i in 0..40 {
+            app.window().dispatch_event(WindowEvent::PointerMoved { position: at((88.0 + (i % 3) as f32, 530.0)) });
+            wait(16);
+        }
+        send(WindowEvent::PointerReleased { position: at((88.0, 530.0)), button });
+        wait(400);
+        assert_eq!((tiles.get_arranging(), order(), told().len(), did(&done), place(&app)), (true, vec![0, 1, 2, 3, 4, 5], 0, vec![], REST), "nothing is opened by it, or moved");
+        drag(middle(0), 250, &[middle(1), middle(5)]);
+        assert_eq!(order(), [1, 2, 3, 4, 5, 0]);
+        let saved = told().pop().unwrap();
+        assert_eq!((saved.order[0].as_str(), saved.order[5].as_str()), ("input.in-1", "input.in-0"));
+        apply(&app, &m);
+        assert_eq!(order(), [1, 2, 3, 4, 5, 0], "what comes from before it was saved changes nothing");
+        drag(middle(0), 20, &[middle(3)]);
+        finger(&app, middle(2), 60, middle(2));
+        assert_eq!((order(), told().len(), did(&done)), (vec![1, 2, 3, 4, 5, 0], 0, vec![]), "a finger that does not wait has none, and a tap opens none");
+
+        finger(&app, corner(0), 60, corner(0));
+        assert_eq!((order(), tiles.get_gone().iter().collect::<Vec<_>>(), told().pop().unwrap().off), (vec![2, 3, 4, 5, 0], vec![1], vec!["input.in-1".to_string()]));
+        finger(&app, middle(5), 60, middle(5));
+        assert_eq!(place(&app), (PageId::AddTile, 0));
+        press(&app, Key::Return, 30);
+        assert_eq!((place(&app), tiles.get_arranging(), order(), told().pop().unwrap().off.len()), (REST, true, vec![2, 3, 4, 5, 0, 1], 0), "after the others");
+
+        let back = SharedString::from(Key::Escape);
+        app.window().dispatch_event(WindowEvent::KeyPressed { text: back.clone() });
+        for _ in 0..5 {
+            wait(50);
+            app.window().dispatch_event(WindowEvent::KeyPressRepeated { text: back.clone() });
+        }
+        app.window().dispatch_event(WindowEvent::KeyReleased { text: back });
+        assert_eq!((tiles.get_arranging(), place(&app), did(&done)), (false, REST, vec![]), "Back is for Done, and not for the TV, however long it is held");
+        wait(500);
+        finger(&app, (88.0, 530.0), 60, (88.0, 530.0));
+        assert_eq!((place(&app), did(&done)), (PLAYING, vec!["input in-2".to_string()]), "the one that is there now");
+        nav.invoke_lights_up(false);
+        press(&app, "h", 900);
+        assert_eq!(place(&app), (PageId::Inputs, 5), "the ring is on what is on, where that is now");
+
+        // Nothing is left of the ring as they are arranged, nor where its tile goes.
+        tiles.set_arranging(true);
+        wait(50);
+        assert_eq!(place(&app), REST);
+        tiles.set_arranging(false);
+        press(&app, "h", 900);
+        apply(&app, &on(2, 1));
+        wait(50);
+        assert_eq!(place(&app), (PageId::Inputs, 2));
+        apply(&app, &m);
+
+        // With none left there is the way back alone.
+        nav.invoke_lights_up(false);
+        (0..6).for_each(|tile| tiles.invoke_take_off(tile));
+        finger(&app, (88.0, 530.0), 60, (88.0, 530.0));
+        assert_eq!((place(&app), did(&done)), ((PageId::AddTile, 0), vec![]));
+        nav.invoke_activate(3);
+        assert_eq!((place(&app), order()), ((PageId::AddTile, 3), vec![3]));
+        nav.invoke_activate(5);
+        assert_eq!(order(), [3], "there is no such one");
+        nav.invoke_back();
+        press(&app, "m", 900);
+        assert_eq!((place(&app).0, tiles.get_arranging()), (PageId::Menu, false));
+    }
+
+    #[test]
+    fn two_apps_of_one_name_are_two_tiles_and_a_finger_keeps_none_that_goes() {
+        use slint::platform::PointerEventButton;
+        let app = a_window();
+        let mut m = on(1, 3);
+        m.home.apps[2].name = m.home.apps[0].name.clone();
+        apply(&app, &m);
+        crate::view::tiles::listen(&app, &tokio::sync::mpsc::unbounded_channel().0);
+        let tiles = app.global::<Tiles>();
+        tiles.set_arranging(true);
+        tiles.invoke_take_off(3);
+        assert_eq!((tiles.get_order().iter().collect::<Vec<_>>(), tiles.get_gone().row_count()), (vec![0, 1, 2], 1));
+        tiles.set_arranging(false);
+        app.global::<Nav>().invoke_lights_up(false);
+        // The tile under the finger goes, and the next ones are not dragged in its place.
+        let (at, button) = (|x, y| slint::LogicalPosition::new(x, y), PointerEventButton::Left);
+        app.window().dispatch_event(WindowEvent::PointerPressed { position: at(392.0, 530.0), button });
+        wait(600);
+        assert!(tiles.get_arranging());
+        apply(&app, &on(1, 1));
+        wait(50);
+        app.window().dispatch_event(WindowEvent::PointerMoved { position: at(88.0, 260.0) });
+        app.window().dispatch_event(WindowEvent::PointerReleased { position: at(88.0, 260.0), button });
+        wait(50);
+        assert_eq!(tiles.get_order().iter().collect::<Vec<_>>(), [0, 1]);
+        // And the next finger has the one it is on.
+        finger(&app, (88.0, 260.0), 300, (240.0, 260.0));
+        assert_eq!(tiles.get_order().iter().collect::<Vec<_>>(), [1, 0]);
+    }
+
+    #[test]
+    fn a_tile_is_dragged_past_what_is_on_the_screen() {
+        use slint::platform::PointerEventButton;
+        let app = a_window();
+        apply(&app, &on(3, 20));
+        crate::view::tiles::listen(&app, &tokio::sync::mpsc::unbounded_channel().0);
+        let tiles = app.global::<Tiles>();
+        app.global::<Nav>().invoke_lights_up(false);
+        let (at, button) = (|x, y| slint::LogicalPosition::new(x, y), PointerEventButton::Left);
+        finger(&app, (88.0, 530.0), 600, (88.0, 530.0));
+        app.window().dispatch_event(WindowEvent::PointerPressed { position: at(88.0, 260.0), button });
+        wait(300);
+        app.window().dispatch_event(WindowEvent::PointerMoved { position: at(392.0, 790.0) });
+        wait(100);
+        let there = tiles.get_places().row_data(0).unwrap();
+        assert!((9..14).contains(&there), "{there} is at the lower edge");
+        wait(4000);
+        assert_eq!(tiles.get_places().row_data(0), Some(22), "the list went on under it, to its end");
+        app.window().dispatch_event(WindowEvent::PointerMoved { position: at(88.0, 200.0) });
+        wait(4000);
+        assert_eq!(tiles.get_places().row_data(0), Some(0), "and back");
+        app.window().dispatch_event(WindowEvent::PointerReleased { position: at(88.0, 200.0), button });
+        wait(100);
     }
 
     #[test]

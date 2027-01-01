@@ -93,7 +93,9 @@ pub(crate) fn perform(app: &AppWindow, act: &Do, ctx: &Ctx) -> Flow {
         Do::Nop => {}
         Do::Input(event) => dispatch(app, event.clone()),
         Do::Slide(steps) => {
-            let _ = ctx.actions.send(UiAction::Slider(Gesture::Steps(*steps)));
+            for gesture in [Gesture::Steps { by: *steps, all: Some(*steps) }, Gesture::Slid(*steps)] {
+                let _ = ctx.actions.send(UiAction::Slider(gesture));
+            }
         }
         Do::TypeFile(path) => match std::fs::read_to_string(path) {
             Ok(text) => text.trim().chars().for_each(|c| {

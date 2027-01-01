@@ -1,0 +1,81 @@
+import { Art, Glyph, Icons, Logo } from "../marks/icons.slint";
+import { Theme } from "../theme.slint";
+import { Choice, Dot, PinnedApp, TileOf } from "../types.slint";
+import { Glass } from "glass.slint";
+
+// What is on a tile of the home screen: an input by its logo, an app by its icon, or else its logo or name, the lights, or the
+// air conditioner by what it is set to.
+export component TileFace inherits Glass {
+    in property <TileOf> of;
+    in property <Choice> choice;
+    in property <PinnedApp> app;
+    in property <bool> lit;
+    in property <string> air;
+    in property <bool> air-on;
+
+    property <bool> filled: root.of == TileOf.input && Art.has-ground(root.choice.icon);
+    property <bool> pictured: root.app.picture.width > 0;
+    // The ground it brings itself; transparent for glass.
+    property <color> ground: root.of == TileOf.input ? (root.filled ? Art.ground(root.choice.icon) : transparent)
+        : root.of != TileOf.app ? transparent
+        : root.pictured || root.app.mark == "" ? Theme.raised-hi
+        : Art.has-ground(root.app.mark) ? Art.ground(root.app.mark) : root.app.tint.mix(#101010, 0.16);
+
+    width: 100px;
+    height: 100px;
+    border-radius: 26px;
+    clip: true;
+    background: root.ground.alpha > 0 ? root.ground : Theme.glass;
+    transform-origin: { x: self.width / 2, y: self.height / 2 };
+
+    if root.of == TileOf.input && root.choice.icon == "": Text {
+        text: "–";
+        font-size: 30px;
+        font-weight: 300;
+        color: Theme.t2;
+    }
+    if root.of == TileOf.input && root.choice.icon != "": Logo {
+        commands: root.choice.icon;
+        size: root.filled ? 78px : self.art ? 70px : 62px;
+        alone: root.filled;
+        across: 84px;
+        tint: root.choice.tint.alpha > 0 ? root.choice.tint : Theme.text;
+    }
+    if root.of == TileOf.app && root.pictured: Image {
+        width: 100%;
+        height: 100%;
+        image-fit: cover;
+        source: root.app.picture;
+    }
+    if root.of == TileOf.app && !root.pictured && root.app.mark != "": Logo {
+        size: 60px;
+        alone: true;
+        commands: root.app.mark;
+        tint: root.app.tint;
+    }
+    if root.of == TileOf.app && !root.pictured && root.app.mark == "": Text {
+        width: parent.width - 10px;
+        height: parent.height - 10px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+        overflow: elide;
+        text: root.app.name;
+        font-size: 16px;
+        font-weight: 500;
+        color: Theme.text;
+    }
+    if root.of == TileOf.lights: Glyph { size: 58px; commands: Icons.bulb; tint: root.lit ? #FFD479 : Theme.t2; }
+    if root.of == TileOf.aircon: Text {
+        text: root.air == "" ? "–" : root.air;
+        font-size: 36px;
+        font-weight: 300;
+        color: root.air-on ? #8FE3FF : Theme.t2;
+    }
+    // A black icon has an edge too.
+    if root.of == TileOf.app: Rectangle {
+        border-radius: 26px;
+        border-width: 1px;
+        border-color: Theme.glass-edge;
+    }
+}

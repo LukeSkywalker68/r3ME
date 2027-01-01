@@ -73,6 +73,8 @@ pub(crate) enum UiAction {
     AtHome(bool),
     /// A touch on an app there, by its place among them.
     OpenHomeApp(usize),
+    /// The user has its tiles like this now.
+    ArrangeHome(host::Home),
     /// On what plays on another device: to its screen, or only to play and pause it.
     GoElsewhere,
     PlayPauseElsewhere,

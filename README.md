@@ -123,6 +123,7 @@ What changed here, version by version, is in the [changelog](CHANGELOG.md).
 | [**Eversolo**](#eversolo) | Volume, inputs, outputs, power, now playing with its cover | The streamer on your network |
 | [**Nvidia Shield**](#nvidia-shield), Android TV | The keys, power, apps, now playing | Pairing once with a code |
 | **Apple TV** | The keys, power, apps, now playing | Pairing once with a code |
+| [**PlayStation 5**](#playstation-5) | The keys, power, every button of the controller | Remote Play turned on, and linking once with a code |
 | [**Infrared**](#infrared) | Any device with a remote of its own | A dock, or a Global Caché blaster |
 | **Home Assistant** | Volume, inputs, power, voice, scripts and scenes | An access token |
 
@@ -175,6 +176,17 @@ An Apple TV does not say who the artist is in TIDAL. The remote finds that out b
 music videos in Apple's public list, and shows the name with the cover. Only the title is sent. Where nothing tells which of several
 songs called "Hello" it is, it stays without a cover, as that is better than a wrong one. Spotify's songs go the same way if Spotify
 does not answer.
+
+### The touch strip
+
+The strip under the screen sets the volume. Under **Menu > Hardware > Touch strip** you can have it go **Forward and back** in what
+plays instead: slide right to go on, left to go back. The screen shows the place you get to, and the TV goes there as you lift your
+finger. All of the strip is about eight minutes of a film, or a whole song.
+
+- The volume stays on **+** and **−**, and two taps on the strip still mute.
+- Apps that cannot be told where to go, as YouTube and Netflix on a Shield, get presses of the left or right arrow instead. How far one
+  of those goes is up to the app.
+- On a TV channel, and where the length is not known, the strip does nothing. A finger that only rests on it does nothing either.
 
 ### Three looks to choose from
 
@@ -234,6 +246,9 @@ your activities or inputs, the apps you [pinned](#the-library-and-your-apps-a-sw
   its activity or input, if it has one.
 - **An app** opens on the TV box it is pinned for. If that is not on, its activity starts first. An app you pinned for several
   boxes has one tile: it opens on the one that is on.
+- **Hold a tile to arrange them.** Then drag each to its place: activities, apps, lights and aircon in any order. **×** takes one off
+  the home screen and nowhere else, and **Add** at the end brings it back. **Done**, Back or OK ends it. What you pin or add later comes
+  after the others. Your order here is its own: moving an app on the page of your apps does not change it.
 - After it was dark, the remote is on its home screen again. A library, a lamp or your apps stay for a minute, and settings as long
   as you need.
 
@@ -563,6 +578,35 @@ volume, inputs and power. An input or activity named after it shows the track wi
   same network.
 - Held keys can switch the output, or the display on and off.
 
+## PlayStation 5
+
+The remote speaks to the PS5 the way Sony's Remote Play does, over your network and without anything in between. On the PS5, first
+turn on **Settings > System > Remote Play > Enable Remote Play**, and **Settings > System > Power Saving > Features Available in Rest
+Mode > Stay Connected to the Internet** and **Enable Turning On PS5 from Network**.
+
+1. Add **PlayStation 5** under **Integrations**, and enter the PS5's address.
+2. Tell it your account, best on the [remote's web page](#your-own-logos): choose **Sign in at Sony** there. You end on a white page
+   that says only "redirect". Copy the whole address of that page, and paste it into **Account ID or sign-in address**. It is good for a
+   few minutes. The remote only keeps your account's number, and your password stays with Sony. Your PSN name does not work there.
+3. On the PS5 open **Settings > System > Remote Play > Link Device**. It shows eight digits.
+4. Choose **Pair**, and type them.
+5. If you have an activity for the PS5, pick it under **Activity**. Its keys go to the PS5 then, and the PS5 wakes once the activity is on.
+
+| On the remote | On the PS5 |
+|---|---|
+| Arrows, OK, Back | Arrows, ✕, ○ |
+| Home | To the home screen. In rest mode, it wakes the PS5 |
+| Menu | Options |
+| Previous, Next, or Channel down and up | L1, R1 |
+| Play/Pause, Record | ✕, Create |
+
+- **All other buttons**, such as △, L2 or the control centre, **Turn on** and **Rest mode** are commands for a held key or for a
+  button on [your own pages](#your-own-pages).
+- **The first press takes some seconds**, as Remote Play has to start. A minute after the last one it ends, and the PS5 is free for
+  others. Meanwhile it says that a device is connected.
+- **The game and its picture** on the screen of the activity come from the
+  [PlayStation Network integration](https://github.com/JackJPowell/uc-intg-psn) of the original UI, as [before](#activities).
+
 ## Nvidia Shield
 
 Enter the address, then type the code the TV shows. The same steps work for any other **Android TV** box; both can be set up
@@ -849,6 +893,10 @@ What was added here learned from:
   same on an Android TV learned from Unfolded Circle's integration, above
 - [ADB and Fire TV](https://github.com/henrikwidlund/unfoldedcircle-adbtv) and [ratv](https://github.com/henrikwidlund/ratv), for
   the icons of an Apple TV's apps, by [@henrikwidlund](https://github.com/henrikwidlund)
+- [pyremoteplay](https://github.com/ktnrg45/pyremoteplay) by [@ktnrg45](https://github.com/ktnrg45), and what
+  [@JackJPowell](https://github.com/JackJPowell) made of it for his
+  [PlayStation integration](https://github.com/JackJPowell/uc-intg-psn): how Remote Play speaks. The client here is written after
+  them, and has their tables of keys (GPL-3.0)
 - [Eversolo](https://github.com/mase1981/uc-intg-eversolo) by [@mase1981](https://github.com/mase1981), and
   [Eversolo for Home Assistant](https://github.com/hchris1/Eversolo) by [@hchris1](https://github.com/hchris1)
 
@@ -868,6 +916,6 @@ countries. r3cui is not made by, affiliated with or endorsed by Google or Apple.
 Silo is a trademark of Silo Media L.L.C. This project works with Silo. It is not made by, affiliated with or endorsed by
 Silo Media.
 
-NVIDIA and SHIELD are trademarks of NVIDIA Corporation. Denon, Marantz, Eversolo, Global Caché, Plex, Jellyfin, Emby, Stremio,
+NVIDIA and SHIELD are trademarks of NVIDIA Corporation. PlayStation and PS5 are trademarks of Sony Interactive Entertainment. Denon, Marantz, Eversolo, Global Caché, Plex, Jellyfin, Emby, Stremio,
 Nuvio, and the names and logos of the TV apps and channels are trademarks of their owners. This project is not made by, affiliated with or
 endorsed by any of them.

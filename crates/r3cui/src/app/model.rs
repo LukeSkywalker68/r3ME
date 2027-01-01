@@ -142,6 +142,8 @@ pub(crate) struct PinnedApp {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct HomeScreen {
     pub apps: Vec<HomeApp>,
+    /// How the user has the tiles.
+    pub arranged: host::Home,
     /// What plays on another device.
     pub other: Option<Other>,
 }

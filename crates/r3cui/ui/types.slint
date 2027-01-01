@@ -90,6 +90,8 @@ export enum PageId {
     // The look of Now Playing, and that of the pinned apps.
     look,
     apps-look,
+    // The tiles the user took off the home screen, to bring one back.
+    add-tile,
     // How text gets to the TV from here.
     typing,
     backup,
@@ -427,6 +429,9 @@ export struct PinnedApp {
     // On the home screen: the box it opens on, where there are several.
     place: string,
 }
+
+// What a tile of the home screen is for.
+export enum TileOf { input, app, lights, aircon }
 
 export enum TileKind { button, lamp, volume, gap }
 

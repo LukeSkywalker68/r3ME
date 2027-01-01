@@ -1,0 +1,106 @@
+import { Air } from "../globals/air.slint";
+import { Control } from "../globals/control.slint";
+import { Lamps } from "../globals/lamps.slint";
+import { Nav } from "../globals/nav.slint";
+import { Tiles } from "../globals/tiles.slint";
+import { Glyph, Icons } from "../marks/icons.slint";
+import { Theme, Layout, Motion } from "../theme.slint";
+import { Choice, PageId, PinnedApp, TileOf } from "../types.slint";
+import { Glass } from "../widgets/glass.slint";
+import { Layer } from "../widgets/layer.slint";
+import { PageHeader } from "../widgets/page-header.slint";
+import { TileFace } from "../widgets/tile-face.slint";
+
+// A tile that was taken off: what it is, and a plus.
+component GoneRow inherits Glass {
+    in property <int> tile;
+    in property <bool> focused;
+    callback tapped();
+    property <TileOf> of: Tiles.of(root.tile);
+    property <Choice> choice: Control.input-choices[root.tile];
+    property <PinnedApp> app: Tiles.apps[root.tile - Tiles.of-apps];
+    property <string> about: root.of == TileOf.input ? (Control.activities ? @tr("Activity") : @tr("Input"))
+        : root.of != TileOf.app ? "" : root.app.place == "" ? @tr("App") : @tr("App on {0}", root.app.place);
+    border-radius: 24px;
+    border-width: root.focused ? 3px : 1px;
+    border-color: root.focused ? Theme.text : Theme.glass-edge;
+    Rectangle {
+        x: 16px;
+        width: 64px;
+        height: 64px;
+        TileFace {
+            transform-scale: 0.64;
+            of: root.of;
+            choice: root.choice;
+            app: root.app;
+            lit: Lamps.lit;
+            air: Air.target;
+            air-on: Air.on;
+        }
+    }
+    Text {
+        x: 98px;
+        y: root.about == "" ? (parent.height - self.height) / 2 : 20px;
+        width: parent.width - self.x - 76px;
+        overflow: elide;
+        text: root.of == TileOf.input ? root.choice.label : root.of == TileOf.app ? root.app.name : root.of == TileOf.lights ? @tr("Lights") : @tr("Aircon");
+        font-size: 22px;
+        font-weight: 500;
+        color: Theme.text;
+    }
+    Text {
+        x: 98px;
+        y: 50px;
+        width: parent.width - self.x - 76px;
+        overflow: elide;
+        text: root.about;
+        font-size: 15px;
+        color: Theme.t2;
+    }
+    Rectangle {
+        x: parent.width - self.width - 18px;
+        width: 42px;
+        height: 42px;
+        border-radius: 21px;
+        background: Theme.text;
+        Glyph { size: 24px; commands: Icons.plus; tint: #0B0C0D; }
+    }
+    TouchArea {
+        mouse-cursor: Theme.cursor;
+        clicked => { root.tapped(); }
+    }
+}
+
+// The tiles the user took off the home screen. A touch brings one back, after the others.
+export component AddTilePage inherits Layer {
+    page: PageId.add-tile;
+    property <length> pitch: 102px;
+    property <length> top: Layout.list-top;
+    property <length> room: Layout.screen-h - Layout.bottom-inset - self.top;
+    property <length> whole: max(self.room, Tiles.gone.length * self.pitch);
+    property <int> at: Nav.focus;
+    changed at => {
+        list.content-y = clamp(-(root.at - 2) * root.pitch, root.room - root.whole, 0px);
+    }
+    PageHeader {
+        title: @tr("Add a tile");
+        back => { Nav.back(); }
+    }
+    list := Flickable {
+        y: root.top;
+        width: Layout.screen-w;
+        height: root.room;
+        content-height: root.whole;
+        interactive: root.whole > root.room;
+        animate content-y { duration: Motion.list-scroll; easing: ease-out; }
+        for tile[i] in Tiles.gone: GoneRow {
+            x: 24px;
+            y: i * root.pitch;
+            width: Layout.screen-w - 48px;
+            height: root.pitch - 10px;
+            tile: tile;
+            focused: i == Nav.focus;
+            tapped => { Nav.activate(i); }
+        }
+    }
+}

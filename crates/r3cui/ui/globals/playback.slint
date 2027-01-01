@@ -20,6 +20,12 @@ export global Playback {
     in property <string> ends-at;
     in property <bool> has-length: true;
     in property <bool> can-seek: true;
+    // The touch strip goes somewhere in it: to this place, which is so much on or back, and so far along, of 1. Below 0 there is no
+    // telling how far that is.
+    in property <bool> seek-overlay;
+    in property <string> seek-to;
+    in property <string> seek-by;
+    in property <float> seek-along: -1;
     // It goes on whatever it is told, as a game does.
     in property <bool> runs-on;
     in property <bool> has-audio: true;

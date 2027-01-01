@@ -100,9 +100,9 @@ mod tests {
 
     #[test]
     fn the_strip_belongs_to_the_tour_while_it_is_up() {
-        assert_eq!(strip_goes(true, &Gesture::Steps(3)), Strip::Tour);
+        assert_eq!(strip_goes(true, &Gesture::Steps { by: 3, all: None }), Strip::Tour);
         assert_eq!(strip_goes(true, &Gesture::DoubleTap), Strip::Tour);
-        assert_eq!(strip_goes(false, &Gesture::Steps(3)), Strip::Volume);
+        assert_eq!(strip_goes(false, &Gesture::Steps { by: 3, all: None }), Strip::Volume);
     }
 
     const APP: &str = include_str!("../../ui/app.slint");

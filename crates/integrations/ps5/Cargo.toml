@@ -1,0 +1,34 @@
+[package]
+name = "ps5"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "r3cui's own PlayStation 5 client: finding, pairing, waking and rest mode, and the controller's buttons over Remote Play."
+
+[dependencies]
+r3cui-sdk = { path = "../../sdk" }
+tokio = { workspace = true, features = ["io-util"] }
+ring = "0.17"
+aes = "0.8"
+aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc"] }
+k256 = { version = "0.13", default-features = false, features = ["ecdh", "std"] }
+base64 = "0.22"
+prost = "0.14"
+serde_json.workspace = true
+ureq = { version = "2", default-features = false, features = ["tls"] }
+tracing.workspace = true
+thiserror = "2"
+
+[dev-dependencies]
+ps5 = { path = ".", features = ["testing"] }
+r3cui-sdk = { path = "../../sdk", features = ["testing"] }
+tokio = { workspace = true, features = ["test-util", "signal"] }
+activities = { path = "../activities", features = ["testing"] }
+
+[features]
+# FakePs5: an in-process console (finding, pairing, a session) for tests and the desktop app.
+testing = []
+
+[[example]]
+name = "fake-ps5"
+required-features = ["testing"]

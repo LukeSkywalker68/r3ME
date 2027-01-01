@@ -34,6 +34,7 @@ import { NavBar } from "overlays/navbar.slint";
 import { PowerOverlay } from "overlays/power.slint";
 import { VoiceOverlay } from "overlays/voice.slint";
 import { VolumeOverlay } from "overlays/volume.slint";
+import { SeekOverlay } from "overlays/seek.slint";
 import { DisplayPage } from "pages/display.slint";
 import { HardwarePage } from "pages/hardware.slint";
 import { TimePage } from "pages/time.slint";
@@ -63,6 +64,7 @@ import { TracksPage } from "pages/tracks.slint";
 import { LanguagePage } from "pages/language.slint";
 import { AirconPage } from "pages/aircon.slint";
 import { LookPage } from "pages/look.slint";
+import { AddTilePage } from "pages/add-tile.slint";
 import { AppsLookPage } from "pages/apps-look.slint";
 import { TypingPage } from "pages/typing.slint";
 import { BackupPage } from "pages/system/backup.slint";
@@ -153,12 +155,13 @@ export component AppWindow inherits Window {
     property <BackgroundOf> options-of: BackgroundOf.menus;
     changed page => {
         if (root.page != PageId.home) { root.options-of = root.page == PageId.inputs ? BackgroundOf.inputs : BackgroundOf.menus; }
+        if (root.page != PageId.inputs && root.page != PageId.add-tile) { Tiles.arranging = false; }
     }
 
     property <float> recede: Nav.page != PageId.home ? 1 : 0;
     animate recede { duration: Motion.recede; easing: Theme.page-easing; }
     // The deepest open overlay: the screen behind recedes by it as the stage does behind a list.
-    property <float> overlay-depth: max(max(max(volume.depth, voice.depth), max(hold.depth, charge.depth)), max(max(power.depth, join.depth), max(max(sheet.depth, activity.depth), root.boot-depth)));
+    property <float> overlay-depth: max(max(max(max(volume.depth, seek.depth), voice.depth), max(hold.depth, charge.depth)), max(max(power.depth, join.depth), max(max(sheet.depth, activity.depth), root.boot-depth)));
     public function hold-swap() { stage.hold-swap(); }
     public function run-swap() { stage.run-swap(); }
 
@@ -170,9 +173,21 @@ export component AppWindow inherits Window {
     // The screen has gone dark, or lights up again.
     callback lit-changed(bool);
     property <bool> lit: Sys.lit;
-    changed lit => { root.lit-changed(root.lit); }
+    changed lit => {
+        Tiles.arranging = false;
+        root.lit-changed(root.lit);
+    }
     property <bool> at-home: root.page == PageId.inputs && Prefs.tiled;
     changed at-home => { Tiles.at-home(root.at-home); }
+    // The tiles are arranged by touch, and no ring is left where one may be gone.
+    property <bool> arranging: Tiles.arranging;
+    changed arranging => {
+        if (root.arranging && root.at-home) { Nav.go(PageId.inputs, -1); }
+    }
+    property <int> tile-count: Tiles.count;
+    changed tile-count => {
+        if (root.at-home && Nav.focus >= root.tile-count) { Nav.focus = max(0, root.tile-count - 1); }
+    }
 
     // What is on the screen: a menu's page, or one of those beside each other for an input.
     property <int> place: Nav.page != PageId.home && !Nav.at-rest ? -1 : Pages.page == Pages.of-library ? 1 : Pages.page == Pages.of-favourites ? -2 : Pages.page == Pages.of-apps ? 2 : Pages.page > 0 ? 3 + Pages.page - Pages.of-own : 0;
@@ -182,6 +197,10 @@ export component AppWindow inherits Window {
     property <bool> spent;
     // What a key does when nothing holds it: the page's own use of it, or the input's.
     function normal-key(text: string, repeat: bool) {
+        // Nor does one that has put something away, for as long as it is held.
+        if (repeat && root.spent) {
+            return;
+        }
         // OK that is held presses nothing in what has opened since: it would go on and restart the remote, or type.
         if (repeat && text == Key.Return && (root.pressed-on != Nav.page || Power.shown || Wifi.join-state == JoinState.joining)) {
             return;
@@ -249,13 +268,21 @@ export component AppWindow inherits Window {
             }
             return;
         }
+        // The tiles are arranged by touch; OK and Back are for Done.
+        if (Tiles.arranging && Nav.page == PageId.inputs && (text == Key.UpArrow || text == Key.DownArrow || text == Key.LeftArrow || text == Key.RightArrow || text == Key.Return || text == Key.Escape || text == Key.Backspace)) {
+            if (!repeat && (text == Key.Return || text == Key.Escape || text == Key.Backspace)) {
+                Tiles.arranging = false;
+                root.spent = true;
+            }
+            return;
+        }
         // The home screen as the remote opened on it leaves the keys to what is on. With nothing on, or a library of the
         // input's own behind it that is not to be seen, they are for the tiles.
         if (Nav.at-rest) {
             if ((!Control.power-on || Home.view == HomeView.wall)
                 && (text == Key.UpArrow || text == Key.DownArrow || text == Key.LeftArrow || text == Key.RightArrow || text == Key.Return)) {
                 if (!repeat) {
-                    Nav.focus = max(0, Control.input-index);
+                    Nav.focus = Tiles.place(Control.input-index);
                 }
                 return;
             }
@@ -496,6 +523,7 @@ export component AppWindow inherits Window {
                 LanguagePage { }
                 LookPage { }
                 AppsLookPage { }
+                AddTilePage { }
                 TypingPage { }
                 BackupPage { }
                 AirconPage { }
@@ -527,6 +555,7 @@ export component AppWindow inherits Window {
         activity := ActivityOverlay { }
         // Volume overlay, over everything.
         volume := VolumeOverlay { }
+        seek := SeekOverlay { }
         voice := VoiceOverlay { }
         power := PowerOverlay { }
         join := JoinOverlay { }

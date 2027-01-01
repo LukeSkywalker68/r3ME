@@ -1,0 +1,39 @@
+import { Layout, Theme, Type } from "../theme.slint";
+import { Playback } from "../globals/playback.slint";
+import { Bar } from "../widgets/bar.slint";
+import { Overlay } from "../widgets/overlay.slint";
+
+// Where the touch strip goes in what plays, in the place of the volume (volume-readout.slint).
+export component SeekOverlay inherits Overlay {
+    shown: Playback.seek-overlay;
+    property <length> top: Layout.centring + 270px;
+
+    Text {
+        y: root.top;
+        width: Layout.screen-w;
+        height: 190px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        text: Playback.seek-to;
+        font-size: Playback.seek-along < 0 ? 200px : 112px;
+        font-weight: Type.display-weight;
+        letter-spacing: -4px;
+        color: Theme.text;
+    }
+    Text {
+        x: Layout.margin;
+        y: root.top + (Playback.seek-to == "" ? 80px : 194px);
+        width: Layout.content-w;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+        text: Playback.seek-by;
+        font-size: 26px;
+        font-weight: 300;
+        color: Theme.t2;
+    }
+    if Playback.seek-along >= 0: Bar {
+        x: Layout.margin;
+        y: root.top + 254px;
+        value: Playback.seek-along;
+    }
+}

@@ -253,13 +253,54 @@ pub(crate) fn finish_join(weak: &slint::Weak<AppWindow>, outcome: Outcome) {
 }
 /// Show the volume overlay and hide it again once the keys have been quiet for a moment.
 pub(crate) fn flash_volume(weak: &slint::Weak<AppWindow>, generation: &Arc<AtomicU64>) {
+    flash(weak, generation, VOLUME_OVERLAY, |app| {
+        app.global::<Playback>().set_seek_overlay(false);
+        app.global::<Control>().set_volume_overlay(true);
+    });
+}
+
+/// A finger may rest on the strip before it leaves, and only then is it done.
+const RESTS: Duration = Duration::from_secs(10);
+
+/// Where the strip goes in what plays.
+pub(crate) enum Seeking {
+    /// To `at` of `total` seconds, which is so many on, or back.
+    To { at: f64, by: i32, total: f64, is_done: bool },
+    /// By the steps its app has.
+    Towards { forward: bool },
+    /// Nothing plays that has places to go to.
+    Nowhere,
+}
+
+/// Shows that as the volume is shown.
+pub(crate) fn flash_seek(weak: &slint::Weak<AppWindow>, generation: &Arc<AtomicU64>, to: Seeking) {
+    let stays = if matches!(to, Seeking::To { is_done: false, .. }) { RESTS } else { VOLUME_OVERLAY };
+    let (place, under, along) = match to {
+        Seeking::To { at, by, total, .. } => (clock(at), format!("{}{}", if by < 0 { '\u{2212}' } else { '+' }, clock(f64::from(by.abs()))), (at / total) as f32),
+        Seeking::Towards { forward } => (if forward { "\u{BB}" } else { "\u{AB}" }.to_string(), String::new(), -1.0),
+        Seeking::Nowhere => (String::new(), i18n::tr("Nothing plays here that you can skip through").to_string(), -1.0),
+    };
+    flash(weak, generation, stays, move |app| {
+        app.global::<Control>().set_volume_overlay(false);
+        let g = app.global::<Playback>();
+        g.set_seek_to(place.into());
+        g.set_seek_by(under.into());
+        g.set_seek_along(along);
+        g.set_seek_overlay(true);
+    });
+}
+
+fn flash(weak: &slint::Weak<AppWindow>, generation: &Arc<AtomicU64>, stays: Duration, show: impl FnOnce(AppWindow) + Send + 'static) {
     let mine = generation.fetch_add(1, Ordering::SeqCst) + 1;
-    ui(weak, |app| app.global::<Control>().set_volume_overlay(true));
+    ui(weak, show);
     let (weak, generation) = (weak.clone(), generation.clone());
     tokio::spawn(async move {
-        tokio::time::sleep(VOLUME_OVERLAY).await;
+        tokio::time::sleep(stays).await;
         if generation.load(Ordering::SeqCst) == mine {
-            ui(&weak, |app| app.global::<Control>().set_volume_overlay(false));
+            ui(&weak, |app| {
+                app.global::<Control>().set_volume_overlay(false);
+                app.global::<Playback>().set_seek_overlay(false);
+            });
         }
     });
 }

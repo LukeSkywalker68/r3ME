@@ -6,6 +6,7 @@ mod beside;
 mod boxes;
 pub mod config;
 #[allow(clippy::module_inception)]
+pub mod home;
 pub mod host;
 pub mod inputs;
 pub mod known;
@@ -17,6 +18,7 @@ pub mod testing;
 pub use config::{Background, Binding, Modules, Role, Slot, Store};
 pub use beside::Page;
 pub use config::{HoldAction, Pin};
+pub use home::Home;
 pub use host::{Elsewhere, Host, KeyHold};
 pub use inputs::Input;
 pub use known::KnownTargets;

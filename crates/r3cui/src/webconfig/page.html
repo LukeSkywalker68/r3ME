@@ -577,19 +577,36 @@ function changedFields(card) {
   return out;
 }
 
+/* the number of the user's PSN account, which Sony's own sign-in for Remote Play tells (account.rs of the PS5's driver) */
+const PSN = "https://auth.api.sonyentertainmentnetwork.com/2.0/oauth/authorize?service_entity=urn:service-entity:psn&response_type=code&client_id=ba495a24-818c-472b-b12d-ff231c1b5745&redirect_uri=https://remoteplay.dl.playstation.net/remoteplay/redirect&scope=psn:clientapp&request_locale=en_US&ui=pr&service_logo=ps&layout_type=popup&smcid=remoteplay&prompt=always&PlatformPrivacyWs1=minimal&no_captcha=true&";
+function psnRow() {
+  return h("div", { class: "row" },
+    h("span", { class: "label" }, "Find your account ID", h("span", { class: "hint" }, "Sign in on Sony's page. It ends on a white page that says only “redirect”: copy the whole address of that page (Cmd or Ctrl + L, then C) into the field above, and pair within a few minutes. Your PSN name does not work there.")),
+    h("div", { class: "secret" }, h("a", { class: "btn", href: PSN, target: "_blank", rel: "noopener noreferrer" }, "Sign in at Sony")));
+}
+/* what was typed on the card and is not on the remote yet; null for nothing */
+async function saveFields(card, key) {
+  const fields = changedFields(card);
+  if (!Object.keys(fields).length) return null;
+  const ok = await mutate(key, () => api("PUT", "/api/integrations/" + encodeURIComponent(card.id), { fields }), "Saved to the remote");
+  if (ok) { clearDrafts(dkey("i", card.id)); renderPanel("intg"); }
+  return ok;
+}
 function pairRow(card) {
   const st = pairState.get(card.id) || "idle";
   const len = card.pairing.code_len;
   if (!len) return approveRow(card);
   const row = h("div", { class: "row" });
   const pairBtn = h("button", { class: "btn", type: "button", disabled: st === "waiting", onclick: async () => {
+    /* an address that was only typed is meant as well */
+    if (await saveFields(card, "i:" + card.id) === false) return;
     pairState.set(card.id, "waiting"); setErr("pair:" + card.id, null); renderPanel("intg");
     try { await api("POST", "/api/integrations/" + encodeURIComponent(card.id) + "/pair", {}); pairState.set(card.id, "code"); }
     catch (e) { pairState.set(card.id, "idle"); if (e instanceof ApiError) setErr("pair:" + card.id, e.message); }
     renderPanel("intg");
     const c = document.getElementById("code-" + card.id); if (c) c.focus();
   } }, st === "waiting" ? "Waiting for the TV…" : st === "code" ? "Pair again" : "Pair");
-  row.append(h("span", { class: "label" }, "Pairing", h("span", { class: "hint" }, st === "code" ? "Type the code the device shows" : "Shows a code on the device")), h("div", { class: "secret" }, pairBtn));
+  row.append(h("span", { class: "label" }, "Pairing", h("span", { class: "hint" }, card.kind === "ps5" ? "First, on the PS5: Settings, System, Remote Play, Link Device" : st === "code" ? "Type the code the device shows" : "Shows a code on the device")), h("div", { class: "secret" }, pairBtn));
   if (st === "code") {
     const dk = dkey("code", card.id);
     const inp = h("input", { id: "code-" + card.id, class: "mono-in", type: "text", maxlength: String(len), autocomplete: "off", spellcheck: "false", placeholder: len + " characters",
@@ -670,15 +687,13 @@ function integrationCard(card) {
     : h("div", { class: "foot" },
         h("button", { class: "btn danger", type: "button", onclick: () => { confirmRemove.add(card.id); renderPanel("intg"); } }, "Remove"),
         !card.fields.length ? null : h("button", { class: "btn primary", type: "button", onclick: async () => {
-          const fields = changedFields(card);
-          if (!Object.keys(fields).length) { toast("Nothing to change"); return; }
-          const ok = await mutate(key, () => api("PUT", "/api/integrations/" + encodeURIComponent(card.id), { fields }), "Saved to the remote");
-          if (ok) { clearDrafts(dkey("i", card.id)); renderPanel("intg"); }
+          if (await saveFields(card, key) === null) toast("Nothing to change");
         } }, "Save"));
   return h("section", { class: "card", id: "card-" + card.id, "aria-labelledby": "h-" + card.id },
     h("div", { class: "card-head" }, svgIcon(card.icon), h("h2", { id: "h-" + card.id }, card.name),
       h("span", { class: "state" }, h("span", { class: healthDot(card.status.health) }), card.status.text)),
     card.fields.map((f) => fieldRow(card, f)),
+    card.kind === "ps5" ? psnRow() : null,
     card.fields.length || card.pairing || card.learned != null ? null : h("div", { class: "row" }, h("span", { class: "label" }, "Nothing to set up", h("span", { class: "hint" }, "Pick it under Global control, for Inputs. Power goes along unless you pick something else."))),
     card.pairing ? pairRow(card) : null,
     card.apps ? appsRow(card) : null,

@@ -29,6 +29,9 @@ export global Prefs {
     in-out property <bool> types-itself: true;
     in-out property <bool> keeps-searches: true;
 
+    // The touch strip goes forward and back in what plays, and not the volume.
+    in-out property <bool> strip-seeks;
+
     // How Now Playing looks, and the names of the looks in the order they are offered.
     in-out property <NowLook> look;
     out property <[NowLook]> looks: [NowLook.edge, NowLook.whole, NowLook.picture];

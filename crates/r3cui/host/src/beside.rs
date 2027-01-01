@@ -357,7 +357,10 @@ mod tests {
             (tv.keys(), telly.keys())
         };
         assert_eq!(key(&mut host, RemoteKey::ChannelUp), (vec![], vec![RemoteKey::ChannelUp]), "no TV app is open");
+        telly.set_stage(Stage { media: Some(Media::titled("A film")), ..Stage::default() });
+        assert!(host.arrows_skip(input.as_ref()));
         telly.set_stage(Stage { media: Some(Media::titled("US: One")), app: app("org.example.tv"), ..Stage::default() });
+        assert!(!host.arrows_skip(input.as_ref()), "its app has them for its list");
         assert_eq!(key(&mut host, RemoteKey::ChannelUp), (vec![RemoteKey::ChannelUp], vec![]));
         assert_eq!(key(&mut host, RemoteKey::Up), (vec![], vec![RemoteKey::Up]), "the rest is the box's");
 

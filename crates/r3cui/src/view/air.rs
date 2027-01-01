@@ -77,6 +77,7 @@ impl Shown {
         ui(weak, move |app| {
             let g = app.global::<Air>();
             g.set_has(climate.is_some());
+            super::tiles::fit(&app);
             let Some(c) = climate else { return };
             g.set_name(c.name.as_str().into());
             g.set_there(c.there);

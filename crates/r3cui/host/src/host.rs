@@ -6,6 +6,7 @@ use r3cui_sdk::infrared::Infrared;
 use r3cui_sdk::api::{Activate, Climate, ClimateIntent, Driver, KeyLight, Library, Light, LightsIntent, LinkBox, Media, Picture, Power, PowerIntent, PowerPort, Progress, RemoteKey, SourceIntent, SourcePort, Sources, Spec, Stage, Status, Target, TargetKind, Targets, Typing, TypingIntent, TypingPort, UiIntent, UiPort, Voice, VoiceIntent, VoicePort, Volume, VolumeIntent, VolumePort, VIEWER};
 use r3cui_sdk::spot::{is_called_after, Spot};
 use crate::config::{Binding, DriverEntry, Modules, Role};
+use crate::home::Home;
 use crate::inputs::{self, Input};
 use crate::boxes::Boxes;
 use crate::registry::Registry;
@@ -230,6 +231,9 @@ impl Host {
         for (of, pins) in &mut self.modules.pins {
             for pin in pins {
                 let real = driver(of).and_then(|d| d.pinned_name(&pin.target, &pin.name));
+                if let Some(real) = &real {
+                    self.modules.home.rename(&Home::app(&pin.name), &Home::app(real));
+                }
                 goes_by(of, &pin.target, &mut pin.name, real);
             }
         }
@@ -486,7 +490,7 @@ impl Host {
     pub fn own_screen(&self, input: &Input) -> Option<String> {
         let has_screen = |id: &String| self.modules.drivers.get(id).and_then(|e| self.registry.spec(&e.kind)).is_some_and(|s| s.provides.ui);
         let of_activity = || self.modules.global.source.as_ref().filter(|_| !input.custom).map(|b| b.driver.clone()).filter(|id| self.is_activities(id) && has_screen(id));
-        self.watched_with(input).or_else(|| self.called_after(input)).or_else(|| input.keys.clone().filter(has_screen)).or_else(of_activity)
+        self.watched_with(input).filter(has_screen).or_else(|| self.called_after(input)).or_else(|| input.keys.clone().filter(has_screen)).or_else(of_activity)
     }
 
     /// Its inputs are activities, whose screen it has only where nobody else does.
@@ -611,6 +615,16 @@ impl Host {
         here.then(|| (port, Stage { media: Some(media), ..self.stage_of(id).unwrap_or_default() }))
     }
 
+    /// Whether the arrow keys skip in what plays on `input`: an app with channels has them for its list, and where another app is
+    /// in front of the one that plays they are for that.
+    pub fn arrows_skip(&self, input: Option<&Input>) -> bool {
+        let Some(id) = input.and_then(|i| i.ui.as_deref()) else { return false };
+        if self.has_channels(self.guest_of(id).unwrap_or(id)) {
+            return false;
+        }
+        self.guest_on(id).is_some() || self.stage_of(id).is_some_and(|s| s.front.is_none())
+    }
+
     /// The devices that play something themselves: the boxes, and players of music. A list of channels only knows which one was
     /// picked here last.
     fn players(&self) -> impl Iterator<Item = &String> {
@@ -694,7 +708,15 @@ impl Host {
         }
         // Not every box has keys for channels: what has them beside its screen knows a way on each.
         let channels = self.beside_of(input).map(|b| b.driver.clone()).filter(|id| matches!(key, RemoteKey::ChannelUp | RemoteKey::ChannelDown) && self.has_channels(id));
-        let to = channels.or_else(|| input?.remote.clone());
+        self.press(input, channels.or_else(|| input?.remote.clone()), key)
+    }
+
+    /// A key for the device in the input's remote slot, whatever page the user is on.
+    pub fn press_there(&self, input: Option<&Input>, key: RemoteKey) -> bool {
+        self.press(input, input.and_then(|i| i.remote.clone()), key)
+    }
+
+    fn press(&self, input: Option<&Input>, to: Option<String>, key: RemoteKey) -> bool {
         let driver = to.as_ref().and_then(|id| self.running.get(id)).map(|r| r.driver.clone());
         if let Some(own) = driver.as_ref().filter(|d| d.spec().provides.own_keys) {
             // An activity may have nothing on a key that the device on its screen has.
@@ -1243,6 +1265,20 @@ mod tests {
         assert_eq!(of(&host, 0), pair(FAKE_PAIRABLE.id, FAKE_OWN_KEYS.id), "the user's word goes first");
     }
 
+    /// As a games console, of whose game only the integrations of the original configurator know.
+    #[tokio::test]
+    async fn a_device_without_a_screen_has_the_keys_alone_of_its_activity() {
+        use crate::testing::{FAKE_OWN_KEYS, FAKE_PAD};
+        let (fakes, mut m) = (Fakes::default(), Modules::default());
+        [&FAKE_OWN_KEYS, &FAKE_PAD].iter().for_each(|spec| drop(m.add_driver(spec.id, Default::default())));
+        m.bind(Role::Source, Some(Binding { driver: FAKE_OWN_KEYS.id.into(), target: String::new() }));
+        let host = Host::new(fakes.registry_of(&[&FAKE_OWN_KEYS, &FAKE_PAD]), m);
+        fakes.get(FAKE_OWN_KEYS.id).set_sources(Sources { current: "Play".into(), list: vec!["Play".into()] });
+        fakes.get(FAKE_PAD.id).set_activity(Some("Play"));
+        let input = host.inputs().remove(0);
+        assert_eq!((input.ui.as_deref(), input.remote.as_deref()), (Some(FAKE_OWN_KEYS.id), Some(FAKE_PAD.id)));
+    }
+
     #[tokio::test]
     async fn a_hand_made_input_stands_for_the_activity_its_device_is_watched_with() {
         use crate::config::NOTHING;
@@ -1439,6 +1475,7 @@ mod tests {
         let mut m = host.modules().clone();
         m.set_pins(FAKE_PAIRABLE.id, vec![pin("app.a", "Club2011"), pin("app.b", "B")]);
         assert!(m.set_hold(Button::Play, opens("Club2011")) && m.set_hold(Button::Next, opens("Basketball")) && m.set_hold(Button::Prev, HoldAction { own_name: true, ..opens("Club2011") }));
+        m.home.take_off(&Home::app("Club2011"));
         host.apply(m);
         assert!(host.keep_names().is_empty(), "nothing is known of them yet");
         let mut changes = host.changes();
@@ -1448,6 +1485,7 @@ mod tests {
         let changed = (FAKE_PAIRABLE.id.to_string(), Target { id: "app.a".into(), name: "Club".into() });
         assert_eq!(host.keep_names(), [changed.clone(), changed], "the pinned one and the key's, so the setup is to be saved");
         assert!(host.keep_names().is_empty(), "once");
+        assert_eq!(host.modules().home.off, [Home::app("Club")], "still off the home screen");
         assert_eq!(host.modules().pins(FAKE_PAIRABLE.id), [pin("app.a", "Club"), pin("app.b", "B")]);
         let called = |button| host.modules().global.holds[&button].name.as_str();
         assert_eq!((called(Button::Play), called(Button::Next), called(Button::Prev)), ("Club", "Basketball", "Club2011"), "the user's own name for it stays, also when it is what one would guess");

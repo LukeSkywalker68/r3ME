@@ -3,10 +3,25 @@
 use crate::app::model::Model;
 use crate::app::UiAction;
 use crate::view::pages::app_tile;
-use crate::{AppWindow, PinnedApp, Tiles};
+use crate::{Air, AppWindow, Lamps, PinnedApp, Tiles};
 use buttons::Button;
+use host::home::{Home, AIRCON, LIGHTS};
 use slint::{ComponentHandle, Model as _, ModelRc, VecModel};
+use std::cell::RefCell;
 use tokio::sync::mpsc;
+
+/// The tiles there are and how the user has them. While they are arranged, this is ahead of what is saved.
+#[derive(Default)]
+struct State {
+    /// The inputs and then the apps, by their ids.
+    shown: Vec<String>,
+    all: Vec<String>,
+    home: Home,
+}
+
+thread_local! {
+    static STATE: RefCell<State> = RefCell::default();
+}
 
 pub(super) fn show(app: &AppWindow, m: &Model) {
     let g = app.global::<Tiles>();
@@ -14,11 +29,52 @@ pub(super) fn show(app: &AppWindow, m: &Model) {
     if g.get_apps().iter().ne(apps.iter().cloned()) {
         g.set_apps(ModelRc::new(VecModel::from(apps)));
     }
+    STATE.with_borrow_mut(|s| {
+        s.shown = m.inputs.iter().map(|i| Home::input(&i.id)).collect();
+        for a in &m.home.apps {
+            let id = Home::app(&a.name);
+            // A box may have two of one name.
+            let is_second = s.shown.contains(&id);
+            s.shown.push(if is_second { Home::app(&format!("{} {}", a.name, a.target)) } else { id });
+        }
+        if !g.get_arranging() {
+            s.home.clone_from(&m.home.arranged);
+        }
+    });
+    fit(app);
     let other = m.home.other.clone().unwrap_or_default();
     g.set_other_place(other.place.into());
     g.set_other_paused(other.paused);
     g.set_other_leads(other.leads);
     g.set_other(other.title.into());
+}
+
+/// Gives each tile its place. The lights and the air conditioner come and go by themselves.
+pub(super) fn fit(app: &AppWindow) {
+    let g = app.global::<Tiles>();
+    let (lights, air) = (app.global::<Lamps>().get_all().row_count() > 0, app.global::<Air>().get_has());
+    let (order, places, gone) = STATE.with_borrow_mut(|s| {
+        s.all.clone_from(&s.shown);
+        s.all.extend([(lights, LIGHTS), (air, AIRCON)].into_iter().filter(|(there, _)| *there).map(|(_, id)| id.to_string()));
+        let order = s.home.arranged(&s.all);
+        let places: Vec<i32> = (0..s.all.len()).map(|tile| order.iter().position(|o| *o == tile).map_or(-1, |at| at as i32)).collect();
+        (order, places, s.home.gone(&s.all))
+    });
+    let set = |now: ModelRc<i32>, all: Vec<i32>, set: &dyn Fn(ModelRc<i32>)| {
+        if now.iter().ne(all.iter().copied()) {
+            set(ModelRc::new(VecModel::from(all)));
+        }
+    };
+    let whole = |all: Vec<usize>| all.into_iter().map(|i| i as i32).collect();
+    set(g.get_places(), places, &|all| g.set_places(all));
+    set(g.get_order(), whole(order), &|all| g.set_order(all));
+    set(g.get_gone(), whole(gone), &|all| g.set_gone(all));
+}
+
+/// Changes how the user has them.
+fn change(app: &AppWindow, how: impl FnOnce(&mut Home, &[String])) {
+    STATE.with_borrow_mut(|s| how(&mut s.home, &s.all));
+    fit(app);
 }
 
 pub(crate) fn listen(app: &AppWindow, actions: &mpsc::UnboundedSender<UiAction>) {
@@ -33,6 +89,25 @@ pub(crate) fn listen(app: &AppWindow, actions: &mpsc::UnboundedSender<UiAction>)
     g.on_skip(move |on| drop(to.send(UiAction::Button(if on { Button::Next } else { Button::Prev }))));
     let to = actions.clone();
     g.on_open_app(move |at| drop(to.send(UiAction::OpenHomeApp(at.max(0) as usize))));
+    let weak = app.as_weak();
+    g.on_put(move |tile, place| {
+        let Some(app) = weak.upgrade() else { return };
+        change(&app, |home, all| if let Some(id) = all.get(tile.max(0) as usize) { home.put(all, id, place.max(0) as usize) });
+    });
+    let settled = { let to = actions.clone(); move || drop(to.send(UiAction::ArrangeHome(STATE.with_borrow(|s| s.home.clone())))) };
+    g.on_settled(settled.clone());
+    let (weak, done) = (app.as_weak(), settled.clone());
+    g.on_take_off(move |tile| {
+        let Some(app) = weak.upgrade() else { return };
+        change(&app, |home, all| if let Some(id) = all.get(tile.max(0) as usize) { home.take_off(id) });
+        done();
+    });
+    let weak = app.as_weak();
+    g.on_bring_back(move |tile| {
+        let Some(app) = weak.upgrade() else { return };
+        change(&app, |home, all| if let Some(id) = all.get(tile.max(0) as usize) { home.bring_back(all, id) });
+        settled();
+    });
     let to = actions.clone();
     g.on_at_home(move |yes| drop(to.send(UiAction::AtHome(yes))));
 }

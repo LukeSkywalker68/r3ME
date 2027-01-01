@@ -309,13 +309,22 @@ pub(crate) fn slide(from: i32, steps: i32, max: i32) -> i32 {
     (from + by).clamp(0, max)
 }
 /// How far the strip moves for one press of a volume that only goes up and down, in its 100 steps.
-const STEPS_A_PRESS: i32 = 5;
+pub(crate) const STEPS_A_PRESS: i32 = 5;
 /// The presses a slide of `steps` makes, with what earlier slides left over: up above zero, down below.
 pub(crate) fn presses(left_over: &mut i32, steps: i32) -> i32 {
     *left_over += steps;
     let presses = *left_over / STEPS_A_PRESS;
     *left_over %= STEPS_A_PRESS;
     presses
+}
+/// The most seconds the strip goes for one of its 100 steps: all of it is about eight minutes of a film, or a whole song.
+const SECONDS_A_STEP: f64 = 5.0;
+/// So many before its end a title is not left with it.
+const BEFORE_THE_END: f64 = 5.0;
+/// The seconds `steps` on the strip go in a title that is at `at` of `total` seconds.
+pub(crate) fn seconds(steps: i32, at: f64, total: f64) -> i32 {
+    let by = f64::from(steps) * (total / 100.0).clamp(1.0, SECONDS_A_STEP);
+    by.clamp(-at.max(0.0), (total - BEFORE_THE_END - at).max(0.0)).round() as i32
 }
 pub(crate) fn volume_percent(volume: i32, max: i32) -> i32 {
     ((volume.max(0) as f64 / max.max(1) as f64) * 100.0).round().min(100.0) as i32

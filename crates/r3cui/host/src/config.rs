@@ -2,6 +2,7 @@
 //! Every edit the Integrations pages make is a method here, so the rules (removing a driver clears its slots, an
 //! input moved keeps the rest in order) are tested without a screen.
 
+use crate::home::Home;
 use crate::pages::OwnPage;
 use buttons::Button;
 use r3cui_sdk::api::Field;
@@ -34,6 +35,8 @@ pub struct Modules {
     /// The pages of buttons the user made, in their order: `crate::pages`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub pages: Vec<OwnPage>,
+    #[serde(skip_serializing_if = "Home::is_untouched")]
+    pub home: Home,
 }
 
 /// A picture the user uploaded to go behind pages. The picture itself is a file of the app's.
@@ -319,18 +322,24 @@ impl Modules {
         if self.unpin(driver, &pin.target) || !self.drivers.contains_key(driver) || pin.target.is_empty() {
             return false;
         }
+        // Who pins it again wants to see it.
+        let tile = Home::app(&pin.name);
+        self.home.off.retain(|off| *off != tile);
         self.pins.entry(driver.to_string()).or_default().push(pin);
         true
     }
 
     /// Pins these and no others, each once.
     pub fn set_pins(&mut self, driver: &str, pins: Vec<Pin>) {
-        self.pins.remove(driver);
+        let (before, off) = (self.pins.remove(driver).unwrap_or_default(), self.home.off.clone());
         for pin in pins {
             if !self.pins(driver).iter().any(|p| p.target == pin.target) {
                 self.toggle_pin(driver, pin);
             }
         }
+        // One that was pinned all along is not pinned again.
+        let stays = |tile: &String| self.home.off.contains(tile) || before.iter().any(|p| Home::app(&p.name) == *tile);
+        self.home.off = off.into_iter().filter(stays).collect();
     }
 
     /// Whether it was pinned.
@@ -385,6 +394,8 @@ impl Modules {
             self.current = None;
         }
         self.forget_input_on_pages(id);
+        // The next one made may go by its id.
+        self.home.forget(&Home::input(id));
         true
     }
 
@@ -482,6 +493,8 @@ impl Modules {
 
     pub fn set_hidden(&mut self, input: &str, hidden: bool) {
         self.input_mut(input).hidden = hidden;
+        let tile = Home::input(input);
+        self.home.off.retain(|off| hidden || *off != tile);
         self.tidy();
     }
 
@@ -755,6 +768,14 @@ mod tests {
         assert!(!m.toggle_pin("kodi", pin("two")), "once more takes it off");
         m.set_pins("kodi", vec![pin("two"), pin("one"), pin("two")]);
         assert_eq!(names(&m), ["two", "one"]);
+        // What was taken off the home screen stays off it while it is pinned, and comes back as it is pinned anew.
+        let app = |name: &str| Home::app(&pin(name).name);
+        ["two", "one"].iter().for_each(|name| m.home.take_off(&app(name)));
+        m.set_pins("kodi", vec![pin("one"), pin("two"), pin("three")]);
+        assert_eq!(m.home.off, [app("two"), app("one")]);
+        m.toggle_pin("kodi", pin("one"));
+        m.toggle_pin("kodi", pin("one"));
+        assert_eq!(m.home.off, [app("two")]);
         assert_eq!(Modules::parse(&m.to_json()).unwrap(), m);
         m.remove_driver("kodi");
         assert!(m.pins.is_empty() && m.pins("kodi").is_empty());
@@ -817,8 +838,9 @@ mod tests {
         assert_eq!(Modules::parse(&m.to_json()).unwrap(), m, "the current input is kept in the file");
         assert!(!m.remove_input("NET"), "a device's input is never deleted");
         assert!(m.input("NET").is_some());
+        m.home.take_off(&Home::input(&a));
         assert!(m.remove_input(&a));
-        assert_eq!((m.input(&a), m.current.clone()), (None, None), "and it is not the current one any more");
+        assert_eq!((m.input(&a), m.current.clone(), m.home.off.len()), (None, None, 0), "and it is not the current one any more, nor one that is off the home screen");
         assert!(!Modules::default().to_json().contains("current"));
     }
 

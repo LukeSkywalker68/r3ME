@@ -130,6 +130,7 @@ fn put(app: &AppWindow, before: &[Light], all: &[Light]) {
         }
     } else {
         g.set_all(ModelRc::new(VecModel::from(all.iter().map(lamp).collect::<Vec<_>>())));
+        super::tiles::fit(app);
     }
     if let Some(at) = open {
         g.set_at(at as i32);

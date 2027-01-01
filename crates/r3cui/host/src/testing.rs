@@ -78,6 +78,7 @@ pub static FAKE_BOX: Spec = Spec { id: "fake-box", name: "Telly", trademark: Tra
 pub static FAKE_PLACED: Spec = Spec { id: "fake-placed", name: "Placed", fields: &[Field { key: FAKE_HOST, label: "Host", kind: FieldKind::Text, required: true, default: None }], address: Some(FAKE_HOST), ..FAKE_BOX };
 
 /// The same, and it opens apps.
+pub static FAKE_PAD: Spec = Spec { id: "fake-pad", name: "Pad", provides: Provides { remote: true, ..Provides::NOTHING }, ..FAKE_BOX };
 pub static FAKE_WAKER: Spec = Spec { id: "fake-waker", name: "Waker", provides: Provides { remote: true, ui: true, links: true, actions: &[TargetKind::App], ..Provides::NOTHING }, ..FAKE_BOX };
 
 /// The channels of an aerial, whose TV says nothing back.

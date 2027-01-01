@@ -143,6 +143,9 @@ pub(crate) struct Prefs {
     /// What was searched for with it is kept, to be offered again.
     #[serde(default = "yes")]
     pub searches: bool,
+    /// The touch strip goes forward and back in what plays, and not the volume.
+    #[serde(default)]
+    pub strip_seeks: bool,
 }
 
 fn yes() -> bool {
@@ -152,7 +155,7 @@ fn yes() -> bool {
 impl Prefs {
     /// As r3cui comes: silent, with haptics, unless `settings.json` says otherwise.
     pub(crate) fn first(settings: &Settings) -> Self {
-        Self { sound: settings.sound_enabled.unwrap_or(false), haptics: settings.haptics_enabled.unwrap_or(true), look: Look::default(), home: Home::default(), opens: Opens::default(), apps: Apps::default(), types_itself: true, searches: true }
+        Self { sound: settings.sound_enabled.unwrap_or(false), haptics: settings.haptics_enabled.unwrap_or(true), look: Look::default(), home: Home::default(), opens: Opens::default(), apps: Apps::default(), types_itself: true, searches: true, strip_seeks: false }
     }
 
     /// What was saved in `dir`, or else `first`. A file that does not parse is said so and passed over.
@@ -180,13 +183,15 @@ impl Prefs {
         g.set_apps(self.apps.into());
         g.set_types_itself(self.types_itself);
         g.set_keeps_searches(self.searches);
+        g.set_strip_seeks(self.strip_seeks);
+        crate::input::slider::set_seeks(self.strip_seeks);
     }
 
     /// As they are on the screen.
     pub(crate) fn shown(app: &crate::AppWindow) -> Self {
         use slint::ComponentHandle;
         let g = app.global::<crate::Prefs>();
-        Self { sound: g.get_sound_on(), haptics: g.get_haptics_on(), look: g.get_look().into(), home: g.get_home().into(), opens: g.get_opens().into(), apps: g.get_apps().into(), types_itself: g.get_types_itself(), searches: g.get_keeps_searches() }
+        Self { sound: g.get_sound_on(), haptics: g.get_haptics_on(), look: g.get_look().into(), home: g.get_home().into(), opens: g.get_opens().into(), apps: g.get_apps().into(), types_itself: g.get_types_itself(), searches: g.get_keeps_searches(), strip_seeks: g.get_strip_seeks() }
     }
 
     /// Written beside and renamed over, so a power loss leaves the old file or the new one.
@@ -207,13 +212,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("r3cui-prefs-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let first = Prefs::first(&Settings::default());
-        assert_eq!(first, Prefs { sound: false, haptics: true, look: Look::Edge, home: Home::Tiles, opens: Opens::HomeScreen, apps: Apps::Icons, types_itself: true, searches: true });
+        assert_eq!(first, Prefs { sound: false, haptics: true, look: Look::Edge, home: Home::Tiles, opens: Opens::HomeScreen, apps: Apps::Icons, types_itself: true, searches: true, strip_seeks: false });
         assert_eq!(Prefs::load(&dir, first), first, "nothing saved yet");
-        let left = Prefs { sound: true, haptics: false, look: Look::Whole, home: Home::Cards, opens: Opens::NowPlaying, apps: Apps::Wide, types_itself: false, searches: false };
+        let left = Prefs { sound: true, haptics: false, look: Look::Whole, home: Home::Cards, opens: Opens::NowPlaying, apps: Apps::Wide, types_itself: false, searches: false, strip_seeks: true };
         left.save(&dir).unwrap();
         assert_eq!(Prefs::load(&dir, first), left);
         std::fs::write(dir.join(FILE), r#"{"sound":true,"haptics":false}"#).unwrap();
-        assert_eq!(Prefs::load(&dir, first), Prefs { look: Look::Edge, home: Home::Tiles, opens: Opens::HomeScreen, apps: Apps::Icons, types_itself: true, searches: true, ..left }, "from before there was a look to choose");
+        assert_eq!(Prefs::load(&dir, first), Prefs { look: Look::Edge, home: Home::Tiles, opens: Opens::HomeScreen, apps: Apps::Icons, types_itself: true, searches: true, strip_seeks: false, ..left }, "from before there was a look to choose");
         std::fs::write(dir.join(FILE), "not json").unwrap();
         assert_eq!(Prefs::load(&dir, first), first, "a broken file is passed over");
         let _ = std::fs::remove_dir_all(&dir);

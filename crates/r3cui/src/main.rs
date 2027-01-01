@@ -467,6 +467,7 @@ fn main() -> anyhow::Result<()> {
             let Some(app) = weak.upgrade() else { return };
             let now = Saved::shown(&app);
             hardware::feedback::set_user(now.sound, now.haptics);
+            input::slider::set_seeks(now.strip_seeks);
             if let Err(e) = now.save(&app::session::data_dir()) {
                 tracing::warn!("the switches and the look of Now Playing were not saved: {e}");
             }

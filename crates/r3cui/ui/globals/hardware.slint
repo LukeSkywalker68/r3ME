@@ -1,13 +1,20 @@
 import { Choice } from "../types.slint";
 import { Clock } from "clock.slint";
+import { Prefs } from "prefs.slint";
+import { Sys } from "sys.slint";
 
 export global Hardware {
     out property <int> display-row: 0;
     out property <int> sound-row: 1;
     out property <int> time-row: 2;
-    out property <[Choice]> rows: [
+    out property <int> strip-row: 3;
+    property <[Choice]> all: [
         { label: @tr("Display & Lighting"), chevron: true },
         { label: @tr("Sound & Haptics"), chevron: true },
         { label: @tr("Time"), value: Clock.time, chevron: true },
     ];
+    out property <[Choice]> rows: Sys.has-slider ? [
+        self.all[0], self.all[1], self.all[2],
+        { label: @tr("Touch strip"), value: Prefs.strip-seeks ? @tr("Forward and back") : @tr("Volume") },
+    ] : self.all;
 }
