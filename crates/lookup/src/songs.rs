@@ -1,24 +1,25 @@
-//! What Spotify says of the songs that are on, for boxes that say which those are by Spotify's own number.
+//! What Spotify says of the songs that are on, for boxes that say which those are by Spotify's own number, and YouTube of its
+//! videos.
 
-use crate::{AtSpotify, NoAnswer};
+use crate::{Said, NoAnswer};
 use std::collections::VecDeque;
 use tokio::task::JoinHandle;
 
 /// So many songs are remembered, the latest first.
 const KEPT: usize = 60;
 
-/// What Spotify says of songs. It is asked about each once.
+/// What is said of songs, or of videos. It is asked about each once.
 #[derive(Default)]
 pub struct Songs {
     /// With nothing for one it gave no answer about.
-    known: VecDeque<(String, Option<AtSpotify>)>,
-    asking: Option<(String, JoinHandle<Result<AtSpotify, NoAnswer>>)>,
+    known: VecDeque<(String, Option<Said>)>,
+    asking: Option<(String, JoinHandle<Result<Said, NoAnswer>>)>,
 }
 
 impl Songs {
     /// Asks about the song that is on, unless that was done, and says whether it does so now. It goes by what Spotify calls
     /// the song and its artist, as in `at_spotify`, which is what `look` is but in tests: it waits for the net.
-    pub fn ask(&mut self, track: &str, by: &str, look: fn(&str, &str) -> Result<AtSpotify, NoAnswer>) -> bool {
+    pub fn ask(&mut self, track: &str, by: &str, look: impl FnOnce(&str, &str) -> Result<Said, NoAnswer> + Send + 'static) -> bool {
         if self.is_asking_about(track) || self.known.iter().any(|(of, _)| of == track) {
             return false;
         }
@@ -37,7 +38,7 @@ impl Songs {
         self.asking.as_ref().is_some_and(|(of, _)| of == track)
     }
 
-    pub fn said(&self, track: &str) -> Option<&AtSpotify> {
+    pub fn said(&self, track: &str) -> Option<&Said> {
         self.known.iter().find(|(of, _)| of == track).and_then(|(_, said)| said.as_ref())
     }
 
@@ -51,7 +52,7 @@ impl Songs {
     }
 
     /// Takes in what Spotify said of a song, which is nothing where it gave no answer.
-    pub fn tell(&mut self, track: &str, said: Option<AtSpotify>) {
+    pub fn tell(&mut self, track: &str, said: Option<Said>) {
         self.known.push_front((track.into(), said));
         self.known.truncate(KEPT);
     }
@@ -67,9 +68,9 @@ mod tests {
     async fn spotify_is_asked_about_a_song_once() {
         const ONE: &str = "spotify:track:0m2bl5wAuJ";
         static ASKED: AtomicUsize = AtomicUsize::new(0);
-        fn look(song: &str, artist: &str) -> Result<AtSpotify, NoAnswer> {
+        fn look(song: &str, artist: &str) -> Result<Said, NoAnswer> {
             // The net is away the first time.
-            if ASKED.fetch_add(1, Ordering::SeqCst) == 0 { Err(NoAnswer) } else { Ok(AtSpotify { cover: Some(song.into()), artist: Some(artist.into()) }) }
+            if ASKED.fetch_add(1, Ordering::SeqCst) == 0 { Err(NoAnswer) } else { Ok(Said { cover: Some(song.into()), artist: Some(artist.into()) }) }
         }
         let mut songs = Songs::default();
         let asked = || ASKED.load(Ordering::SeqCst);

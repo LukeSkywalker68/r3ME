@@ -20,6 +20,8 @@ pub mod field {
     pub const CREDENTIALS: &str = "credentials";
     /// The Companion port found at pairing, for when the TV is too asleep to be asked.
     pub const PORT: &str = "port";
+    /// The code that YouTube on the TV shows to be linked, and from then on the lasting number it was exchanged for.
+    pub const YOUTUBE: &str = "youtube";
 }
 
 /// What the box lists the paired remote as.
@@ -36,6 +38,7 @@ pub static SPEC: Spec = Spec {
         VIEWER_FIELD,
         Field { key: field::CREDENTIALS, label: "Credentials", kind: FieldKind::Credential, required: false, default: None },
         Field { key: field::PORT, label: "Port", kind: FieldKind::Credential, required: false, default: None },
+        Field { key: field::YOUTUBE, label: "YouTube TV code", kind: FieldKind::Secret, required: false, default: None },
     ],
     // It names the app that plays, and not one that is only open.
     provides: Provides { remote: true, ui: true, power: true, links: true, actions: &[TargetKind::App], ..Provides::NOTHING },
@@ -66,6 +69,17 @@ const HURRY: Duration = Duration::from_secs(1);
 const HOLDS: Duration = Duration::from_millis(1500);
 /// So long what Spotify says of a new song is waited for, while the picture of the one before stays on the screen.
 const PATIENCE: Duration = Duration::from_secs(3);
+/// YouTube is asked so often, so far apart, to take a code while the net is away.
+const CODE_TRIES: usize = 6;
+const CODE_AGAIN: Duration = Duration::from_secs(5);
+/// What the lasting number is kept with, to tell it from a code.
+const NUMBER: &str = "screen:";
+/// So long a title has to be on before YouTube is asked about it: somebody may be skipping through them, its length may come
+/// later, or a picture of its own.
+const STANDS: Duration = Duration::from_secs(2);
+/// Shorts are up to three minutes long. YouTube is not asked about anything that is, as it stops them for whoever is linked.
+/// Advertisements are too.
+const SHORT: Duration = Duration::from_secs(181);
 /// After so long without a connection, as while the remote slept, the app that was open last may have been left long ago.
 const FORGOTTEN: Duration = Duration::from_secs(600);
 
@@ -80,22 +94,28 @@ pub struct AppleTv {
     power: PowerPort,
     typing: TypingPort,
     endpoint: Option<Endpoint>,
+    renewed: watch::Receiver<Paired>,
 }
 
 impl AppleTv {
     pub fn start(entry: &DriverEntry) -> Self {
         let last_port = entry.text(field::PORT).and_then(|p| p.parse().ok());
-        Self::at(entry.text(field::HOST).map(|host| Endpoint::from(host).with_last_port(last_port)), entry.text(field::CREDENTIALS))
+        Self::with_youtube(entry.text(field::HOST).map(|host| Endpoint::from(host).with_last_port(last_port)), entry.text(field::CREDENTIALS), entry.text(field::YOUTUBE))
     }
 
     /// Starts on a given endpoint, which may name its port, with the credentials as they are stored.
     pub fn at(endpoint: Option<Endpoint>, credentials: Option<String>) -> Self {
+        Self::with_youtube(endpoint, credentials, None)
+    }
+
+    fn with_youtube(endpoint: Option<Endpoint>, credentials: Option<String>, youtube: Option<String>) -> Self {
         let (remote, mut keys) = mpsc::unbounded_channel();
         let (stage, mut ui_intents, ui) = port(Stage::default());
         let (power_view, mut power_intents, power) = port(None);
         let (typing_view, mut typed, typing) = port(Typing::default());
         let (opened, news) = mpsc::unbounded_channel();
-        let this = |status| Self { tv: None, opened: opened.clone(), status, remote: remote.clone(), ui: ui.clone(), power: power.clone(), typing: typing.clone(), endpoint: endpoint.clone() };
+        let (kept, renewed) = watch::channel(Vec::new());
+        let this = |status| Self { tv: None, opened: opened.clone(), status, remote: remote.clone(), ui: ui.clone(), power: power.clone(), typing: typing.clone(), endpoint: endpoint.clone(), renewed: renewed.clone() };
         let Some(at) = endpoint.clone() else { return this(watch::channel(Status::with(Health::NotSetUp, "Address missing")).1) };
         let Some(stored) = credentials else { return this(watch::channel(Status::new(Health::NotPaired)).1) };
         let credentials: Credentials = match stored.parse() {
@@ -107,8 +127,30 @@ impl AppleTv {
         };
         let tv = connect(at, &credentials);
         let (status_tx, status) = watch::channel(Status::new(Health::Connecting));
-        follow(tv.watch(), status_tx, |s: &TvState| status_of(s.link));
-        tokio::spawn(show(tv.watch(), news, stage));
+        let (screen, screens) = watch::channel(youtube.as_deref().and_then(|y| y.strip_prefix(NUMBER)).map(str::to_string));
+        let (looked_at, is_looked_at) = watch::channel(false);
+        let (trouble, troubles) = watch::channel("");
+        follow(tv.watch(), status_tx.clone(), move |s: &TvState| status_of(s.link, *troubles.borrow()));
+        if let Some(code) = youtube.as_deref().and_then(code_in) {
+            let tv = tv.watch();
+            tokio::spawn(async move {
+                let answer = tokio::select! {
+                    answer = exchanged(code, lookup::youtube::screen) => answer,
+                    () = status_tx.closed() => return,
+                };
+                trouble.send_replace(match &answer {
+                    Ok(Some(_)) => "",
+                    Ok(None) => "YouTube did not take the code",
+                    Err(lookup::NoAnswer) => "YouTube was not reached",
+                });
+                status_tx.send_replace(status_of(tv.borrow().link, *trouble.borrow()));
+                // Without an answer the code stays, for the next start.
+                let Ok(number) = answer else { return };
+                kept.send_replace(vec![(field::YOUTUBE, number.as_ref().map_or_else(String::new, |n| format!("{NUMBER}{n}")))]);
+                screen.send_replace(number);
+            });
+        }
+        tokio::spawn(show(tv.watch(), news, stage, is_looked_at, screens, lookup::youtube::video));
         follow(tv.watch(), typing_view, |s: &TvState| Typing { field: s.field.as_ref().map(text_field), blind: false });
         tokio::spawn({
             let tv = tv.clone();
@@ -146,8 +188,9 @@ impl AppleTv {
                     match intent {
                         UiIntent::PlayPause => act(&tv, Action::Press(HidCommand::PlayPause)),
                         UiIntent::Seek(by) => act(&tv, Action::Skip(by)),
+                        UiIntent::Shown(now) => drop(looked_at.send_replace(now)),
                         // The box picks its own audio and subtitles, and plays on whether or not it is watched.
-                        UiIntent::Audio(_) | UiIntent::Subtitle(_) | UiIntent::Shown(_) | UiIntent::Focus(_) | UiIntent::Select | UiIntent::Back | UiIntent::NowPlaying | UiIntent::Picked | UiIntent::Browse(_) | UiIntent::Look(_) => {}
+                        UiIntent::Audio(_) | UiIntent::Subtitle(_) | UiIntent::Focus(_) | UiIntent::Select | UiIntent::Back | UiIntent::NowPlaying | UiIntent::Picked | UiIntent::Browse(_) | UiIntent::Look(_) => {}
                     }
                 }
             }
@@ -193,6 +236,10 @@ impl Driver for AppleTv {
 
     fn typing(&self) -> Option<TypingPort> {
         Some(self.typing.clone())
+    }
+
+    fn renewed(&self) -> Option<watch::Receiver<Paired>> {
+        Some(self.renewed.clone())
     }
 
     fn open_link(&self, link: &str) -> Option<Answer<()>> {
@@ -395,13 +442,32 @@ fn act(tv: &AppleTvHandle, action: Action) {
     }
 }
 
-fn status_of(link: Link) -> Status {
-    Status::new(match link {
-        Link::Connecting => Health::Connecting,
-        Link::Up => Health::Up,
-        Link::NotPaired => Health::NotPaired,
-        Link::Down => Health::Down,
-    })
+/// With a word on the `trouble` there was with YouTube's code, if any.
+fn status_of(link: Link, trouble: &str) -> Status {
+    match link {
+        Link::Connecting => Status::new(Health::Connecting),
+        Link::Up => Status::with(Health::Up, trouble),
+        Link::NotPaired => Status::new(Health::NotPaired),
+        Link::Down => Status::new(Health::Down),
+    }
+}
+
+/// A code as it was typed, without the gaps the TV shows it with. Nothing where it was exchanged already.
+fn code_in(kept: &str) -> Option<String> {
+    let code: String = kept.chars().filter(char::is_ascii_alphanumeric).collect();
+    (!code.is_empty() && !kept.starts_with(NUMBER)).then_some(code)
+}
+
+/// What YouTube gives for a code, which is nothing if it does not take it.
+async fn exchanged(code: String, take: fn(&str) -> lookup::Found) -> lookup::Found {
+    for _ in 0..CODE_TRIES {
+        let code = code.clone();
+        if let Ok(Ok(number)) = tokio::task::spawn_blocking(move || take(&code)).await {
+            return Ok(number);
+        }
+        tokio::time::sleep(CODE_AGAIN).await;
+    }
+    Err(lookup::NoAnswer)
 }
 
 /// What the box was told from here to have in front.
@@ -458,24 +524,67 @@ impl Front {
     }
 }
 
-/// Keeps the stage.
-async fn show(mut state: watch::Receiver<TvState>, mut opened: mpsc::UnboundedReceiver<Opened>, stage: watch::Sender<Stage>) {
-    let (mut front, mut songs) = (Front::default(), Songs::default());
+/// A title that may be a video on YouTube, for as long as it stays on.
+struct Video {
+    title: String,
+    since: Instant,
+    /// What it is remembered by. The TV has another identifier for it every time.
+    key: String,
+}
+
+impl Video {
+    /// The one that is `on`, if that has the same title. Its length may still come, and that of a live one grows.
+    fn now(on: Option<Self>, playing: &Playing, now: Instant) -> Self {
+        let on = on.filter(|on| on.title == playing.title);
+        let since = on.as_ref().map_or(now, |on| on.since);
+        let key = on.filter(|on| on.stands(now)).map_or_else(|| format!("youtube:{} {}", playing.total.as_secs(), playing.title), |on| on.key);
+        Self { title: playing.title.clone(), since, key }
+    }
+
+    fn stands(&self, now: Instant) -> bool {
+        now >= self.since + STANDS
+    }
+}
+
+type AskYoutube = fn(&str, &str, Duration) -> Result<lookup::Said, lookup::NoAnswer>;
+
+/// Keeps the stage. YouTube is asked about a video over its link to `screen`, as `ask` does, and only while the stage is looked
+/// at, or may light up the remote on its charger: the TV shows that it was linked to.
+async fn show(mut state: watch::Receiver<TvState>, mut opened: mpsc::UnboundedReceiver<Opened>, stage: watch::Sender<Stage>, mut looked_at: watch::Receiver<bool>, mut screen: watch::Receiver<Option<String>>, ask: AskYoutube) {
+    let (mut front, mut songs, mut video) = (Front::default(), Songs::default(), None::<Video>);
     let mut patience = Instant::now();
     loop {
         let now = {
-            let s = state.borrow_and_update();
-            front.seen(&s, Instant::now());
+            let mut s = state.borrow_and_update().clone();
+            let moment = Instant::now();
+            video = s.playing.as_ref().filter(|p| may_be_youtubes(p)).map(|p| Video::now(video.take(), p, moment));
+            if let (Some(playing), Some(on)) = (s.playing.as_mut(), &video) {
+                let screen = screen.borrow_and_update().clone().filter(|_| *looked_at.borrow_and_update());
+                let is_short = (Duration::from_nanos(1)..SHORT).contains(&playing.total);
+                // One after the other: what was asked goes on, whatever is on since.
+                if let (Some(screen), true) = (screen, on.stands(moment) && !is_short && !songs.is_asking()) {
+                    let (title, length) = (on.title.clone(), playing.total);
+                    songs.ask(&on.key, "", move |_, _| ask(&screen, &title, length));
+                }
+                if songs.said(&on.key).is_some() {
+                    (playing.app, playing.identifier) = (Some(YOUTUBE.into()), Some(on.key.clone()));
+                }
+            }
+            front.seen(&s, moment);
             if s.playing.as_ref().and_then(song_at_spotify).is_some_and(|song| songs.ask(song, "", lookup::at_spotify)) {
                 patience = Instant::now() + PATIENCE;
             }
             stage_of(&s, front.app.as_deref(), &songs, Instant::now() < patience)
         };
         stage.send_if_modified(|s| std::mem::replace(s, now.clone()) != now);
+        let stands = video.as_ref().map_or_else(Instant::now, |on| on.since + STANDS);
         tokio::select! {
             r = state.changed() => if r.is_err() { return },
             Some(what) = opened.recv() => front.opened(what),
             () = songs.answered(), if songs.is_asking() => {}
+            Ok(()) = looked_at.changed() => {}
+            Ok(()) = screen.changed() => {}
+            () = tokio::time::sleep_until(stands), if Instant::now() < stands => {}
             () = tokio::time::sleep_until(patience), if songs.is_asking() && Instant::now() < patience => {}
             () = stage.closed() => return,
         }
@@ -485,7 +594,7 @@ async fn show(mut state: watch::Receiver<TvState>, mut opened: mpsc::UnboundedRe
 /// What is playing while the box is awake, under the name of the app playing it, and the app in `front` where that is
 /// another one, or nothing plays: it may have been left since. The picture travels as a `data:` address: the box hands
 /// over the image itself, not somewhere to fetch it. A song in Spotify has what that says of it, in `songs`, for which it
-/// `waits` a while: its app may give a picture of its own for each of them.
+/// `waits` a while: its app may give a picture of its own for each of them. What YouTube knows of a video is there too.
 fn stage_of(s: &TvState, front: Option<&str>, songs: &Songs, waits: bool) -> Stage {
     let Some(playing) = s.playing.as_ref().filter(|_| s.on() != Some(false)) else { return Stage { front: front.map(str::to_string), ..Stage::default() } };
     let app = playing.app.as_deref().map(|id| App { id: id.into(), name: app_name(id) });
@@ -493,7 +602,7 @@ fn stage_of(s: &TvState, front: Option<&str>, songs: &Songs, waits: bool) -> Sta
     let is_music = playing.app.as_deref().is_some_and(|id| MUSIC.contains(&id)) && !is_episode;
     let song = song_at_spotify(playing);
     let poster_pending = waits && song.is_some_and(|song| songs.is_asking_about(song));
-    let said = song.and_then(|song| songs.said(song)).cloned().unwrap_or_default();
+    let said = playing.identifier.as_deref().and_then(|of| songs.said(of)).cloned().unwrap_or_default();
     // Else nobody says whose it is.
     let artist = said.artist.unwrap_or_default();
     let subtitle = match &app {
@@ -520,6 +629,11 @@ fn stage_of(s: &TvState, front: Option<&str>, songs: &Songs, waits: bool) -> Sta
     Stage { media: Some(media), app, front, ..Stage::default() }
 }
 
+/// Its app gives neither its name nor a picture, as seen in January 2027. Others do that too.
+fn may_be_youtubes(playing: &Playing) -> bool {
+    playing.app.is_none() && playing.artwork.is_none()
+}
+
 /// What Spotify calls the song that plays, if it is one of its.
 fn song_at_spotify(playing: &Playing) -> Option<&str> {
     playing.identifier.as_deref().filter(|identifier| identifier.starts_with("spotify:track:"))
@@ -544,6 +658,8 @@ fn data_address(image: &[u8]) -> String {
 /// Those that play songs, whose cover may be looked for by their name.
 const MUSIC: &[&str] = &[SPOTIFY, "com.aspiro.TIDAL"];
 
+const YOUTUBE: &str = "com.google.ios.youtube";
+
 /// What plays from another device: no app to open.
 const AIRPLAY: &str = "com.apple.TVAirPlay";
 
@@ -554,7 +670,7 @@ const APPS: &[(&str, &str)] = &[
     ("com.apple.podcasts", "Podcasts"),
     (AIRPLAY, "AirPlay"),
     ("com.netflix.Netflix", "Netflix"),
-    ("com.google.ios.youtube", "YouTube"),
+    (YOUTUBE, "YouTube"),
     ("com.disney.disneyplus", "Disney+"),
     ("com.amazon.aiv.AIVApp", "Prime Video"),
     ("com.wbd.stream", "HBO Max"),
@@ -806,7 +922,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_song_in_spotify_has_the_cover_and_the_artist_that_spotify_says() {
-        fn never(_: &str, _: &str) -> Result<lookup::AtSpotify, lookup::NoAnswer> {
+        fn never(_: &str, _: &str) -> Result<lookup::Said, lookup::NoAnswer> {
             Err(lookup::NoAnswer)
         }
         const SONG: &str = "spotify:track:0m2bl5wAuJ";
@@ -822,7 +938,7 @@ mod tests {
         let cover = "https://i.example/cover".to_string();
         let mut says = |cover: Option<&String>, artist: Option<&str>| {
             songs = Songs::default();
-            songs.tell(SONG, Some(lookup::AtSpotify { cover: cover.cloned(), artist: artist.map(str::to_string) }));
+            songs.tell(SONG, Some(lookup::Said { cover: cover.cloned(), artist: artist.map(str::to_string) }));
             parts(shown(&songs, true))
         };
         assert_eq!(says(Some(&cover), Some("Santana")), ("Santana".into(), cover.clone(), Some("Santana".into()), false, false));
@@ -832,6 +948,70 @@ mod tests {
             let media = stage_of(&plays(app, "Up", identifier), None, &songs, true).media.unwrap();
             assert_eq!((media.song, media.poster_in_doubt, media.poster_pending, media.poster), (None, false, false, data_address(b"Man")), "{identifier}");
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_video_on_youtube_has_its_picture_and_its_channel_once_that_is_known() {
+        static ASKED: std::sync::Mutex<Vec<(String, u64)>> = std::sync::Mutex::new(Vec::new());
+        fn ask(screen: &str, title: &str, length: Duration) -> Result<lookup::Said, lookup::NoAnswer> {
+            ASKED.lock().unwrap().push((title.into(), length.as_secs()));
+            if screen != "tv-1" || title.starts_with("Channel") { Err(lookup::NoAnswer) } else { Ok(lookup::Said { cover: Some(format!("https://i.example/{title}.jpg")), artist: Some("Somebody".into()) }) }
+        }
+        let asked = || std::mem::take(&mut *ASKED.lock().unwrap());
+        // As the TV told of one in January 2027: no app, no picture, and another identifier each time.
+        let on = |title: &str, seconds: u64| {
+            let mut tv = plays("", title, "A45A-1664");
+            tv.playing = tv.playing.map(|p| Playing { app: None, artwork: None, total: Duration::from_secs(seconds), ..p });
+            tv
+        };
+        let (tv, state) = watch::channel(plays("com.plexapp.plex", "Up", "film-1"));
+        let ((stage, mut shown), (looks, looked_at), (linked, screen)) = (watch::channel(Stage::default()), watch::channel(false), watch::channel(None));
+        let (_opens, opened) = mpsc::unbounded_channel();
+        tokio::spawn(show(state, opened, stage, looked_at, screen, ask));
+        let wait = |seconds: u64| tokio::time::sleep(Duration::from_secs(seconds));
+        wait(1).await;
+        tv.send_replace(on("The sea", 1234));
+        wait(9).await;
+        linked.send_replace(Some("tv-1".to_string()));
+        wait(9).await;
+        assert!(asked().is_empty(), "nobody looks");
+        looks.send_replace(true);
+        let now = until(&mut shown, |s| s.app.as_ref().is_some_and(|a| a.id == YOUTUBE)).await;
+        let media = now.media.unwrap();
+        assert_eq!((now.front, media.subtitle.as_str(), media.poster.as_str(), media.song), (None, "Somebody", "https://i.example/The sea.jpg", None), "and Plex is no more in front");
+        // That of a live one grows.
+        tv.send_replace(on("The sea", 1260));
+        wait(5).await;
+        assert!(shown.borrow_and_update().app.is_some() && asked() == [("The sea".to_string(), 1234)]);
+        for (title, seconds) in [("One", 300), ("Two", 300), ("Three", 0), ("Three", 400)] {
+            tv.send_replace(on(title, seconds));
+            tokio::time::sleep(Duration::from_millis(900)).await;
+        }
+        wait(5).await;
+        assert_eq!(asked(), [("Three".to_string(), 400)], "the others were skipped, and it told its length later");
+        for (title, seconds) in [("A short", 45), ("A short of three minutes", 180), ("The sea", 1234)] {
+            tv.send_replace(on(title, seconds));
+            wait(5).await;
+        }
+        assert!(asked().is_empty() && shown.borrow_and_update().app.is_some(), "a short would stop, and that of before is known");
+        tv.send_replace(on("Channel 5", 0));
+        wait(60).await;
+        let now = shown.borrow_and_update().clone();
+        assert_eq!((now.app, now.media.unwrap().poster.as_str(), asked().len()), (None, "", 1), "another app has nothing from YouTube");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_code_from_youtube_is_exchanged_once() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        assert_eq!([" 123 456-789 012", "1O3", "screen:RQ12abc", " "].map(code_in), [Some("123456789012".to_string()), Some("1O3".into()), None, None], "a mistyped one is refused, not kept");
+        static ASKED: AtomicUsize = AtomicUsize::new(0);
+        fn take(code: &str) -> lookup::Found {
+            // The net is away the first time.
+            if ASKED.fetch_add(1, Ordering::SeqCst) == 0 { Err(lookup::NoAnswer) } else { Ok((code == "123").then(|| "RQ12abc".into())) }
+        }
+        assert_eq!((exchanged("123".into(), take).await, exchanged("9".into(), take).await, ASKED.load(Ordering::SeqCst)), (Ok(Some("RQ12abc".into())), Ok(None), 3));
+        assert_eq!(exchanged("123".into(), |_| Err(lookup::NoAnswer)).await, Err(lookup::NoAnswer), "that is not refused");
+        assert_eq!([(Link::Up, "a word"), (Link::Up, ""), (Link::Down, "a word")].map(|(link, trouble)| status_of(link, trouble).word().to_string()), ["a word", "Connected", "Unreachable"]);
     }
 
     #[test]

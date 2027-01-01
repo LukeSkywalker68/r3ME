@@ -161,7 +161,7 @@ What a TV box shows depends on the app in front of it:
 |---|---|---|
 | Silo, Plex, Jellyfin, Emby, with their integration set up | The poster, the time left, and what the app lets you change: skipping, audio tracks, subtitles | The same |
 | Stremio, Nuvio, with their integration set up | The poster and the time left. Needs [Developer access](#nvidia-shield) | The same, without anything more |
-| Netflix, YouTube, HBO Max and any other | The picture the app gives, or its logo, the title and the time left. Needs [Developer access](#nvidia-shield) | The same, without anything more |
+| Netflix, YouTube, HBO Max and any other | The picture the app gives, or its logo, the title and the time left. Needs [Developer access](#nvidia-shield) | The same, without anything more. YouTube's pictures once it is linked, [see below](#youtube-on-an-apple-tv) |
 
 Not every app tells all of that. Where one does not say how long its title is, there is no bar, only how far it is.
 
@@ -169,7 +169,26 @@ Spotify's songs and music videos have the very cover Spotify has for them, with 
 For a video its app only gives a still, or the same picture for every one, so the remote asks Spotify's public preview pages about the
 song, by Spotify's own number for it and without your account.
 
-Songs elsewhere may come without a cover, as from TIDAL, and some on an Eversolo or a Denon. The remote then looks one up by the
+#### YouTube on an Apple TV
+
+YouTube gives no picture there, and does not even say that it is YouTube. To have both, with the name of the channel, link the remote to
+it once:
+
+1. On the Apple TV, open YouTube, then **Settings** and **Link with TV code**. It shows a code.
+2. On the remote, hold **Menu**, then **Integrations**, **Manage integrations**, **Apple TV**, **YouTube TV code**, and type it in. Or do
+   so on the web page, under the Apple TV.
+
+A few seconds after a new video starts, the remote then asks YouTube which one it is, and the picture follows. It asks while its screen is
+on, or on its charger with **Show what comes on**. The TV may say that R3ME is connected. That is the link a phone uses for casting, and
+Google does not document it, so it may stop working one day.
+
+YouTube plays no Shorts while anything is linked. So the remote never asks about a video of up to three minutes, which stays without its
+picture, and Shorts may have to wait a little after a longer one has started. For a title without a picture in another app, YouTube is
+only asked whether it is open on your TV. Empty the code on the remote to end all this.
+
+#### Songs elsewhere
+
+They may come without a cover, as from TIDAL, and some on an Eversolo or a Denon. The remote then looks one up by the
 artist and the title, at Deezer, and sends nothing else there.
 
 An Apple TV does not say who the artist is in TIDAL. The remote finds that out by the title and the exact length, at Deezer and for

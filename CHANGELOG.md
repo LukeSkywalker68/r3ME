@@ -3,6 +3,14 @@
 R3ME, the Remote 3 Media Edition, began on 27 December 2026 as a fork of [r3cui](https://github.com/jackhric/r3cui) by jackhric, from its version 0.7.0. This is what changed since then.
 What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
+## 0.29.0 (2 January 2027)
+
+The pictures of YouTube on an Apple TV.
+
+### New
+
+- **Apple TV:** YouTube's videos can have their picture on Now Playing, with the name of the channel. YouTube gives neither on an Apple TV by itself, so link the remote once: on the TV, open YouTube, **Settings** and **Link with TV code**, and type that code into **YouTube TV code** in the settings of the Apple TV, on the remote or on its web page. The TV may say that R3ME is connected. Videos of up to three minutes stay without a picture, as the link would stop a Short, and Shorts may have to wait a little after a longer video has started.
+
 ## 0.28.0 (1 January 2027)
 
 The pictures of YouTube on a Shield, and a remote that lights up on its charger for what comes on.

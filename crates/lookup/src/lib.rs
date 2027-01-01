@@ -1,11 +1,12 @@
 //! Pictures by name, from public pages that ask for no account: the icon its store shows of a TV app, with what it calls
 //! it, the cover of a song that came without one, and the logo of a TV channel (`channels`). Nothing is sent but the name of the
-//! app or the song, or the number Spotify has for that.
+//! app or the song, or the number Spotify has for that. Only `youtube` asks a TV, once its owner has linked it.
 //! Each of these waits for the net, so they are called off the async threads, and give the address of the picture.
 
 pub mod channels;
 mod countries;
 mod songs;
+pub mod youtube;
 
 pub use songs::Songs;
 
@@ -42,12 +43,12 @@ pub struct Cover {
     pub artist: Option<String>,
 }
 
-/// What Spotify says of a song.
+/// What Spotify says of a song, or YouTube of a video.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct AtSpotify {
-    /// Where the cover of its album is.
+pub struct Said {
+    /// Where the cover of its album is, or its own picture.
     pub cover: Option<String>,
-    /// Whose it is, or the first of them.
+    /// Whose it is, or the first of them; the channel of a video.
     pub artist: Option<String>,
 }
 
@@ -134,7 +135,7 @@ fn cover_of_own_album(answer: &str, title: &str, artist: &str) -> Option<String>
 /// A song by what Spotify itself calls it and its artist, `spotify:track:...` and `spotify:artist:...`, either of which may be
 /// missing. So a song's video has the cover of the song, though the app has only a still of the video. Without the artist, the
 /// song's own page tells whose it is.
-pub fn at_spotify(song: &str, artist: &str) -> Result<AtSpotify, NoAnswer> {
+pub fn at_spotify(song: &str, artist: &str) -> Result<Said, NoAnswer> {
     fn number<'a>(of: &'a str, kind: &str) -> Option<&'a str> {
         of.strip_prefix("spotify:")?.strip_prefix(kind)?.strip_prefix(':').filter(|number| !number.is_empty() && number.chars().all(|c| c.is_ascii_alphanumeric()))
     }
@@ -153,7 +154,7 @@ pub fn at_spotify(song: &str, artist: &str) -> Result<AtSpotify, NoAnswer> {
     });
     match (cover, artist) {
         (Err(NoAnswer), Err(NoAnswer)) => Err(NoAnswer),
-        (cover, artist) => Ok(AtSpotify { cover: cover.ok().flatten().filter(|a| is_web(a)).map(|a| large_at_spotify(&a)), artist: artist.ok().flatten() }),
+        (cover, artist) => Ok(Said { cover: cover.ok().flatten().filter(|a| is_web(a)).map(|a| large_at_spotify(&a)), artist: artist.ok().flatten() }),
     }
 }
 
@@ -596,7 +597,7 @@ mod tests {
         assert_eq!((is_cover_at_spotify(still), large_at_spotify(still).as_str()), (false, still), "a still of a video");
         assert!(!is_cover_at_spotify("content://image/ab67616d00001e02") && !is_cover_at_spotify(""));
         for none in ["", "spotify:track:", "spotify:episode:6f4mUfjnJhgUP8L06ZlOhG", "spotify:track:a&b=c", "https://open.spotify.com/track/1"] {
-            assert_eq!(at_spotify(none, none), Ok(AtSpotify::default()), "{none:?} is not asked for");
+            assert_eq!(at_spotify(none, none), Ok(Said::default()), "{none:?} is not asked for");
         }
     }
 

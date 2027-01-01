@@ -144,7 +144,7 @@ impl On {
 mod tests {
     use super::super::{helper, shell};
     use super::*;
-    use lookup::{AtSpotify, NoAnswer};
+    use lookup::{Said, NoAnswer};
     use r3cui_sdk::api::Song;
     use tokio::time::advance;
 
@@ -167,7 +167,7 @@ mod tests {
         on
     }
 
-    fn known(answer: Option<AtSpotify>) -> Songs {
+    fn known(answer: Option<Said>) -> Songs {
         let mut songs = Songs::default();
         songs.tell("spotify:track:0m2bl5wAuJ", answer);
         songs
@@ -177,14 +177,14 @@ mod tests {
     fn a_video_is_shown_as_the_song_it_is_of() {
         let new = On::now(None, session(SPOTIFY, 23, "Oye Como Va, Oye Como Va, null", 3)).media(&Songs::default(), true);
         assert_eq!((new.title.as_str(), new.subtitle.as_str(), new.is_partial, new.total), ("Oye Como Va", "", true, Duration::ZERO), "at once, with more to come");
-        let santana = AtSpotify { cover: Some("https://i.example/cover".into()), artist: Some("Santana".into()) };
+        let santana = Said { cover: Some("https://i.example/cover".into()), artist: Some("Santana".into()) };
         let shown = video().media(&known(Some(santana.clone())), false);
         assert_eq!((shown.title.as_str(), shown.subtitle.as_str(), shown.image.as_str(), shown.is_partial), ("Oye Como Va", "Santana", "https://i.example/cover", false));
         assert_eq!((shown.total.as_secs(), shown.seekable, shown.song), (219, false, Some(Song { artist: "Santana".into(), album: String::new() })));
-        let nobodys = video().media(&known(Some(AtSpotify { artist: None, ..santana.clone() })), false);
+        let nobodys = video().media(&known(Some(Said { artist: None, ..santana.clone() })), false);
         assert_eq!((nobodys.subtitle.as_str(), nobodys.image.as_str(), nobodys.song), ("Spotify", "https://i.example/cover", None), "that it is the right one is known all the same");
         // Without an answer there is the still of the video, unless a cover is found by the names.
-        for (songs, artist) in [(known(None), ""), (known(Some(AtSpotify { cover: None, ..santana })), "Santana")] {
+        for (songs, artist) in [(known(None), ""), (known(Some(Said { cover: None, ..santana })), "Santana")] {
             let without = video().media(&songs, false);
             assert_eq!((without.image.as_str(), without.song), ("https://image-cdn.spotifycdn.com/image/ab6742d3000053b7b8ab0f1d", Some(Song { artist: artist.into(), album: String::new() })));
         }
@@ -338,9 +338,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_song_waits_for_what_spotify_says_of_it() {
-        fn look(song: &str, artist: &str) -> Result<AtSpotify, NoAnswer> {
+        fn look(song: &str, artist: &str) -> Result<Said, NoAnswer> {
             assert_eq!((song, artist), ("spotify:track:0m2bl5wAuJ", "spotify:artist:4ghjRm4M2v"));
-            Ok(AtSpotify { cover: None, artist: Some("Santana".into()) })
+            Ok(Said { cover: None, artist: Some("Santana".into()) })
         }
         let (mut songs, on) = (Songs::default(), video());
         let asked = on.song_at_spotify().unwrap();

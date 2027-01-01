@@ -1300,6 +1300,10 @@ msgid "Developer access (ADB)"
 msgstr "Entwicklerzugriff (ADB)"
 
 #: src/app/integrations.rs
+msgid "YouTube TV code"
+msgstr ""
+
+#: src/app/integrations.rs
 msgid "Its own buttons"
 msgstr "Ihre eigenen Tasten"
 

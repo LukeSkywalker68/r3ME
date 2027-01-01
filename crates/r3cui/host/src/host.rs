@@ -208,7 +208,7 @@ impl Host {
             let Some(renewed) = r.driver.renewed() else { continue };
             let Some(spec) = self.registry.spec(&r.entry.kind) else { continue };
             for (key, value) in renewed.borrow().iter() {
-                if spec.field(key).is_some() && r.entry.text(key).as_deref() != Some(value) {
+                if spec.field(key).is_some() && r.entry.text(key).unwrap_or_default() != *value {
                     self.modules.set_field(id, spec.field(key).expect("just found"), value);
                     any = true;
                 }
@@ -1155,6 +1155,9 @@ mod tests {
         assert!(host.keep_renewed());
         assert_eq!(host.modules().drivers[FAKE_PAIRABLE.id].text(FAKE_PAIRABLE_CREDENTIAL).as_deref(), Some("new"));
         assert!(!host.keep_renewed(), "kept once");
+        fakes.get(FAKE_PAIRABLE.id).renew(vec![(FAKE_PAIRABLE_CREDENTIAL, String::new())]);
+        assert!(host.keep_renewed() && host.modules().drivers[FAKE_PAIRABLE.id].text(FAKE_PAIRABLE_CREDENTIAL).is_none(), "one that is of no use is taken out");
+        assert!(!host.keep_renewed(), "once too");
         host.apply(host.modules().clone());
         assert_eq!(fakes.started(FAKE_PAIRABLE.id), 1, "it runs on with them");
     }

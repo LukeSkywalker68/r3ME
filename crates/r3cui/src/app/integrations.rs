@@ -406,6 +406,7 @@ fn field_label(f: &Field) -> &'static str {
         "Developer access (ADB)" => i18n::tr("Developer access (ADB)"),
         "Lights" => i18n::tr("Lights"),
         "Activity" => i18n::tr("Activity"),
+        "YouTube TV code" => i18n::tr("YouTube TV code"),
         other => other,
     }
 }

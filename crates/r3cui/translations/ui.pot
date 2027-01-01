@@ -1298,6 +1298,10 @@ msgid "Developer access (ADB)"
 msgstr ""
 
 #: src/app/integrations.rs
+msgid "YouTube TV code"
+msgstr ""
+
+#: src/app/integrations.rs
 msgid "Its own buttons"
 msgstr ""
 

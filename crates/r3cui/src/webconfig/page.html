@@ -498,7 +498,7 @@ function fieldRow(card, f) {
       case "secret": {
         const shown = revealed.has(dk);
         const inp = h("input", { id, class: "mono-in", type: shown ? "text" : "password", autocomplete: "off", spellcheck: "false",
-          placeholder: f.set ? "Set" : "Paste the " + f.label.toLowerCase(), value: draftOr(dk, ""),
+          placeholder: f.set ? "Set" : f.key === "youtube" ? "Type the code" : "Paste the " + f.label.toLowerCase(), value: draftOr(dk, ""),
           oninput: () => drafts.set(dk, inp.value) });
         const btn = h("button", { class: "btn", type: "button", "aria-controls": id, onclick: () => {
           const s = inp.type === "password"; inp.type = s ? "text" : "password"; btn.textContent = s ? "Hide" : "Show";
@@ -549,7 +549,7 @@ function fieldRow(card, f) {
     }
   })();
   const empty = f.kind === "secret" ? !f.set && !draftOr(dk, "") : f.kind === "toggle" || f.kind === "target" || f.kind === "all_but" ? false : !draftOr(dk, f.value || "");
-  const need = f.required && empty && f.kind !== "toggle" ? "Needed before it can connect" : null;
+  const need = f.required && empty && f.kind !== "toggle" ? "Needed before it can connect" : f.key === "youtube" ? "For the pictures of YouTube's videos. On the TV, in YouTube: Settings, Link with TV code" : null;
   if (f.kind === "toggle") return h("div", { class: "row" }, h("label", { for: id }, f.label), body);
   return h("div", { class: "row" }, label(need), body);
 }
