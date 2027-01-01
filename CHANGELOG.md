@@ -3,6 +3,25 @@
 R3ME, the Remote 3 Media Edition, began on 27 December 2026 as a fork of [r3cui](https://github.com/jackhric/r3cui) by jackhric, from its version 0.7.0. This is what changed since then.
 What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
+## 0.25.0 (1 January 2027)
+
+Favourite channels, typing on the TV, a backup in one file, and a look of black glass.
+
+### New
+
+- **Favourite channels:** Hold a channel in the list of Live TV and add it. Your favourites from all categories are on a page of their own, one swipe from Now Playing, with large logos and how far what is on has got. Hold one there to move it or take it off. One of another category than the TV app has open is not gone to yet: the remote says which category to open first.
+- **Typing:** When a text field opens on your Shield, Android TV or Apple TV, the keyboard opens on the remote, and the letters appear on the TV as you type. The arrows, OK and the volume stay with the TV meanwhile. It has accents, and offers what you searched for before. Passwords are never kept.
+- **Typing:** An app that does not tell of its text field, such as YouTube on a Shield, has the button **Type on the TV** under its logo. **Menu > Typing** has the keyboard open only with that button, turns the earlier searches off, or forgets them.
+- **Backup:** **Menu > Backup** leads to the web configurator, which saves all you have set up in one file: devices and logins, pages, pinned apps, favourites, learned keys, logos and backgrounds. A password you choose locks it. Before you bring one back you see what is in it, and **Undo** leads back to what was there before.
+- **Home screen:** What plays is on a card of glass in the colours of its picture, with keys to go back, pause and go on. What plays on another device has a card of its own under it.
+
+### Changed
+
+- **Pinned apps:** In **Wide buttons** and **Two in a row** every app is a button of black glass with its logo alone on it. The logos are as large as each other, and come from one place, Apple's store, without the ground they have there: no more white button for VidHub, and no more small logos for Surfshark, Jellyfin, TIDAL, iWant and Emby. Where a logo does not say the name, that is beside it.
+- **Pinned apps:** The icons come from Apple's store too, where all fill the same square. An app that is not there has the one of its own store.
+- **Home screen:** The tiles and the logos on them are larger.
+- **Your own pages:** The buttons are of black glass as well.
+
 ## 0.24.2 (31 December 2026)
 
 Larger logos for the apps that had a small one.

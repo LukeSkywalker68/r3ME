@@ -4,6 +4,7 @@ import { Pages } from "../globals/pages.slint";
 import { Theme, Layout, Motion } from "../theme.slint";
 import { LibMode, PageId, Side } from "../types.slint";
 import { AppsPage } from "apps-page.slint";
+import { FavouritesPage } from "favourites.slint";
 import { LibraryPlace } from "library-place.slint";
 import { OwnPageView } from "own-page.slint";
 
@@ -19,7 +20,7 @@ export component Pager inherits Rectangle {
     out property <length> at: self.place + self.drag;
     clip: true;
 
-    property <Side> side: self.page == 0 ? Side.screen : self.page == Pages.of-library ? Side.library : Side.apps;
+    property <Side> side: self.page == 0 ? Side.screen : self.page == Pages.of-library ? Side.library : self.page == Pages.of-favourites ? Side.favourites : Side.apps;
     changed side => { Pages.came-to(self.side); }
 
     states [
@@ -50,6 +51,10 @@ export component Pager inherits Rectangle {
                 x: root.at;
                 visible: self.x > -self.width;
                 @children
+            }
+            if Pages.has-favourites: FavouritesPage {
+                x: root.at + Pages.of-favourites * Layout.screen-w;
+                visible: abs(self.x / 1px) < self.width / 1px;
             }
             if Pages.has-library: LibraryPlace {
                 x: root.at + Pages.of-library * Layout.screen-w;

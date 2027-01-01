@@ -6,42 +6,44 @@ import { Glyph, Icons } from "../marks/icons.slint";
 import { Theme, Layout, Motion, Type } from "../theme.slint";
 import { BackgroundOf, Haptic, OwnPage, OwnTile, TileKind } from "../types.slint";
 import { BehindPage } from "../widgets/behind-page.slint";
-import { AppButton, AppMark } from "apps-list.slint";
+import { Glass } from "../widgets/glass.slint";
+import { AppButton, AppLogo, AppMark } from "apps-list.slint";
 import { PageHeading } from "page-heading.slint";
 import { PlaceTouch } from "place-touch.slint";
 import { VolumeChip } from "volume-chip.slint";
 
-// One of three in a row: what stands for it over its name, or the logo that is its name.
-component SmallButton inherits Rectangle {
+// One of three in a row: its logo, or what stands for it over its name.
+component SmallButton inherits VerticalLayout {
     in property <OwnTile> tile;
-    property <bool> marked: root.tile.app.mark != "" || root.tile.app.picture.width > 0;
-    if root.tile.app.wide.width > 0: Image {
-        width: root.width - 32px;
-        height: 42px;
-        image-fit: contain;
-        source: root.tile.app.wide;
-    }
-    if root.tile.app.wide.width == 0: VerticalLayout {
-        width: root.width - 16px;
+    property <bool> has-logo: root.tile.app.logo.width > 0;
+    property <bool> marked: !root.has-logo && (root.tile.app.mark != "" || root.tile.app.picture.width > 0);
+    property <string> name: root.has-logo && root.tile.app.says-name ? "" : root.tile.app.name;
+    alignment: center;
+    spacing: 4px;
+    if root.has-logo: HorizontalLayout {
         alignment: center;
-        spacing: 5px;
-        if root.marked: HorizontalLayout {
-            alignment: center;
-            AppMark {
-                app: root.tile.app;
-                side: root.tile.app.name == "" ? 46px : 34px;
-            }
+        AppLogo {
+            source: root.tile.app.logo;
+            across: 108px;
+            tall: root.name == "" ? 46px : 38px;
         }
-        if root.tile.app.name != "": Text {
-            horizontal-alignment: center;
-            overflow: elide;
-            wrap: root.marked ? no-wrap : word-wrap;
-            max-height: root.height - 16px;
-            text: root.tile.app.name;
-            font-size: root.marked ? 17px : 20px;
-            font-weight: 500;
-            color: Theme.text;
+    }
+    if root.marked: HorizontalLayout {
+        alignment: center;
+        AppMark {
+            app: root.tile.app;
+            side: root.name == "" ? 54px : 44px;
         }
+    }
+    if root.name != "": Text {
+        horizontal-alignment: center;
+        overflow: elide;
+        wrap: root.marked || root.has-logo ? no-wrap : word-wrap;
+        max-height: root.height - 16px;
+        text: root.name;
+        font-size: root.marked || root.has-logo ? 16px : 20px;
+        font-weight: 500;
+        color: Theme.text;
     }
 }
 
@@ -130,28 +132,29 @@ component VolumeButton inherits Rectangle {
 // One place on the page.
 component TilePlace inherits Rectangle {
     in property <OwnTile> tile;
-    in property <bool> over;
     callback tapped();
     callback held();
-    property <color> ground: root.tile.colour.alpha > 0 && root.tile.kind != TileKind.lamp ? root.tile.colour.mix(#101010, 0.5) : root.over ? #1A1B1EE8 : #1A1B1E;
-    property <color> edge: root.tile.kind == TileKind.button && root.tile.on ? Theme.text : Theme.hair;
+    property <color> tint: root.tile.kind == TileKind.lamp ? transparent : root.tile.colour;
+    property <bool> on: root.tile.kind == TileKind.button && root.tile.on;
     if root.tile.kind == TileKind.button && root.tile.parts >= 3: AppButton {
         app: root.tile.app;
         half: root.tile.parts == 3;
-        ground: root.ground;
-        edge: root.edge;
+        tint: root.tint;
+        on: root.on;
         pressed: touch.pressed;
     }
-    if root.tile.kind != TileKind.button || root.tile.parts < 3: Rectangle {
+    if root.tile.kind != TileKind.button || root.tile.parts < 3: Glass {
         border-radius: root.tile.parts < 3 ? 28px : min(self.height / 2, 44px);
         clip: true;
-        background: root.ground;
-        border-width: 1px;
-        border-color: root.edge;
+        tint: root.tint;
+        on: root.on;
         transform-origin: { x: self.width / 2, y: self.height / 2 };
         transform-scale: touch.pressed ? 0.96 : 1;
         animate transform-scale { duration: Motion.fade; easing: ease-out; }
-        if root.tile.kind == TileKind.button: SmallButton { tile: root.tile; }
+        if root.tile.kind == TileKind.button: SmallButton {
+            width: parent.width - 16px;
+            tile: root.tile;
+        }
         if root.tile.kind == TileKind.lamp: LampButton { tile: root.tile; }
         if root.tile.kind == TileKind.volume: VolumeButton { }
     }
@@ -197,7 +200,6 @@ export component OwnPageView inherits Rectangle {
             height: root.down - root.gap;
             if tile.kind != TileKind.gap: TilePlace {
                 tile: tile;
-                over: root.pictured;
                 tapped => {
                     Fx.haptic(Haptic.select);
                     root.tapped(i);

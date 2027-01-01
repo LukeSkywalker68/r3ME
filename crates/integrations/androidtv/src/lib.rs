@@ -6,7 +6,9 @@
 //!
 //! The protobuf field numbers in `protocol` come from `polo.proto` and `remotemessage.proto` of androidtvremote2
 //! (github.com/tronikos/androidtvremote2, Apache-2.0), which in turn derive from Google's pairing protocol and the
-//! louis49/androidtv-remote project. The flow follows that library's `pairing.py` and `remote.py`.
+//! louis49/androidtv-remote project. The flow follows that library's `pairing.py` and `remote.py`. What its messages for text
+//! really hold is known from the androidtv-remote crate of Unfolded Circle's
+//! integration-androidtv (MPL-2.0).
 //!
 //! `adb` is an extra the user can turn on, for boxes whose developer options are: which apps the box has, and what
 //! plays in those that do not speak Cast.
@@ -39,4 +41,4 @@ pub use error::{Error, Result};
 pub use pairing::{pair, Pairing};
 pub use protocol::{Direction, KeyCode};
 pub use session::{connect, AndroidTvHandle};
-pub use state::{Link, TvState, Volume};
+pub use state::{Field, Link, TvState, Volume};

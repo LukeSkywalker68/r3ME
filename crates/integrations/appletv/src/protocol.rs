@@ -46,6 +46,9 @@ pub mod key {
     pub const APP_COUNT: &str = "AppCountKey";
     pub const APP_NAME: &str = "LocalizedAppName";
     pub const APP_IMAGE: &str = "ImageKey";
+    pub const TEXT_VERSION: &str = "_tiV";
+    /// The archive that tells of a text field, or what is to be done with it.
+    pub const TEXT: &str = "_tiD";
 }
 
 pub mod kind {
@@ -68,6 +71,12 @@ pub mod name {
     pub const TV_SYSTEM_STATUS: &str = "TVSystemStatus";
     pub const NOW_PLAYING: &str = "NowPlayingInfo";
     pub const FETCH_NOW_PLAYING: &str = "FetchCurrentNowPlayingInfoEvent";
+    /// From then on the TV tells when a text field gets the focus; the answer says which has it now.
+    pub const TEXT_START: &str = "_tiStart";
+    pub const TEXT_STOP: &str = "_tiStop";
+    pub const TEXT_STARTED: &str = "_tiStarted";
+    pub const TEXT_STOPPED: &str = "_tiStopped";
+    pub const TEXT_CHANGE: &str = "_tiC";
 }
 
 pub const TV_REMOTE_SERVICE: &str = "com.apple.tvremoteservices";

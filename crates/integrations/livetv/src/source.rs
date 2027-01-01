@@ -3,7 +3,7 @@
 use crate::guide::{self, Guide, Time};
 use crate::playlist::{self, Playlist};
 use crate::xtream::{Category, Listings, Login, Many, Stream, WRONG};
-use crate::{plain, Channel};
+use crate::{plain, same_name, Channel};
 use shelf::http::{base_url, is_at_home, name_and_port, with_query, Error, Http, Request, Result};
 use std::collections::{HashMap, HashSet};
 use std::io::{Chain, Cursor, Read};
@@ -100,6 +100,21 @@ impl Channels {
         }
         let places = |all: &Vec<Channel>| all.iter().enumerate().filter(|(_, c)| plain(&c.name) == name).map(|(i, _)| i).collect::<Vec<_>>();
         self.all.iter().map(places).enumerate().filter(|(_, places)| !places.is_empty()).collect()
+    }
+
+    /// The channel of this name in this group: the place of that, and its own in it. All names there are gone through.
+    pub fn find(&self, group: &str, name: &str) -> Option<(usize, usize)> {
+        let at = if self.group == group { self.at } else { self.groups.iter().position(|g| g == group)? };
+        Some((at, self.in_group(at)?.iter().position(|c| same_name(&c.name, name))?))
+    }
+
+    /// What is known of the one at such a place.
+    pub fn channel_at(&self, (group, place): (usize, usize)) -> Option<&Channel> {
+        self.in_group(group)?.get(place)
+    }
+
+    fn in_group(&self, at: usize) -> Option<&Vec<Channel>> {
+        if at == self.at { Some(&self.channels) } else { self.all.get(at) }
     }
 
     /// Whether any group has a channel called that.

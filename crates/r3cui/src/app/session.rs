@@ -11,7 +11,9 @@ use crate::AppWindow;
 use crate::app::global::{self, slide, Global};
 use crate::app::icons::Icons;
 use crate::app::integrations::{Effect, Integrations};
-use crate::app::{backgrounds, logos};
+use crate::app::{backgrounds, backup, logos};
+use crate::app::backup::Backup;
+use crate::app::prefs::Prefs;
 use crate::app::model::{HomeApp, HomeScreen, InputEntry, Model, Other};
 use crate::app::software::{self, Software};
 use crate::app::voice::{self as voice_key, VoiceKey};
@@ -27,6 +29,7 @@ use crate::remote::system::{load_settings, System};
 use crate::remote::link::Link;
 use crate::remote::wifi::{Outcome, Request, Wifi};
 use crate::view::backgrounds::Backgrounds;
+use crate::view::favourites::Favourites;
 use crate::view::library::Wall;
 use crate::view::screen::Screen;
 use crate::{Menu, MenuItem, PageId, PowerAction};
@@ -34,9 +37,9 @@ use crate::{InputKind, KbPurpose, Picker};
 use crate::view::software::show as show_software;
 use crate::view::{finish_join, flash_volume, render, set_poster_accent, set_status, show_settings, show_tracks, show_volume_going, ui};
 use coreapi::{CoreEvent, SystemCommand};
-use r3cui_sdk::api::{Health, LightIntent, LightsIntent, Media, PairError, Pairer, Progress, Song, Stage, Status, TargetKind, UiIntent, VolumeIntent};
-use host::config::BAD_FILE;
-use host::{Binding, Does, Elsewhere, Host, Input, KnownTargets, Modules, OwnTile, Role, Store};
+use r3cui_sdk::api::{Health, LibraryItem, LightIntent, LightsIntent, Media, PairError, Pairer, Progress, Song, Stage, Status, TargetKind, UiIntent, VolumeIntent};
+use host::config::{BAD_FILE, KNOWN_FILE};
+use host::{Binding, Does, Elsewhere, Host, Input, KnownTargets, Modules, OwnTile, Pin, Role, Store};
 
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -60,6 +63,7 @@ pub(crate) struct Frontend {
     store: Option<Store>,
     global: Global,
     wall: Wall,
+    favourites: Favourites,
     settings: Integrations,
     /// The pairing under way, between the device showing its code and the code being checked.
     pairer: Option<Box<dyn Pairer>>,
@@ -128,7 +132,7 @@ impl Frontend {
         // Now, and not once the core is there: they are what the screen looks like.
         let mut backgrounds = Backgrounds::default();
         backgrounds.show(&weak, data_dir(), &modules.backgrounds);
-        Self { host: Host::new(crate::app::registry::registry(), modules), store: Some(store), global: Global::default(), wall: Wall::new(weak), settings: Integrations::with_known(known), pairer: None, waiting: None, artwork: Artwork::default(), poster_run: Newest::default(), icons: Icons::default(), backgrounds, put_away: PutAway::default(), home: AtHome::default(), software: Software::new(crate::remote::selfupdate::current_version(), move || software::kept_pin(&data_dir())) }
+        Self { host: Host::new(crate::app::registry::registry(), modules), store: Some(store), global: Global::default(), wall: Wall::new(weak), favourites: Favourites::default(), settings: Integrations::with_known(known), pairer: None, waiting: None, artwork: Artwork::default(), poster_run: Newest::default(), icons: Icons::default(), backgrounds, put_away: PutAway::default(), home: AtHome::default(), software: Software::new(crate::remote::selfupdate::current_version(), move || software::kept_pin(&data_dir())) }
     }
 
     /// Back to a first run after the data folder was wiped: the drivers are stopped and set up again as a first launch
@@ -152,13 +156,61 @@ impl Frontend {
             text.and_then(|t| Modules::parse(&t)).unwrap_or_else(|e| panic!("{}: {e}", path.to_string_lossy()))
         });
         let modules = own.unwrap_or_else(crate::app::demo::integration::modules);
-        Self { host: Host::new(crate::app::registry::registry(), modules), store: None, global: Global::default(), wall: Wall::new(weak), settings: Integrations::default(), pairer: None, waiting: None, artwork: Artwork::default(), poster_run: Newest::default(), icons: Icons::default(), backgrounds: Backgrounds::default(), put_away: PutAway::default(), home: AtHome::default(), software: Software::new(crate::remote::selfupdate::current_version(), demo_pins()) }
+        Self { host: Host::new(crate::app::registry::registry(), modules), store: None, global: Global::default(), wall: Wall::new(weak), favourites: Favourites::default(), settings: Integrations::default(), pairer: None, waiting: None, artwork: Artwork::default(), poster_run: Newest::default(), icons: Icons::default(), backgrounds: Backgrounds::default(), put_away: PutAway::default(), home: AtHome::default(), software: Software::new(crate::remote::selfupdate::current_version(), demo_pins()) }
+    }
+
+    /// All that is set up now, for a backup.
+    fn backup(&self) -> Backup {
+        Backup::of(&data_dir(), self.host.modules(), &crate::remote::selfupdate::current_version().to_string())
+    }
+
+    /// Puts what is in a backup in place of all there is. That is kept, to go back to.
+    fn bring_back(&mut self, weak: &slint::Weak<AppWindow>, backup: &Backup) -> Result<(), String> {
+        let dir = data_dir();
+        backup.replace(&self.backup(), &dir).map_err(|e| {
+            tracing::error!("bringing a backup back: {e}");
+            "The remote could not write all of it. It is as it was before.".to_string()
+        })?;
+        self.give_up();
+        self.settings = Integrations::with_known(KnownTargets::load(&dir.join(KNOWN_FILE)));
+        self.backgrounds.forget();
+        // What is on now is on, whatever was as the backup was made.
+        let current = self.host.modules().current.clone();
+        self.apply(Modules { current, ..backup.modules.clone() });
+        Backup::forget_others(&backup.modules, &dir);
+        clock::load(&dir);
+        ui(weak, move |app| Prefs::load(&dir, Prefs::first(settings::get())).show(&app));
+        Ok(())
+    }
+
+    /// Back to what was there before the last one. `None` when there is nothing to go back to.
+    fn undo_backup(&mut self, weak: &slint::Weak<AppWindow>) -> Option<Result<(), String>> {
+        let before = Backup::before(&data_dir())?;
+        Some(self.bring_back(weak, &before))
+    }
+
+    /// Shows what would be in a backup now.
+    fn show_backup(&self, weak: &slint::Weak<AppWindow>) {
+        let (counts, can_undo) = (self.backup().counts(), data_dir().join(backup::BEFORE).exists());
+        ui(weak, move |app| {
+            let g = app.global::<crate::Backup>();
+            let rows: Vec<crate::Choice> = counts.iter().map(|c| crate::Choice { label: i18n::tr(c.name).into(), value: c.count.to_string().into(), ..Default::default() }).collect();
+            g.set_counts(slint::ModelRc::new(slint::VecModel::from(rows)));
+            g.set_can_undo(can_undo);
+        });
     }
 
     /// A browser's request to the web configurator.
-    fn web(&mut self, call: webconfig::Call) -> webconfig::Answer {
+    fn web(&mut self, weak: &slint::Weak<AppWindow>, call: webconfig::Call) -> webconfig::Answer {
         use webconfig::{Answer, Call};
         match &call {
+            Call::Backup => return Answer::Backup(Box::new(self.backup()), data_dir().join(backup::BEFORE).exists()),
+            Call::Restore(_) | Call::Undo => {
+                let done = if let Call::Restore(backup) = &call { Some(self.bring_back(weak, backup)) } else { self.undo_backup(weak) };
+                if let Err(why) = done.unwrap_or_else(|| Err("There is nothing to go back to.".into())) {
+                    return Answer::Failed(why);
+                }
+            }
             Call::Driver(id) => return self.host.driver(id).map_or_else(|| Answer::Failed(format!("{id} is not running")), Answer::Driver),
             Call::Ask(id, kind) => return self.host.targets(id, *kind).map_or_else(|| Answer::Failed(format!("{id} is not running")), Answer::Asked),
             Call::Try(tile) => return if self.do_tile(tile.clone()) { Answer::Done } else { Answer::Failed("That cannot be done now. Is its device on, and does it have an input?".into()) },
@@ -315,6 +367,14 @@ impl Frontend {
         let here = self.current()?;
         let page = self.host.modules().pages_beside(&here.id).nth(page)?;
         Some((page.id.clone(), page.tiles.get(at)?.clone()))
+    }
+
+    /// The channel in this place of the list beside the input, or among those the user keeps, and whose it is.
+    fn channel(&self, at: usize, kept: bool) -> Option<(String, LibraryItem)> {
+        let current = self.current();
+        let (driver, library) = if kept { self.host.favourites(current.as_ref())? } else { self.host.library(current.as_ref()).and_then(|(id, library)| Some((id, library?)))? };
+        let channel = library.list.items.get(at).filter(|i| !i.target.is_empty())?;
+        Some((driver.to_string(), channel.clone()))
     }
 
     /// Does what a button on a page of the user's own is for. `false` when that is gone, or cannot be done.
@@ -501,11 +561,14 @@ impl Session<'_> {
         crate::view::clock::show(weak);
         crate::view::air::show(weak, self.front.host.climate());
         crate::view::lamps::show(weak, self.front.host.lights());
+        crate::view::typing::show(weak, self.front.host.typing(current.as_ref()));
         crate::remote::power_saving::show(weak, self.system.power_saving);
         render(weak, &m);
         // After the rest, so that what plays is there as the wall goes, and one gives way to the other.
         let beside = self.front.host.library(current.as_ref()).map(|(id, library)| (self.front.host.name_of(id), library));
         self.front.wall.show(stage.library.as_ref(), beside);
+        let favourites = self.front.host.favourites(current.as_ref()).map(|(_, favourites)| favourites);
+        self.front.favourites.show(weak, favourites);
         if let Some(to) = self.front.host.leads_to() {
             ui(weak, move |app| crate::view::pages::turn(&app, to));
         }
@@ -582,6 +645,13 @@ impl Session<'_> {
                 let focus = front.settings.page(&front.host).focus as i32;
                 ui(weak, move |app| app.go_to(PageId::Integrations, focus));
                 effect
+            }
+            Settings::OpenForChannel(at, kept) => {
+                front.give_up();
+                let Some((driver, channel)) = front.channel(at, kept) else { return };
+                front.settings.open_for_channel(driver, Pin { target: channel.target, name: channel.title });
+                ui(weak, move |app| app.go_to(PageId::Integrations, 0));
+                Effect::Stay
             }
             Settings::OpenForTile(page, at) => {
                 front.give_up();
@@ -1191,6 +1261,7 @@ pub(crate) async fn serve(
                     }
                     UiAction::Climate(intent) => front.host.send_climate(intent),
                     UiAction::Lights(intent) => front.host.send_lights(intent),
+                    UiAction::Type(intent) => front.host.type_there(front.current().as_ref(), intent),
                     UiAction::AtHome(yes) => front.home.open = yes,
                     UiAction::OpenHomeApp(at) => front.open_home_app(at),
                     UiAction::GoElsewhere => {
@@ -1212,6 +1283,11 @@ pub(crate) async fn serve(
                         let on = front.host.box_of(front.current().as_ref()).unwrap_or_default();
                         if let Some(pin) = front.host.modules().pins(&on).get(at).cloned() {
                             front.host.open_app(&on, &pin.target, &pin.name);
+                        }
+                    }
+                    UiAction::OpenFavourite(at) => {
+                        if let Some((driver, channel)) = front.channel(at, true) {
+                            front.host.run(&Binding { driver, target: channel.target });
                         }
                     }
                     UiAction::TapTile(page, at) => {
@@ -1331,6 +1407,13 @@ pub(crate) async fn serve(
                     UiAction::Integrations(action) => session.settings(weak, action, &later_tx),
                     UiAction::Background { pages, picture } => front.put_behind(&pages, picture.as_deref()),
                     UiAction::Reset => front.reset(),
+                    UiAction::BackupOpened => front.show_backup(weak),
+                    UiAction::BackupUndo => {
+                        if let Some(Err(why)) = front.undo_backup(weak) {
+                            tracing::warn!("{why}");
+                        }
+                        front.show_backup(weak);
+                    }
                     UiAction::Software(action) => software::run(front.software.act(action, Instant::now()), &link, &later_tx, weak),
                     UiAction::PowerSaving(setting, index) => {
                         let next = session.system.power_saving.and_then(|cfg| crate::remote::power_saving::picked(cfg, setting, index));
@@ -1374,7 +1457,7 @@ pub(crate) async fn serve(
                         });
                     }
                     UiAction::Web(call, reply) => {
-                        let _ = reply.send(front.web(call));
+                        let _ = reply.send(front.web(weak, call));
                     }
                     #[cfg(feature = "demo")]
                     UiAction::DemoKey(key) => crate::app::demo::toggle(key, &mut session.system, &mut session.links_down),
@@ -1433,7 +1516,7 @@ mod tests {
     /// The window is kept, as the front has only a weak hold of it.
     fn front(host: Host) -> (AppWindow, Frontend) {
         let app = crate::view::library::tests::a_window();
-        let front = Frontend { host, store: None, global: Global::default(), wall: Wall::new(app.as_weak()), settings: Integrations::default(), pairer: None, waiting: None, artwork: Artwork::default(), poster_run: Newest::default(), icons: Icons::default(), backgrounds: Backgrounds::default(), put_away: PutAway::default(), home: AtHome::default(), software: Software::new("0.0.0".parse().unwrap(), || "0000".to_string()) };
+        let front = Frontend { host, store: None, global: Global::default(), wall: Wall::new(app.as_weak()), favourites: Favourites::default(), settings: Integrations::default(), pairer: None, waiting: None, artwork: Artwork::default(), poster_run: Newest::default(), icons: Icons::default(), backgrounds: Backgrounds::default(), put_away: PutAway::default(), home: AtHome::default(), software: Software::new("0.0.0".parse().unwrap(), || "0000".to_string()) };
         (app, front)
     }
 

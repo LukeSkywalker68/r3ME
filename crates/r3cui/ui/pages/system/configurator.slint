@@ -13,6 +13,7 @@ export component ConfiguratorPage inherits Layer {
     page: PageId.configurator;
     // The way there was to upload a picture.
     property <bool> for-pictures: Configurator.opened-from == PageId.background;
+    property <bool> for-backup: Configurator.opened-from == PageId.backup;
 
     PageHeader {
         title: @tr("Configurator");
@@ -24,7 +25,7 @@ export component ConfiguratorPage inherits Layer {
         if !Configurator.on: Text {
             horizontal-alignment: center;
             wrap: word-wrap;
-            text: root.for-pictures ? @tr("Turn it on, then add a picture from a phone or a computer on the same Wi-Fi.") : @tr("Set up integrations and control this remote from a computer on the same Wi-Fi.");
+            text: root.for-backup ? @tr("Turn it on, then save a backup or bring one back on a phone or a computer on the same Wi-Fi.") : root.for-pictures ? @tr("Turn it on, then add a picture from a phone or a computer on the same Wi-Fi.") : @tr("Set up integrations and control this remote from a computer on the same Wi-Fi.");
             font-size: Type.body;
             color: Theme.text-dim;
         }
@@ -45,7 +46,7 @@ export component ConfiguratorPage inherits Layer {
             Image {
                 width: self.source.width * 1px;
                 height: self.source.height * 1px;
-                source: root.for-pictures ? Configurator.qr-to-pictures : Configurator.qr;
+                source: root.for-backup ? Configurator.qr-to-backup : root.for-pictures ? Configurator.qr-to-pictures : Configurator.qr;
                 image-rendering: pixelated;
             }
         }

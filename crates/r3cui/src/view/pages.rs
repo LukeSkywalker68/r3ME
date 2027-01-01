@@ -1,6 +1,6 @@
 //! The pages beside an input's own screen: whose library there is, and the apps pinned for its TV box.
 
-use crate::app::icons::{picture_name, picture_on_tile};
+use crate::app::icons::logo_name;
 use crate::app::model::{self, Model};
 use crate::art::Pixels;
 use crate::{AppWindow, Owner, OwnPage, OwnTile, Pages, PinnedApp};
@@ -36,7 +36,8 @@ pub(super) fn show(app: &AppWindow, m: &Model) {
         g.set_carried(false);
     }
     let was = g.get_page();
-    let (at_library, at_apps) = (was > 0 && was == g.get_of_library(), was > 0 && was == g.get_of_apps());
+    let is_at = |page: i32| was > 0 && was == page;
+    let (at_favourites, at_library, at_apps) = (is_at(g.get_of_favourites()), is_at(g.get_of_library()), is_at(g.get_of_apps()));
     let own_ids = m.pages.own.iter().map(|p| p.id.clone()).collect();
     let at_own = OWN.with_borrow_mut(|before| std::mem::replace(before, own_ids)).into_iter().nth((was - g.get_of_own()).try_into().unwrap_or(usize::MAX));
     let owner = m.pages.library.as_ref();
@@ -47,6 +48,7 @@ pub(super) fn show(app: &AppWindow, m: &Model) {
     }
     g.set_box(m.pages.on.as_str().into());
     g.set_has_library(owner.is_some());
+    g.set_has_favourites(m.pages.favourites);
     g.set_has_apps(m.pages.apps.is_some());
     let before = g.get_own();
     let own = m.pages.own.iter().enumerate().map(|(i, p)| {
@@ -61,6 +63,8 @@ pub(super) fn show(app: &AppWindow, m: &Model) {
     // The library comes and goes with the app on the TV, and the page the user is on stays the same.
     let still = at_own.and_then(|id| m.pages.own.iter().position(|p| p.id == id));
     let now = match (another || !m.power_on, at_library, at_apps) {
+        // As the last of them goes, the user is among all channels again.
+        (false, ..) if at_favourites => if m.pages.favourites { g.get_of_favourites() } else { g.get_of_library().max(0) },
         (false, true, _) => g.get_of_library().max(0),
         (false, _, true) => g.get_of_apps().max(0),
         (false, ..) => still.map_or(0, |i| g.get_of_own() + i as i32),
@@ -94,24 +98,22 @@ fn renewed<T: Clone + PartialEq + 'static>(model: ModelRc<T>, now: Vec<T>) -> Mo
 /// A place on a page of the user's own, with what is to be seen of its app or mark alone.
 fn own_tile(t: &model::Tile, (row, at): (usize, u8)) -> OwnTile {
     let mut app = if t.target.is_empty() { PinnedApp { name: (&t.name).into(), ..PinnedApp::default() } } else { app_tile(&t.target, &t.name, "") };
+    // The name is the user's to give: only a logo that is known to say it stands for it.
+    app.says_name &= marks::wordmark(&t.name).is_some() || marks::logo_says_name(&t.name).is_some();
     if let Some(mark) = t.mark {
         (app.mark, app.tint) = (mark.into(), on_dark(marks::colour(mark).unwrap_or((241, 243, 243))));
-        (app.picture, app.wide, app.tv) = Default::default();
-    }
-    // The picture would cover the colour the user wants, and has the app's name and not theirs.
-    if t.colour.is_some() || picture_on_tile(&t.target, &t.name).is_none() {
-        app.tv = slint::Image::default();
+        (app.picture, app.logo) = Default::default();
     }
     match t.shows {
         TileShows::Logo => {}
         TileShows::Icon => {
-            (app.wide, app.tv) = Default::default();
+            app.logo = Default::default();
             // One that has none is not to be a button with nothing on it.
             if !app.mark.is_empty() || app.picture.size().width > 0 {
                 app.name = Default::default();
             }
         }
-        TileShows::Name => (app.wide, app.tv, app.picture, app.mark) = Default::default(),
+        TileShows::Name => (app.picture, app.logo, app.mark) = Default::default(),
     }
     OwnTile { kind: t.kind, app, row: row as i32, at: at.into(), parts: t.size.parts().into(), colour: t.colour.map(colour).unwrap_or_default(), on: t.on, level: t.level.into() }
 }
@@ -123,13 +125,17 @@ fn pinned(a: &model::PinnedApp) -> PinnedApp {
 /// An app as its tile shows it. `place` is the box it opens on, where that needs to be said.
 pub(super) fn app_tile(target: &str, name: &str, place: &str) -> PinnedApp {
     let mark = marks::app(name);
+    let own = written(name);
+    let says_name = own.is_some() || marks::logo_says_name(name) == Some(true);
+    let logo = own.or_else(|| logo_name(target, name).and_then(|what| ICONS.with_borrow(|all| all.get(&what).cloned()))).unwrap_or_default();
     PinnedApp {
         name: name.into(),
         picture: ICONS.with_borrow(|all| all.get(target).cloned()).unwrap_or_default(),
         mark: mark.map_or("", |m| m.path).into(),
         tint: mark.map(|m| on_dark(m.rgb)).unwrap_or_default(),
-        wide: written(name).unwrap_or_default(),
-        tv: picture_name(target, name).and_then(|what| ICONS.with_borrow(|all| all.get(&what).cloned())).unwrap_or_default(),
+        // Of an app nobody knows, one that is long is taken to be its name.
+        says_name: says_name || marks::logo_says_name(name).is_none() && logo.size().width > logo.size().height * 2,
+        logo,
         place: place.into(),
     }
 }
@@ -161,7 +167,7 @@ pub(crate) fn listen_for_signs(app: &AppWindow) {
     app.global::<crate::Art>().on_sign(move |art| drawn.borrow_mut().entry(art.to_string()).or_insert_with(|| marks::sign(&art).map(drawing).unwrap_or_default()).clone());
 }
 
-/// The icon of a pinned app is here, or its picture. It is shown with whatever is shown next, which is no more than a second away.
+/// The icon of a pinned app is here, or its logo. It is shown with whatever is shown next, which is no more than a second away.
 pub(crate) fn icon_arrived(_: &AppWindow, target: &str, icon: Pixels) {
     ICONS.with_borrow_mut(|all| all.insert(target.to_string(), slint::Image::from_rgba8(icon)));
 }
@@ -178,7 +184,7 @@ mod tests {
     fn on(input: &str, library: Option<&str>, apps: usize) -> Model {
         let owner = |name: &str| model::Owner { name: name.into(), icon: marks::app(name).unwrap().path, trouble: String::new() };
         let app = |i: usize| model::PinnedApp { target: format!("app.{i}"), name: format!("App {i}") };
-        let pages = model::Pages { on: "Nvidia Shield".into(), library: library.map(owner), apps: Some((0..apps).map(app).collect()), own: Vec::new() };
+        let pages = model::Pages { on: "Nvidia Shield".into(), library: library.map(owner), favourites: false, apps: Some((0..apps).map(app).collect()), own: Vec::new() };
         Model { input: input.into(), power_on: true, awake: true, pages, ..Model::default() }
     }
 
@@ -282,18 +288,58 @@ mod tests {
     }
 
     #[test]
+    fn the_channels_the_user_keeps_come_before_all_of_them() {
+        let app = a_window();
+        let with = |kept: bool| { let m = on("Watch Shield", Some("Silo"), 1); Model { pages: model::Pages { favourites: kept, ..m.pages }, ..m } };
+        apply(&app, &with(false));
+        let (g, done) = (app.global::<Pages>(), noted(&app));
+        for what in ["open", "hold"] {
+            let done = done.clone();
+            let note = move |i: i32| done.borrow_mut().push(format!("{what} {i}"));
+            if what == "open" { g.on_open_favourite(note) } else { g.on_hold_favourite(note) }
+        }
+        turn(&app, Page::Library);
+        // The first one is kept: the user is among all channels still, which are one page further.
+        apply(&app, &with(true));
+        assert_eq!((g.get_of_favourites(), g.get_of_library(), g.get_of_apps(), g.get_page()), (1, 2, 3, 2));
+        g.set_favourites(ModelRc::new(VecModel::from(vec![LibItem::default(); 3])));
+        g.invoke_turn(1);
+        did(&done);
+        // Two to a row, each 150 under the one before.
+        finger(&app, (360.0, 200.0), 200, (360.0, 200.0));
+        finger(&app, (120.0, 350.0), 700, (120.0, 350.0));
+        assert_eq!(did(&done), ["open 1", "hold 2"]);
+        // With the last one the page goes, and the user is among all channels again.
+        apply(&app, &with(false));
+        assert_eq!((g.get_of_favourites(), g.get_page()), (-1, 1));
+    }
+
+    #[test]
     fn a_button_shows_what_the_user_wants_to_see_of_it() {
         let _app = a_window();
-        let of = |name: &str, shows, mark| { let t = own_tile(&model::Tile { name: name.into(), target: "app.x".into(), shows, mark, ..model::Tile::default() }, (0, 0)); (t.app.name.to_string(), t.app.wide.size().width > 0, !t.app.mark.is_empty()) };
-        assert_eq!(of("Netflix", TileShows::Logo, None), ("Netflix".into(), true, true));
-        assert_eq!(of("Netflix", TileShows::Icon, None), (String::new(), false, true));
-        assert_eq!(of("Netflix", TileShows::Name, None), ("Netflix".into(), false, false));
-        assert_eq!(of("Netflix", TileShows::Logo, Some(marks::PLAYSTATION.path)), ("Netflix".into(), false, true), "the user gave it another");
-        assert_eq!(of("Weatherbox", TileShows::Icon, None), ("Weatherbox".into(), false, false), "it would be empty");
-        ICONS.with_borrow_mut(|all| all.insert(picture_name("app.x", "Plex").unwrap(), slint::Image::from_rgba8(Pixels::new(10, 6))));
-        let pictured = |shows, colour| own_tile(&model::Tile { name: "Plex".into(), target: "app.x".into(), shows, colour, ..model::Tile::default() }, (0, 0)).app.tv.size().width > 0;
-        assert_eq!((pictured(TileShows::Logo, None), pictured(TileShows::Icon, None), pictured(TileShows::Name, None)), (true, false, false));
-        assert!(!pictured(TileShows::Logo, Some((1, 2, 3))), "it would cover the colour");
+        let of = |name: &str, shows, mark| { let t = own_tile(&model::Tile { name: name.into(), target: "app.x".into(), shows, mark, ..model::Tile::default() }, (0, 0)); (t.app.name.to_string(), t.app.mark.to_string()) };
+        let netflix = marks::app("Netflix").unwrap().path.to_string();
+        assert_eq!(of("Netflix", TileShows::Logo, None), ("Netflix".into(), netflix.clone()));
+        assert_eq!(of("Netflix", TileShows::Icon, None), (String::new(), netflix));
+        assert_eq!(of("Netflix", TileShows::Name, None), ("Netflix".into(), String::new()));
+        assert_eq!(of("Netflix", TileShows::Logo, Some(marks::PLAYSTATION.path)), ("Netflix".into(), marks::PLAYSTATION.path.into()), "the user gave it another");
+        assert_eq!(of("Weatherbox", TileShows::Icon, None), ("Weatherbox".into(), String::new()), "it would be empty");
+    }
+
+    #[test]
+    fn a_logo_says_the_name_of_its_app_or_has_it_beside_it() {
+        let _app = a_window();
+        let of = |target: &str, name: &str| { let t = app_tile(target, name, ""); (t.logo.size().width, t.says_name) };
+        assert!(matches!(of("app.x", "Netflix"), (1.., true)), "it comes along");
+        assert_eq!((of("app.x", "Hulu TV"), of("app.b", "VidHub").0), ((0, false), 0), "none is here yet");
+        for (target, name, (w, h), says) in [("app.b", "VidHub", (60, 90), false), ("app.b", "Emby", (200, 60), true), ("app.long", "Longbox", (300, 60), true), ("app.short", "Shortbox", (60, 60), false)] {
+            ICONS.with_borrow_mut(|all| all.insert(logo_name(target, name).unwrap(), slint::Image::from_rgba8(Pixels::new(w, h))));
+            assert_eq!(of(target, name), (w, says), "{name}");
+        }
+        let kept = |shows| own_tile(&model::Tile { name: "Emby".into(), target: "app.b".into(), shows, ..model::Tile::default() }, (0, 0)).app.logo.size().width;
+        assert_eq!((kept(TileShows::Logo), kept(TileShows::Icon), kept(TileShows::Name)), (200, 0, 0));
+        let says = |name: &str| own_tile(&model::Tile { name: name.into(), target: "app.long".into(), ..model::Tile::default() }, (0, 0)).app.says_name;
+        assert!(app_tile("app.long", "Our films", "").says_name && !says("Our films") && says("Emby"), "a name the user gave is always to be read");
     }
 
     #[test]
@@ -623,8 +669,9 @@ mod tests {
         // The second app, the fifth, and where the list is after it was scrolled by 400: which one is at its top then.
         for (look, second, fifth, scrolled) in [
             (AppsLook::Icons, (240.0, 190.0), (240.0, 350.0), None),
-            (AppsLook::Wide, (240.0, 302.0), (240.0, 644.0), Some("app 4")),
-            (AppsLook::Pairs, (360.0, 200.0), (120.0, 481.0), Some("app 4")),
+            (AppsLook::Wide, (240.0, 286.0), (240.0, 598.0), Some("app 4")),
+            // All of them are seen at once.
+            (AppsLook::Pairs, (360.0, 182.0), (120.0, 390.0), None),
         ] {
             prefs.set_apps(look);
             i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(100));
@@ -642,8 +689,7 @@ mod tests {
                 // As far down as it goes, with one quick stroke: the place to add another is the last.
                 scrolls(&app, 700.0, 200.0, 0);
                 scrolls(&app, 700.0, 200.0, 0);
-                let last = if look == AppsLook::Wide { (240.0, 720.0) } else { (360.0, 710.0) };
-                finger(&app, last, 120, last);
+                finger(&app, (240.0, 720.0), 120, (240.0, 720.0));
                 assert_eq!(did(&done), ["pick 0"], "{look:?}: at its end");
             }
         }
@@ -705,20 +751,6 @@ mod tests {
         let white = slint::Color::from_rgb_u8(241, 243, 243);
         assert_eq!(["NBA", "Google Play Store", "Pandora"].map(tint), [white; 3]);
         assert_eq!(["Netflix", "Spotify"].map(tint), ["Netflix", "Spotify"].map(|name| colour(marks::app(name).unwrap().rgb)));
-    }
-
-    #[test]
-    fn an_app_has_its_picture_or_until_that_is_there_its_logo() {
-        let app = a_window();
-        let named = |name: &str| model::PinnedApp { target: format!("app.wide.{name}"), name: name.into() };
-        let pages = model::Pages { apps: Some(["Netflix", "Plex", "Weatherbox"].map(named).into()), ..on("x", None, 0).pages };
-        let m = Model { pages, ..on("Watch Wide", None, 0) };
-        icon_arrived(&app, &picture_name("app.wide.Netflix", "Netflix").unwrap(), Pixels::new(10, 6));
-        apply(&app, &m);
-        let row = |i: usize| app.global::<Pages>().get_apps().row_data(i).unwrap();
-        assert_eq!([row(0), row(1), row(2)].map(|a| a.tv.size().width), [10, 0, 0]);
-        let plex = row(1).wide.size();
-        assert!(plex.width > 2 * plex.height, "it comes along, as wide as it is");
     }
 
     #[test]

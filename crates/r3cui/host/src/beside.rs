@@ -21,6 +21,8 @@ pub enum Page {
     Screen,
     /// The library beside it.
     Library,
+    /// The channels kept of that.
+    Favourites,
     /// The apps pinned for its box.
     Apps,
 }
@@ -567,6 +569,10 @@ mod tests {
         on.host.at(Page::Library);
         on.front("com.example.screensaver");
         assert_eq!(on.show(), films(true));
+        on.host.at(Page::Favourites);
+        assert_eq!(on.show(), films(true));
+        assert_eq!((on.key(RemoteKey::Back), on.host.leads_to()), ((vec![], vec![]), OUT));
+        assert_eq!(on.key(RemoteKey::Down), (vec![], vec![RemoteKey::Down]), "all but that is the TV's there");
         on.host.at(Page::Screen);
         assert_eq!(on.show(), None);
         on.front(FILMS);

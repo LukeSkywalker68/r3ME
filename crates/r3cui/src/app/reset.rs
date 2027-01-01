@@ -11,9 +11,9 @@ use std::path::Path;
 /// Everything r3cui writes into the data folder, each next to the temp file it is written through. Not the marker
 /// that tells the next start to switch the core's web configurator off again (`remote::software`): that is a debt to
 /// the core, not r3cui's own data, and erasing it would leave the web configurator on.
-const FILES: [&str; 14] = [MODULES_FILE, BAD_FILE, KNOWN_FILE, prefs::FILE, clock::FILE, configurator::FILE, configurator::LEGACY_FILE, onboarding::SEEN, boot::LAST_BOOT, UPDATE_FOLDER, statistics::FILE, logos::FOLDER.name, backgrounds::FOLDER.name, icons::FOLDER];
+const FILES: [&str; 16] = [crate::view::typing::FILE, crate::app::backup::BEFORE, MODULES_FILE, BAD_FILE, KNOWN_FILE, prefs::FILE, clock::FILE, configurator::FILE, configurator::LEGACY_FILE, onboarding::SEEN, boot::LAST_BOOT, UPDATE_FOLDER, statistics::FILE, logos::FOLDER.name, backgrounds::FOLDER.name, icons::FOLDER];
 
-const WRITTEN_THROUGH_TEMP: [&str; 5] = [MODULES_FILE, KNOWN_FILE, prefs::FILE, clock::FILE, statistics::FILE];
+const WRITTEN_THROUGH_TEMP: [&str; 6] = [crate::app::backup::BEFORE, MODULES_FILE, KNOWN_FILE, prefs::FILE, clock::FILE, statistics::FILE];
 
 /// Removes what r3cui keeps in `dir`, leaving the folder and anything else in it. What could not be removed comes back
 /// as one message.
@@ -57,7 +57,7 @@ mod tests {
         prefs::Prefs::first(&Settings::default()).save(&dir).unwrap();
         onboarding::mark_seen(&dir).unwrap();
         boot::set_shown(&dir, true).unwrap();
-        for name in [BAD_FILE, clock::FILE, configurator::FILE, configurator::LEGACY_FILE, statistics::FILE] {
+        for name in [crate::view::typing::FILE, crate::app::backup::BEFORE, BAD_FILE, clock::FILE, configurator::FILE, configurator::LEGACY_FILE, statistics::FILE] {
             std::fs::write(dir.join(name), "{}").unwrap();
         }
         for name in WRITTEN_THROUGH_TEMP {

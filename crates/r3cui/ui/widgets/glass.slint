@@ -1,0 +1,16 @@
+import { Theme } from "../theme.slint";
+
+// A pane of black glass: what is behind it shows through darkly, and the light falls on its upper edge.
+export component Glass inherits Rectangle {
+    // A colour the user gave it; transparent for none.
+    in property <color> tint;
+    // Only its rim is there.
+    in property <bool> empty;
+    // It stands for what is on.
+    in property <bool> on;
+    border-radius: 28px;
+    background: root.empty ? @linear-gradient(0deg, transparent 0%, transparent 100%)
+        : root.tint.alpha > 0 ? @linear-gradient(180deg, root.tint.mix(#101010, 0.56) 0%, root.tint.mix(#101010, 0.44) 100%) : Theme.glass;
+    border-width: root.on ? 2px : 1px;
+    border-color: root.on ? Theme.text : Theme.glass-edge;
+}

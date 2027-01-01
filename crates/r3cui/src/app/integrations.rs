@@ -49,6 +49,8 @@ enum Screen {
     App { driver: String, target: String },
     /// Those the box has, to pin or to take off.
     PickApps(String),
+    /// A channel of a TV's list: keeping it as a favourite; or its place among those, and taking it off.
+    Channel { driver: String, channel: Pin },
     /// A button on a page of the user's own, by its place: that, its size, and taking it off.
     Tile { page: String, at: usize },
 }
@@ -602,6 +604,13 @@ impl Integrations {
         self.from_home = true;
     }
 
+    /// Opens from a channel that is held.
+    pub(crate) fn open_for_channel(&mut self, driver: String, channel: Pin) {
+        self.open();
+        self.stack = vec![(Screen::Channel { driver, channel }, 0)];
+        self.from_home = true;
+    }
+
     fn pick_apps(&mut self, driver: &str) -> Effect {
         self.push(Screen::PickApps(driver.into()));
         Effect::Load { driver: driver.into(), kind: TargetKind::App }
@@ -806,6 +815,14 @@ impl Integrations {
                 let place = at.map_or_else(String::new, |at| i18n::trf("{} of {}", &[&(at + 1), &pins.len()]));
                 let rows = vec![Row { value: place, ..row(i18n::tr("Move up")) }, row(i18n::tr("Move down")), Row { danger: true, ..row(i18n::tr("Remove")) }];
                 (at.map_or_else(|| short(target), |at| pins[at].name.clone()), rows)
+            }
+            Screen::Channel { driver, channel } => {
+                let kept = m.pins(driver);
+                let rows = match kept.iter().position(|p| p.target == channel.target) {
+                    None => vec![Row { glyph: RowGlyph::Add, ..row(i18n::tr("Add to favourites")) }],
+                    Some(at) => vec![Row { value: i18n::trf("{} of {}", &[&(at + 1), &kept.len()]), ..row(i18n::tr("Move up")) }, row(i18n::tr("Move down")), Row { danger: true, ..row(i18n::tr("Remove from favourites")) }],
+                };
+                (channel.name.clone(), rows)
             }
             Screen::Tile { page, at } => {
                 let tiles = m.page(page).map(|p| &p.tiles[..]).unwrap_or_default();
@@ -1323,6 +1340,16 @@ impl Integrations {
                 m.unpin(&driver, &target);
                 self.pop();
                 if self.stack.is_empty() { Effect::Done(m) } else { Effect::Apply(m) }
+            }
+            Screen::Channel { driver, channel } => {
+                let is_kept = m.pins(&driver).iter().any(|p| p.target == channel.target);
+                if is_kept && at < 2 {
+                    m.move_pin(&driver, &channel.target, if at == 0 { -1 } else { 1 });
+                    return Effect::Apply(m);
+                }
+                m.toggle_pin(&driver, channel);
+                self.pop();
+                Effect::Done(m)
             }
             Screen::Tile { page, at: tile } => {
                 match at {
@@ -2302,6 +2329,32 @@ mod tests {
         ui.open_for_tile(page, 1);
         assert_eq!(ui.page(&host).title, "Volume");
         assert_eq!(ui.back(), Effect::Home);
+    }
+
+    #[tokio::test]
+    async fn a_channel_that_is_held_is_kept_put_in_order_and_taken_off() {
+        use host::testing::{Fakes, FAKE_TV};
+        let mut m = Modules::default();
+        m.add_driver(FAKE_TV.id, Default::default());
+        let channel = |name: &str| Pin { target: format!("channel.News.{name}"), name: name.into() };
+        m.set_pins(FAKE_TV.id, vec![channel("One")]);
+        let mut host = Host::new(Fakes::default().registry_of(&[&FAKE_TV]), m);
+        let mut ui = Integrations::default();
+        let labels = |ui: &Integrations, host: &Host| ui.page(host).rows.into_iter().map(|r| r.label).collect::<Vec<_>>();
+        ui.open_for_channel(FAKE_TV.id.into(), channel("Two"));
+        assert_eq!((ui.page(&host).title, labels(&ui, &host)), ("Two".to_string(), vec!["Add to favourites".to_string()]));
+        let Effect::Done(kept) = ui.pick(0, &host) else { panic!("it is kept, and that is all") };
+        host.apply(kept);
+        let names = |host: &Host| host.modules().pins(FAKE_TV.id).iter().map(|p| p.name.clone()).collect::<Vec<_>>();
+        assert_eq!((names(&host), host.keeps_channels(FAKE_TV.id)), (vec!["One".to_string(), "Two".into()], true));
+        ui.open_for_channel(FAKE_TV.id.into(), channel("Two"));
+        assert_eq!(ui.page(&host).rows[0].value, "2 of 2");
+        let Effect::Apply(moved) = ui.pick(0, &host) else { panic!("the user may move it on") };
+        host.apply(moved);
+        assert_eq!(names(&host), ["Two", "One"]);
+        let Effect::Done(without) = ui.pick(2, &host) else { panic!("it is gone, and so is its page") };
+        host.apply(without);
+        assert_eq!(names(&host), ["One"]);
     }
 
     #[tokio::test]

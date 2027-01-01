@@ -1,6 +1,7 @@
 //! Artwork: fetching it, and turning it into the poster, backdrop and grain the screen shows.
 
 pub(crate) mod cover;
+mod logo;
 pub(crate) mod vibrant;
 
 use std::time::Duration;
@@ -23,6 +24,7 @@ const APP_ICON_SIDE: u32 = 224;
 const APP_ICON_SIDES: f32 = 0.09;
 /// How much of an icon a logo takes that comes with nothing behind it.
 const APP_LOGO: f32 = 0.68;
+const APP_GROUND: image::Rgba<u8> = image::Rgba([38, 40, 44, 255]);
 
 /// An address without the login it may carry (`http://name:password@host/...`), and that login as the header that
 /// sends it. The login never goes out in the address, and never into a log.
@@ -197,6 +199,8 @@ pub(crate) enum Cut {
     Scene,
     /// Whole, with nothing around it: the logo of a channel.
     Logo,
+    /// The same, with no more around it than it is: for a tile that gives each logo its size.
+    Bare,
 }
 
 impl Cut {
@@ -208,6 +212,7 @@ impl Cut {
             Self::Card => whole_on_card(img, fill(CARD_SIZE)),
             Self::Scene => fill(SCENE_SIZE),
             Self::Logo => return LibraryPicture::Clear(pixels(logo_alone(img, LOGO_TILE, LOGO_ROOM))),
+            Self::Bare => return LibraryPicture::Clear(pixels(trimmed(&logo_alone(img, LOGO_BARE, LOGO_BARE)))),
         };
         LibraryPicture::whole(&cut)
     }
@@ -216,6 +221,7 @@ impl Cut {
 /// The picture a channel's logo is in, and the room it has there.
 const LOGO_TILE: (u32, u32) = (240, 180);
 const LOGO_ROOM: (u32, u32) = (232, 164);
+const LOGO_BARE: (u32, u32) = (360, 150);
 /// The same where it stands for what plays.
 const LOGO_SCREEN: (u32, u32) = (816, 460);
 const LOGO_SCREEN_ROOM: (u32, u32) = (750, 390);
@@ -303,21 +309,28 @@ fn bare_logo(img: &image::DynamicImage) -> Option<image::DynamicImage> {
     if full == 0 || full as f32 / (img.width() * img.height()) as f32 > 0.75 {
         return None;
     }
+    Some(trimmed(&img).into())
+}
+
+/// Without what can be seen through at its edges. One that is nothing else stays as it is.
+fn trimmed(img: &image::RgbaImage) -> image::RgbaImage {
     let seen = img.enumerate_pixels().filter(|(.., p)| p.0[3] > 8);
-    let (mut left, mut top, mut right, mut bottom) = (u32::MAX, u32::MAX, 0, 0);
-    seen.for_each(|(x, y, _)| (left, top, right, bottom) = (left.min(x), top.min(y), right.max(x), bottom.max(y)));
-    Some(image::DynamicImage::from(image::imageops::crop_imm(&img, left, top, right - left + 1, bottom - top + 1).to_image()))
+    let (left, top, right, bottom) = seen.fold((u32::MAX, u32::MAX, 0, 0), |(l, t, r, b), (x, y, _)| (l.min(x), t.min(y), r.max(x), b.max(y)));
+    if left > right {
+        return img.clone();
+    }
+    image::imageops::crop_imm(img, left, top, right - left + 1, bottom - top + 1).to_image()
 }
 
 /// An app's icon as the remote keeps it: square. One that is wider, as those of an Apple TV are, stands in the middle,
 /// with what is at its edges carried on over the rest. Its sides are only ground, and give way for the rest to be larger.
-/// A logo with nothing behind it keeps clear of the edges.
+/// A logo with nothing behind it gets a ground, and keeps clear of its edges: so all icons are of one size.
 pub(crate) fn app_icon(img: &image::DynamicImage) -> image::RgbaImage {
     let (side, filter) = (APP_ICON_SIDE, image::imageops::FilterType::Triangle);
     if let Some(logo) = bare_logo(img) {
         let room = (side as f32 * APP_LOGO) as u32;
         let logo = logo.resize(room, room, filter).to_rgba8();
-        let mut icon = image::RgbaImage::new(side, side);
+        let mut icon = image::RgbaImage::from_pixel(side, side, APP_GROUND);
         image::imageops::overlay(&mut icon, &logo, ((side - logo.width()) / 2).into(), ((side - logo.height()) / 2).into());
         return icon;
     }
@@ -339,16 +352,9 @@ pub(crate) fn app_icon(img: &image::DynamicImage) -> image::RgbaImage {
     })
 }
 
-/// The picture an app has on an Apple TV, as the remote keeps it: all in one size, a little more than the largest button draws.
-/// One made of an icon has that in the middle, a little of its upper and lower edge cut off, and its sides go on.
-pub(crate) fn tv_picture(img: &image::DynamicImage) -> image::RgbaImage {
-    const ICON: u32 = 148;
-    let (width, height, filter) = (240, 144, image::imageops::FilterType::Triangle);
-    if !NEARLY.contains(&(img.width() as f32 / img.height().max(1) as f32)) {
-        return img.resize_to_fill(width, height, filter).to_rgba8();
-    }
-    let icon = img.resize_to_fill(ICON, ICON, filter).to_rgba8();
-    image::RgbaImage::from_fn(width, height, |x, y| *icon.get_pixel((x + ICON / 2).saturating_sub(width / 2).min(ICON - 1), y + (ICON - height) / 2))
+/// The logo of an app alone, out of the picture or icon its store has; `None` where it cannot be told from what is behind it.
+pub(crate) fn app_logo(img: &image::DynamicImage) -> Option<image::RgbaImage> {
+    bare_logo(img).map(|logo| logo.to_rgba8()).or_else(|| logo::logo_of(img))
 }
 
 /// Monochrome film grain to lay over the backdrop: white and black specks, mostly transparent.
@@ -422,7 +428,7 @@ mod tests {
     }
 
     #[test]
-    fn a_logo_with_nothing_behind_it_keeps_clear_of_the_edges() {
+    fn a_logo_with_nothing_behind_it_gets_a_ground_and_keeps_clear_of_its_edges() {
         // A tilted square that reaches the edges, and a round one.
         let of = |inside: &dyn Fn(f32, f32) -> bool| {
             let at = |v: u32| (v as f32 - 127.5) / 128.0;
@@ -430,9 +436,9 @@ mod tests {
         };
         let (logo, round) = (app_icon(&of(&|x, y| x.abs() + y.abs() < 1.0)), app_icon(&of(&|x, y| x.hypot(y) < 1.0)));
         let side = logo.width();
-        let seen = |icon: &image::RgbaImage| (0..side).filter(|x| icon.get_pixel(*x, side / 2).0[3] > 127).count() as f32 / side as f32;
+        let seen = |icon: &image::RgbaImage| (0..side).filter(|x| icon.get_pixel(*x, side / 2).0 == [82, 181, 75, 255]).count() as f32 / side as f32;
         assert!((0.62..0.72).contains(&seen(&logo)) && seen(&round) > 0.97, "{} {}", seen(&logo), seen(&round));
-        assert_eq!((logo.get_pixel(side / 2, side / 2).0, logo.get_pixel(2, 2).0[3]), ([82, 181, 75, 255], 0));
+        assert_eq!((logo.get_pixel(side / 2, side / 2).0, logo.get_pixel(2, 2).0[3]), ([82, 181, 75, 255], 255));
     }
 
     #[test]
@@ -476,6 +482,10 @@ mod tests {
         assert_eq!(logo(250), [None, Some(250), Some(250), None]);
         assert_eq!(logo(10), [None, Some(10), Some(0xE4), Some(0xE4)]);
         // One that fills its picture has round corners.
+        // For a tile it is no larger than it is.
+        let bar = image::DynamicImage::from(image::RgbaImage::from_fn(400, 300, |x, y| image::Rgba([250, 250, 250, if (50..350).contains(&x) && (140..160).contains(&y) { 255 } else { 0 }])));
+        let LibraryPicture::Clear(bar) = Cut::Bare.pixels(&bar) else { panic!("a logo can be seen through") };
+        assert!(bar.width() > 350 && bar.height() < 30, "{} by {}", bar.width(), bar.height());
         let LibraryPicture::Clear(full) = Cut::Logo.pixels(&edged(512, 288)) else { panic!("a logo can be seen through") };
         let alpha = |x: u32, y: u32| full.as_slice()[(y * full.width() + x) as usize].a;
         let first = (0..LOGO_TILE.1).find(|y| alpha(120, *y) == 255).unwrap();

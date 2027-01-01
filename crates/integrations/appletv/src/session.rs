@@ -11,7 +11,9 @@ use crate::pairing::dial;
 use crate::playing::NowPlaying;
 use crate::protocol::{button, event, frame, key, kind, name, request, Attention, HidCommand, MediaCommand, TV_REMOTE_PROTOCOL, TV_REMOTE_SERVICE};
 use crate::state::{Link, TvState};
+use crate::text::{self, Field};
 use crate::verify::verify;
+use r3cui_sdk::api::TextField;
 use r3cui_sdk::ws::Backoff;
 use socket2::{SockRef, TcpKeepalive};
 use std::collections::HashMap;
@@ -37,6 +39,8 @@ enum Command {
     Media(MediaCommand),
     Skip(i32),
     Launch(String, oneshot::Sender<Answer>),
+    /// There is a text to be typed (`AppleTvHandle::typed`).
+    Type,
     /// Asks for apps, and hands the answer over.
     Apps(Value, oneshot::Sender<Answer>),
 }
@@ -58,14 +62,18 @@ pub struct AppleTvHandle {
     state: watch::Receiver<TvState>,
     outbox: Outbox,
     hurry: Arc<Notify>,
+    /// What is to be in the text field next. The TV takes a moment over each, and of several only the last counts.
+    typed: Typed,
 }
+
+type Typed = Arc<Mutex<Option<String>>>;
 
 /// Starts following the TV on the current tokio runtime. It connects in the background and keeps doing so.
 pub fn connect(endpoint: impl Into<Endpoint>, credentials: &Credentials) -> AppleTvHandle {
     let (state_tx, state) = watch::channel(TvState::default());
-    let (outbox, hurry) = (Outbox::default(), Arc::<Notify>::default());
-    tokio::spawn(run(endpoint.into(), credentials.clone(), state_tx, outbox.clone(), hurry.clone()));
-    AppleTvHandle { state, outbox, hurry }
+    let (outbox, hurry, typed) = (Outbox::default(), Arc::<Notify>::default(), Typed::default());
+    tokio::spawn(run(endpoint.into(), credentials.clone(), state_tx, outbox.clone(), hurry.clone(), typed.clone()));
+    AppleTvHandle { state, outbox, hurry, typed }
 }
 
 impl AppleTvHandle {
@@ -102,6 +110,12 @@ impl AppleTvHandle {
         let (answer, answered) = oneshot::channel();
         self.send(Command::Launch(bundle_id_or_url.into(), answer))?;
         Ok(answered)
+    }
+
+    /// Makes this all there is in the text field that has the focus. Nothing happens without one.
+    pub fn set_text(&self, text: &str) -> Result<()> {
+        *self.typed.lock().unwrap() = Some(text.into());
+        self.send(Command::Type)
     }
 
     /// The apps the TV has: their bundle identifiers, in order, and their names. `None` when it cannot be asked.
@@ -146,13 +160,14 @@ impl AppleTvHandle {
     }
 }
 
-async fn run(mut endpoint: Endpoint, credentials: Credentials, state: watch::Sender<TvState>, outbox: Outbox, hurry: Arc<Notify>) {
+async fn run(mut endpoint: Endpoint, credentials: Credentials, state: watch::Sender<TvState>, outbox: Outbox, hurry: Arc<Notify>, typed: Typed) {
     let mut backoff = Backoff::new();
+    let mut last = None;
     loop {
         backoff.begin_attempt();
         let started = Instant::now();
         let ended = tokio::select! {
-            ended = follow(&mut endpoint, &credentials, &state, &outbox) => ended,
+            ended = follow(&mut endpoint, &credentials, &state, &outbox, &typed, &mut last) => ended,
             () = state.closed() => return,
         };
         *outbox.lock().unwrap() = None;
@@ -176,14 +191,14 @@ fn keep_alive(tcp: &TcpStream) {
 }
 
 /// One connection's life; returns why it ended.
-async fn follow(endpoint: &mut Endpoint, credentials: &Credentials, state: &watch::Sender<TvState>, outbox: &Outbox) -> Error {
+async fn follow(endpoint: &mut Endpoint, credentials: &Credentials, state: &watch::Sender<TvState>, outbox: &Outbox, typed: &Typed, last: &mut Option<Field>) -> Error {
     let (tcp, port) = match dial(endpoint).await {
         Ok(dialled) => dialled,
         Err(e) => return e,
     };
     endpoint.last_port = Some(port);
     keep_alive(&tcp);
-    let mut session = Session { channel: Channel::new(tcp), next_xid: u64::from(u16::from_le_bytes(crate::crypto::random())), waiting: HashMap::new(), now_playing: NowPlaying::default(), state };
+    let mut session = Session { channel: Channel::new(tcp), next_xid: u64::from(u16::from_le_bytes(crate::crypto::random())), waiting: HashMap::new(), now_playing: NowPlaying::default(), typed, is_typing: false, is_new: true, last, state };
     let (commands, mut queued) = mpsc::unbounded_channel();
     let result: Result<()> = async {
         verify(&mut session.channel, credentials).await?;
@@ -210,6 +225,13 @@ struct Session<'a> {
     /// Requests not waited for, by transaction.
     waiting: HashMap<u64, Awaited>,
     now_playing: NowPlaying,
+    typed: &'a Typed,
+    /// The field is being asked for anew: that it goes for a moment is this client's own doing.
+    is_typing: bool,
+    /// The TV has not said yet whether a text field has the focus.
+    is_new: bool,
+    /// The one that had it last, over whichever connection.
+    last: &'a mut Option<Field>,
     state: &'a watch::Sender<TvState>,
 }
 
@@ -260,8 +282,7 @@ impl Session<'_> {
         self.channel.send(frame::ENCRYPTED_OPACK, &event(what, content, xid)).await
     }
 
-    /// The opening pyatv's `CompanionAPI.connect` makes, less the touch and text-input sessions this remote does
-    /// not use. A tvOS 26 TV acts on nothing until `TVRCSessionStart`; older ones do not know it and say so.
+    /// The opening pyatv's `CompanionAPI.connect` makes, less the touch session this remote does not use. A tvOS 26 TV acts on nothing until `TVRCSessionStart`; older ones do not know it and say so.
     async fn open(&mut self, credentials: &Credentials) -> Result<()> {
         let id = String::from_utf8_lossy(&credentials.client_id).replace('-', "");
         let device_id = id.as_bytes().chunks(2).take(6).map(|pair| String::from_utf8_lossy(pair).to_uppercase()).collect::<Vec<_>>().join(":");
@@ -293,6 +314,7 @@ impl Session<'_> {
         }
         // The TV answers this with nothing, and then sends what is playing as an event.
         self.ask(name::FETCH_NOW_PLAYING, content([])).await?;
+        self.ask(name::TEXT_START, content([])).await?;
         Ok(())
     }
 
@@ -308,6 +330,8 @@ impl Session<'_> {
                     self.set_attention(attention());
                 } else if event == name::NOW_PLAYING {
                     self.set_playing(body.and_then(|c| c.get(key::NOW_PLAYING_INFO)).and_then(Value::as_data));
+                } else if event == name::TEXT_STARTED || event == name::TEXT_STOPPED && !self.is_typing {
+                    self.set_field(body);
                 }
             }
             Some(kind::RESPONSE) => {
@@ -319,6 +343,7 @@ impl Session<'_> {
                 }
                 match (asked, error) {
                     (Awaited::Here(name::FETCH_ATTENTION), None) => self.set_attention(attention()),
+                    (Awaited::Here(name::TEXT_START), None) => self.set_field(body),
                     (Awaited::Here(_), _) => {}
                     (Awaited::There(_, answer), None) => drop(answer.send(Ok(body.cloned().unwrap_or(Value::Null)))),
                     (Awaited::There(_, answer), Some(error)) => drop(answer.send(Err(error))),
@@ -332,6 +357,60 @@ impl Session<'_> {
         if attention.is_some() {
             self.state.send_if_modified(|s| std::mem::replace(&mut s.attention, attention) != attention);
         }
+    }
+
+    /// Takes in which text field has the focus, if `body` tells of one. It is the one that had it last while the TV has the same
+    /// keyboard up for it, while it is asked for anew, or where it is just as it was before the connection went.
+    fn set_field(&mut self, body: Option<&Value>) {
+        let field = body.and_then(|c| c.get(key::TEXT)).and_then(Value::as_data).and_then(text::read);
+        let (is_typing, is_first) = (self.is_typing, std::mem::replace(&mut self.is_new, false));
+        let field = field.map(|field| {
+            let is_same = |was: &&Field| is_typing || was.session == field.session || is_first && (&was.app, &was.text) == (&field.app, &field.text);
+            let id = self.last.as_ref().filter(is_same).map_or_else(TextField::next_id, |was| was.id);
+            Field { id, ..field }
+        });
+        if field.is_some() {
+            self.last.clone_from(&field);
+        }
+        self.state.send_if_modified(|s| std::mem::replace(&mut s.field, field.clone()) != field);
+    }
+
+    /// Makes `text` what is in the field, as pyatv does: the field is asked for anew first, for what is in it by now.
+    async fn type_text(&mut self, text: String) -> Result<()> {
+        if self.state.borrow().field.is_none() {
+            return Ok(());
+        }
+        self.is_typing = true;
+        let answer = match self.call(name::TEXT_STOP, content([])).await {
+            Ok(_) => self.call(name::TEXT_START, content([])).await,
+            Err(e) => Err(e),
+        };
+        match answer {
+            Ok(body) => self.set_field(Some(&body)),
+            Err(e @ (Error::Remote(_) | Error::Timeout)) => tracing::warn!("appletv: the text field: {e}"),
+            Err(e) => return Err(e),
+        }
+        self.is_typing = false;
+        let Some(field) = self.state.borrow().field.clone() else { return Ok(()) };
+        // A field that says it is empty may hide what is in it, as one for a password: that is taken out first.
+        if let Some(more) = text.strip_prefix(&field.text).filter(|_| !field.text.is_empty()) {
+            if more.is_empty() {
+                return Ok(());
+            }
+            self.change(text::insert(&field.session, more)).await?;
+        } else {
+            self.change(text::clear(&field.session)).await?;
+            if !text.is_empty() {
+                self.change(text::insert(&field.session, &text)).await?;
+            }
+        }
+        self.last.iter_mut().for_each(|last| last.text.clone_from(&text));
+        self.state.send_modify(|s| s.field.iter_mut().for_each(|field| field.text.clone_from(&text)));
+        Ok(())
+    }
+
+    async fn change(&mut self, operation: Vec<u8>) -> Result<()> {
+        self.tell(name::TEXT_CHANGE, content([(key::TEXT_VERSION, Value::Int(1)), (key::TEXT, Value::Data(operation))])).await
     }
 
     fn set_playing(&mut self, archive: Option<&[u8]>) {
@@ -365,6 +444,12 @@ impl Session<'_> {
             }
             Command::Skip(seconds) => {
                 self.ask(name::MEDIA, content([(key::MEDIA_COMMAND, Value::Int(MediaCommand::SkipBy.code())), (key::SKIP_SECONDS, Value::Float(f64::from(seconds)))])).await?;
+            }
+            Command::Type => {
+                let typed = self.typed.lock().unwrap().take();
+                if let Some(text) = typed {
+                    self.type_text(text).await?;
+                }
             }
             Command::Launch(target, answer) => {
                 let by = if target.contains("://") { key::URL } else { key::BUNDLE_ID };

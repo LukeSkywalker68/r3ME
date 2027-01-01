@@ -64,6 +64,8 @@ import { LanguagePage } from "pages/language.slint";
 import { AirconPage } from "pages/aircon.slint";
 import { LookPage } from "pages/look.slint";
 import { AppsLookPage } from "pages/apps-look.slint";
+import { TypingPage } from "pages/typing.slint";
+import { BackupPage } from "pages/system/backup.slint";
 import { BackgroundPage, BackgroundsPage } from "pages/backgrounds.slint";
 import { StatisticsPage } from "pages/statistics.slint";
 import { PowerChoicePage } from "pages/power-choice.slint";
@@ -93,6 +95,7 @@ export { Cfg } from "globals/cfg.slint";
 export { Control } from "globals/control.slint";
 export { Fx } from "globals/fx.slint";
 export { Health } from "globals/health.slint";
+export { Home } from "globals/home.slint";
 export { Kb } from "globals/kb.slint";
 export { Lab } from "globals/lab.slint";
 export { Lamps } from "globals/lamps.slint";
@@ -112,6 +115,8 @@ export { Lang } from "globals/lang.slint";
 export { PowerSaving } from "globals/power-saving.slint";
 export { Sys } from "globals/sys.slint";
 export { Tiles } from "globals/tiles.slint";
+export { Typing } from "globals/typing.slint";
+export { Backup } from "globals/backup.slint";
 export { Tracks } from "globals/tracks.slint";
 export { Configurator } from "globals/configurator.slint";
 export { Voice } from "globals/voice.slint";
@@ -139,7 +144,7 @@ export component AppWindow inherits Window {
         : Nav.page == PageId.onboarding ? false
         : Nav.page != PageId.home ? Backgrounds.has(BackgroundOf.menus)
         : Home.view == HomeView.off ? false
-        : Home.view == HomeView.wall || Pages.page == Pages.of-library ? Backgrounds.has(BackgroundOf.library)
+        : Home.view == HomeView.wall || Pages.page == Pages.of-library || Pages.page == Pages.of-favourites ? Backgrounds.has(BackgroundOf.library)
         : Pages.page > 0 ? Backgrounds.has(BackgroundOf.apps)
         : Backgrounds.has(Home.view == HomeView.playing ? BackgroundOf.playing : BackgroundOf.home);
     changed on-picture => { Theme.on-picture = root.on-picture; }
@@ -170,7 +175,7 @@ export component AppWindow inherits Window {
     changed at-home => { Tiles.at-home(root.at-home); }
 
     // What is on the screen: a menu's page, or one of those beside each other for an input.
-    property <int> place: Nav.page != PageId.home && !Nav.at-rest ? -1 : Pages.page == Pages.of-library ? 1 : Pages.page == Pages.of-apps ? 2 : Pages.page > 0 ? 3 + Pages.page - Pages.of-own : 0;
+    property <int> place: Nav.page != PageId.home && !Nav.at-rest ? -1 : Pages.page == Pages.of-library ? 1 : Pages.page == Pages.of-favourites ? -2 : Pages.page == Pages.of-apps ? 2 : Pages.page > 0 ? 3 + Pages.page - Pages.of-own : 0;
     // The key that is down was pressed there, or it was one to put something away.
     property <int> pressed-at;
     property <PageId> pressed-on;
@@ -188,7 +193,7 @@ export component AppWindow inherits Window {
             }
             return;
         }
-        if (Nav.page == PageId.keyboard) {
+        if (Nav.page == PageId.keyboard && !Nav.types-there) {
             if (text == Key.UpArrow) {
                 Kb.nav(NavKey.up);
             } else if (text == Key.DownArrow) {
@@ -254,7 +259,12 @@ export component AppWindow inherits Window {
                 }
                 return;
             }
-        } else if (Nav.page != PageId.home) {
+        } else if (Nav.types-there && (text == Key.Escape || text == Key.Backspace)) {
+            if (!repeat) {
+                Nav.back();
+            }
+            return;
+        } else if (Nav.page != PageId.home && !Nav.types-there) {
             if (text == Key.Escape || text == Key.Backspace) {
                 Nav.back();
                 return;
@@ -486,6 +496,8 @@ export component AppWindow inherits Window {
                 LanguagePage { }
                 LookPage { }
                 AppsLookPage { }
+                TypingPage { }
+                BackupPage { }
                 AirconPage { }
                 LightsPage { }
                 LampPage { }

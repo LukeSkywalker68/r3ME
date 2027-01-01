@@ -36,6 +36,8 @@ export global Lib {
     // Touches on the wall: a title to highlight, the highlighted one to open, the heading, and the line of what plays.
     callback touch-title(int);
     callback touch-open();
+    // A finger rests on a channel: to what can be done with that.
+    callback hold-title(int);
     callback touch-back();
     callback touch-playing();
 }

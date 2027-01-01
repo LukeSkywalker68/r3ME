@@ -1,6 +1,7 @@
 import { Art, Glyph, Icons, Logo } from "../marks/icons.slint";
 import { Theme, Motion, Type } from "../theme.slint";
 import { AppsLook, PinnedApp } from "../types.slint";
+import { Glass } from "../widgets/glass.slint";
 import { PlaceTouch } from "place-touch.slint";
 
 // What stands beside an app's name: its icon as its store has it, or its logo until that is there.
@@ -95,139 +96,77 @@ component AppIcon inherits Rectangle {
     }
 }
 
-// The picture an app has on an Apple TV, on a button of any shape. Where the button is wider, what is at the picture's edges goes on
-// to both sides; the picture is a little higher than that then, as nothing is drawn close to its upper and lower edge.
-component TvPicture inherits Rectangle {
-    in property <image> source;
-    property <length> tall: root.width < root.height * 1.75 ? max(root.height, root.width * 0.6) : root.height * 1.17;
-    property <length> across: root.tall / 0.6;
-    if root.across < root.width: Rectangle { for left in [true, false]: Image {
-        x: left ? 0px : parent.width - self.width;
-        // A little under the picture, or there would be a line.
-        width: max(0px, (parent.width - root.across) / 2 + 1px);
-        height: root.tall;
-        y: (parent.height - self.height) / 2;
-        source: root.source;
-        source-clip-x: left ? 0 : root.source.width - 2;
-        source-clip-width: 2;
-        source-clip-height: root.source.height;
-        image-fit: fill;
-    } }
-    Image {
-        width: root.across;
-        height: root.tall;
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        source: root.source;
-        image-fit: fill;
-    }
+// The logo of an app, as large as any other for the eye: a long one is lower, and a compact one higher.
+export component AppLogo inherits Image {
+    // The most it may take.
+    in property <length> across;
+    in property <length> tall;
+    property <float> shape: max(0.1, self.source.width / max(1, self.source.height));
+    property <float> area: (root.across / 1px) * (root.tall / 1px) * 0.66;
+    height: min(root.tall, root.across / self.shape, Math.sqrt(self.area / self.shape) * 1px);
+    width: self.height * self.shape;
+    image-fit: fill;
 }
 
-// An app as a large button: its picture, or else the logo that is its name, or what stands for it and its name.
+// An app as a large button of glass, with its logo alone on that; or else what stands for it, and its name.
 export component AppButton inherits Rectangle {
     in property <PinnedApp> app;
     in property <bool> adds;
-    in property <bool> over;
     in property <bool> pressed;
     // One of two side by side, which has less room.
     in property <bool> half;
-    in property <color> ground: root.adds ? transparent : root.over ? #1A1B1EE8 : #1A1B1E;
-    in property <color> edge: root.adds ? Theme.raised-on : Theme.hair;
-    in property <length> radius: min(self.height / 2, 44px);
-    property <bool> has-picture: root.app.tv.width > 0;
-    property <bool> has-logo: !root.has-picture && root.app.wide.width > 0;
-    // As large as the logos on the pictures are.
-    property <length> room-w: root.half ? 174px : 210px;
-    property <length> room-h: 60px;
-    // The name in one line, for how long it is. In two lines it takes the room of its longer half, or it would stand to the left
-    // with nothing after it.
-    whole := Text {
-        visible: false;
-        text: root.adds ? @tr("Add") : root.app.name;
-        font-size: root.half ? (root.marked ? 20px : 24px) : root.adds ? 26px : 32px;
-        font-weight: root.adds ? 400 : 500;
-    }
-    // Beside a mark there is less of it.
-    property <bool> marked: root.adds || root.app.mark != "" || root.app.picture.width > 0;
-    property <length> side: root.adds ? 32px : root.height * (root.stacked ? 0.52 : root.half ? 0.54 : 0.62);
-    // Where the button is high enough the name is below.
-    property <bool> stacked: root.half && root.marked && !root.adds && whole.text != "" && root.height > 110px;
-    property <length> room: root.stacked || !root.marked ? root.width - 38px : root.width - root.side - (root.half ? 43px : 66px);
-    property <bool> two-lines: root.half && !root.stacked && whole.preferred-width > root.room;
-    Rectangle {
-        border-radius: root.radius;
-        clip: true;
-        background: root.ground;
-        border-width: root.adds ? 2px : 1px;
-        border-color: root.edge;
+    in property <color> tint;
+    // It is the one that is on.
+    in property <bool> on;
+    property <bool> has-logo: !root.adds && root.app.logo.width > 0;
+    property <bool> marked: !root.has-logo && (root.app.mark != "" || root.app.picture.width > 0);
+    property <string> name: root.adds ? @tr("Add") : root.has-logo && root.app.says-name ? "" : root.app.name;
+    property <length> gap: root.half ? 12px : 18px;
+    Glass {
+        border-radius: self.height / 2;
+        tint: root.tint;
+        // Where nothing is pinned yet there is only the rim.
+        empty: root.adds;
+        on: root.on;
         transform-origin: { x: self.width / 2, y: self.height / 2 };
         transform-scale: root.pressed ? 0.96 : 1;
         animate transform-scale { duration: Motion.fade; easing: ease-out; }
-        if root.has-logo: Image {
-            // One that is nearly as high as wide has a second line, and needs a little more to be read as well.
-            property <bool> high: root.app.wide.width < root.app.wide.height * 2.2;
-            width: root.room-w;
-            height: root.room-h + (self.high ? 8px : 0px);
-            image-fit: contain;
-            source: root.app.wide;
-        }
-        if root.has-picture: TvPicture {
-            source: root.app.tv;
-        }
-        if root.has-picture: Rectangle {
-            border-radius: root.radius;
-            border-width: 1px;
-            border-color: root.edge;
-        }
-        if !root.has-picture && !root.has-logo && root.stacked: VerticalLayout {
-            alignment: center;
-            spacing: 7px;
-            HorizontalLayout {
-                alignment: center;
-                AppMark {
-                    app: root.app;
-                    side: root.side;
-                }
-            }
-            Text {
-                horizontal-alignment: center;
-                overflow: elide;
-                text: whole.text;
-                font-size: whole.font-size;
-                font-weight: whole.font-weight;
-                color: Theme.text;
-            }
-        }
-        if !root.has-picture && !root.has-logo && !root.stacked: HorizontalLayout {
-            width: self.preferred-width;
+        HorizontalLayout {
             x: (parent.width - self.width) / 2;
-            spacing: root.half ? 11px : 18px;
+            width: min(self.preferred-width, parent.width - (root.half ? 32px : 56px));
+            spacing: root.gap;
             if root.adds: VerticalLayout {
                 alignment: center;
                 Glyph {
-                    size: root.half ? 32px : 36px;
+                    size: root.half ? 30px : 34px;
                     commands: Icons.add;
-                    tint: root.over ? Theme.text : Theme.t2;
+                    tint: Theme.text-dim;
                 }
             }
-            if !root.adds && (root.app.mark != "" || root.app.picture.width > 0): VerticalLayout {
+            if root.has-logo: VerticalLayout {
+                alignment: center;
+                logo := AppLogo {
+                    source: root.app.logo;
+                    across: root.half ? 158px : 236px;
+                    tall: root.app.says-name ? (root.half ? 50px : 56px) : (root.half ? 42px : 50px);
+                }
+            }
+            if root.marked && !root.adds: VerticalLayout {
                 alignment: center;
                 AppMark {
                     app: root.app;
-                    // Alone it stands for its name too.
-                    side: root.side + (whole.text == "" ? 10px : 0px);
+                    side: root.half ? 48px : 60px;
                 }
             }
-            if whole.text != "": Text {
-                width: root.two-lines ? root.room - 8px : min(whole.preferred-width, root.room);
-                horizontal-alignment: root.marked ? left : center;
+            if root.name != "": Text {
                 vertical-alignment: center;
+                // There is room for two lines beside a logo, rather than for a part of the name.
+                wrap: root.half ? word-wrap : no-wrap;
                 overflow: elide;
-                wrap: root.two-lines ? word-wrap : no-wrap;
-                text: whole.text;
-                font-size: whole.font-size;
-                font-weight: whole.font-weight;
-                color: root.adds && !root.over ? Theme.t2 : Theme.text;
+                text: root.name;
+                font-size: root.half ? 20px : 30px;
+                font-weight: 500;
+                color: root.adds ? Theme.text-dim : Theme.text;
             }
         }
     }
@@ -252,9 +191,7 @@ component AppPlace inherits Rectangle {
     if root.look != AppsLook.icons: AppButton {
         app: root.app;
         adds: root.adds;
-        over: root.over;
         half: root.look == AppsLook.pairs;
-        radius: root.look == AppsLook.pairs ? 26px : 30px;
         pressed: touch.pressed;
     }
     touch := PlaceTouch {
@@ -281,8 +218,7 @@ export component AppsList inherits Rectangle {
     property <length> edge: root.small ? 12px : 20px;
     property <length> gap: root.small ? 0px : root.columns == 2 ? 12px : 10px;
     property <length> across: (self.width - 2 * root.edge + root.gap) / root.columns;
-    // Two in a row are as high as the pictures are for their width.
-    property <length> down: root.small ? 160px : root.columns == 2 ? (root.across - root.gap) * 0.6 + root.gap : 114px;
+    property <length> down: root.small ? 160px : 104px;
     property <length> tall: root.small ? 150px : root.down - root.gap;
     property <int> count: root.apps.length + 1;
     property <length> whole-h: ceil(root.count / root.columns) * root.down;

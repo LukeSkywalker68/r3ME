@@ -91,6 +91,8 @@ pub(crate) struct Pages {
     pub on: String,
     /// Whose library there is: that of the app open on it.
     pub library: Option<Owner>,
+    /// It has channels, and the user keeps some.
+    pub favourites: bool,
     /// The apps pinned for it, if it tells of its apps.
     pub apps: Option<Vec<PinnedApp>>,
     /// The pages of buttons the user made that are beside this input, whether that is a box's or not.

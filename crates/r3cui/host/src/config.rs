@@ -25,7 +25,7 @@ pub struct Modules {
     /// The logos the user uploaded, the latest first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub logos: Vec<Logo>,
-    /// The apps the user has at hand for each box, by its instance id, in their order.
+    /// The apps the user has at hand for each box, by its instance id, in their order; and the channels kept of a TV's list, by its.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub pins: BTreeMap<String, Vec<Pin>>,
     /// The pictures the user uploaded to go behind the app's pages, the latest first.

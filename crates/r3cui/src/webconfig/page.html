@@ -103,6 +103,9 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--te
 .where button[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
 .shot { display: flex; gap: 20px; padding: 18px 20px; } .shot img { width: 108px; height: auto; align-self: flex-start; border-radius: 12px; border: 1px solid var(--track); background: var(--bg); }
 .shot .side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 16px; } .shot h2 { font-size: 18px; font-weight: 500; margin: 0; overflow-wrap: anywhere; }
+.counts { width: 100%; border-collapse: collapse; font-size: 15px; } .counts :is(th, td) { padding: 11px 20px; text-align: right; border-top: 1px solid var(--hair); font-weight: 400; } .counts :is(th, td):first-child { text-align: left; }
+.counts thead th { color: var(--t2); font-size: 13px; border: 0; } .counts td:last-child { font-weight: 500; }
+.lockup { display: grid; gap: 14px; padding: 4px 20px 20px; } .lockup label { display: grid; gap: 6px; font-size: 13.5px; color: var(--t2); } .lockup .warn { color: #E8B04B; font-size: 14px; margin: 0; }
 .foot { display: flex; gap: 10px; justify-content: flex-end; align-items: center; flex-wrap: wrap; padding: 14px 20px; border-top: 1px solid var(--hair); }
 .foot .ask { margin-right: auto; color: var(--t2); font-size: 14px; }
 .note { display: flex; gap: 10px; align-items: flex-start; padding: 12px 20px; border-top: 1px solid var(--hair); font-size: 13.5px; color: var(--t2); }
@@ -135,26 +138,24 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--te
 .lcd .name { position: absolute; left: calc(24 * var(--u)); right: calc(24 * var(--u)); top: calc(74 * var(--u)); font-size: calc(30 * var(--u)); line-height: calc(44 * var(--u)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tiles { position: absolute; inset: calc(136 * var(--u)) 0 calc(30 * var(--u)); overflow-y: auto; scrollbar-width: none; }
 .tile, .slot { position: absolute; left: calc((20 + 75 * var(--at)) * var(--u)); top: calc(96 * var(--row) * var(--u)); width: calc((75 * var(--parts) - 10) * var(--u)); height: calc(86 * var(--u)); border-radius: calc(43 * var(--u)); transition: left .16s, top .16s, width .16s; }
-.tile { --g: #1A1B1E; font: 500 calc(26 * var(--u)) var(--sans); color: var(--text); background: var(--g); border: 1px solid var(--hair); padding: 0; cursor: grab; display: flex; align-items: center; justify-content: center; gap: calc(14 * var(--u)); overflow: hidden; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.tile { --g: linear-gradient(#2A2B2F, #17181A 45%, #0F1012); font: 500 calc(26 * var(--u)) var(--sans); color: var(--text); background: var(--g); border: 1px solid #FFFFFF26; padding: 0; cursor: grab; display: flex; align-items: center; justify-content: center; gap: calc(14 * var(--u)); overflow: hidden; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .tile.small { border-radius: calc(28 * var(--u)); flex-direction: column; gap: calc(5 * var(--u)); font-size: calc(17 * var(--u)); }
 .tile.half { font-size: calc(20 * var(--u)); } .tile.half:is(.run, .input):not(:has(.sign)) { font-size: calc(24 * var(--u)); }
 .tile.coloured { --g: color-mix(in srgb, var(--c) 50%, #101010); }
 .tile.gap { background: none; border-style: dashed; color: var(--t3); }
-.tile.lamp { background: linear-gradient(90deg, color-mix(in srgb, var(--c, #FFD08A) 42%, #101010) 40%, var(--g) 40%); }
+.tile.lamp { background: linear-gradient(90deg, color-mix(in srgb, var(--c, #FFD08A) 42%, #101010) 40%, #17181A 40%); }
 .tile.lamp:not(.small) { justify-content: flex-start; padding: 0 calc(24 * var(--u)); } .tile.volume { justify-content: space-between; padding: 0 calc(30 * var(--u)); }
 .tile[aria-pressed="true"] { outline: 2px solid var(--off); outline-offset: -2px; }
 .tile.lifted { opacity: 0; }
 .tile span { max-width: 88%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tile img.word { width: calc(210 * var(--u)); height: calc(60 * var(--u)); object-fit: contain; pointer-events: none; }
-.tile.half img.word { width: calc(174 * var(--u)); } .tile.small img.word { width: calc(108 * var(--u)); height: calc(42 * var(--u)); }
+/* a logo has its size from `logoOf`, as `AppLogo` in ui/stage/apps-list.slint gives it */
+.tile img.word { width: calc(var(--w) * var(--u)); height: calc(var(--h) * var(--u)); flex: none; pointer-events: none; }
 .tile .sign { width: calc(46 * var(--u)); height: calc(46 * var(--u)); flex: none; display: grid; place-items: center; }
 .tile.half .sign { width: calc(38 * var(--u)); height: calc(38 * var(--u)); } .tile.small .sign { width: calc(34 * var(--u)); height: calc(34 * var(--u)); }
 /* of an app or a command, as `AppButton` in ui/stage/apps-list.slint has it */
-.tile.wide:is(.run, .input) .sign { width: calc(53 * var(--u)); height: calc(53 * var(--u)); }
-.tile.half:is(.run, .input) { padding: 0 calc(16 * var(--u)); } .tile.half:is(.run, .input) .sign { width: calc(46 * var(--u)); height: calc(46 * var(--u)); } .tile.half:is(.run, .input) .sign + span { white-space: normal; text-align: left; }
+.tile.wide:is(.run, .input) { font-size: calc(30 * var(--u)); gap: calc(18 * var(--u)); } .tile.wide:is(.run, .input) .sign { width: calc(60 * var(--u)); height: calc(60 * var(--u)); }
+.tile.half:is(.run, .input) { padding: 0 calc(16 * var(--u)); } .tile.half:is(.run, .input) .sign { width: calc(46 * var(--u)); height: calc(46 * var(--u)); } .tile.half:is(.run, .input) :is(.sign, .word) + span { white-space: normal; text-align: left; }
 .sign svg.brand, .sign img { width: 100%; height: 100%; fill: currentColor; object-fit: contain; pointer-events: none; } .sign img.store { border-radius: 24%; }
-/* the picture of an app, and what is at its edges on to both sides: `TvPicture` in ui/stage/apps-list.slint */
-.tile.pic::before { --side: calc((75 * var(--parts) - 178) / 2 * var(--u)); content: ""; position: absolute; inset: calc(-7.3 * var(--u)) 0; border: 0 solid transparent; border-width: 0 var(--side); border-image: var(--pic) 0 2 fill / 0 var(--side) stretch; }
 .slot { border: 2px dashed var(--t2); color: var(--t2); display: grid; place-items: center; font-size: calc(19 * var(--u)); pointer-events: none; }
 .lcd .none { position: absolute; inset: calc(300 * var(--u)) calc(40 * var(--u)) auto; text-align: center; color: var(--t2); font-size: calc(22 * var(--u)); }
 .pal { display: flex; flex-direction: column; gap: 12px; min-width: 0; } .pal h2, .insp h2 { font-size: 17px; font-weight: 500; margin: 0; overflow-wrap: anywhere; }
@@ -163,7 +164,7 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--te
 .seg button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
 .offers { display: grid; gap: 8px; max-height: 420px; overflow-y: auto; padding: 2px; }
 .offer { display: flex; align-items: center; gap: 12px; min-height: 52px; font: 500 14.5px var(--sans); color: var(--text); background: var(--raised); border: 1px solid var(--hair); border-radius: 26px; padding: 6px 18px; cursor: grab; text-align: left; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.offer:hover { background: var(--raised-2); } .offer .sign { width: 24px; height: 24px; flex: none; } .offer img.word { height: 28px; max-width: 130px; object-fit: contain; object-position: left; pointer-events: none; }
+.offer:hover { background: var(--raised-2); } .offer .sign { width: 24px; height: 24px; flex: none; } .offer img.word { height: calc(var(--h) * .5px); width: calc(var(--w) * .5px); pointer-events: none; }
 .ghost { position: fixed; z-index: 40; left: 0; top: 0; margin: 0; pointer-events: none; opacity: .92; box-shadow: 0 16px 40px #000c; }
 body.dragging { cursor: grabbing; user-select: none; -webkit-user-select: none; }
 .insp { display: flex; flex-direction: column; gap: 18px; } .insp .hint, .pal .hint { color: var(--t2); font-size: 13.5px; margin: 0; } .insp .part { display: grid; gap: 8px; } .insp .part > .label { font-size: 13px; color: var(--t2); }
@@ -184,7 +185,7 @@ body.dragging { cursor: grabbing; user-select: none; -webkit-user-select: none; 
   nav.tabs button { display: flex; align-items: center; gap: 12px; border: 0; border-radius: 12px; padding: 11px 12px; text-align: left; }
   nav.tabs button[aria-selected="true"] { background: var(--raised-2); }
   .ni { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-  .panel { padding: 28px 36px 80px; min-width: 0; } .panel.stack { max-width: 1120px; } #p-global, #p-bg { max-width: 800px; }
+  .panel { padding: 28px 36px 80px; min-width: 0; } .panel.stack { max-width: 1120px; } #p-global, #p-bg, #p-backup { max-width: 800px; }
   .split { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 32px; align-items: start; }
   .items { display: flex; flex-direction: column; gap: 4px; position: sticky; top: 28px; max-height: calc(100vh - 56px); overflow-y: auto; }
   .items button { display: flex; align-items: center; gap: 14px; font: 500 15px var(--sans); color: var(--text); text-align: left; background: none; border: 0; border-radius: 14px; padding: 12px; cursor: pointer; }
@@ -232,6 +233,7 @@ body.dragging { cursor: grabbing; user-select: none; -webkit-user-select: none; 
       <button role="tab" id="tab-global" aria-selected="false" aria-controls="p-global" data-tab="global"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 7h6v5H9zM9.5 16h.01M12 16h.01M14.5 16h.01"/></svg>Global control</button>
       <button role="tab" id="tab-inputs" aria-selected="false" aria-controls="p-inputs" data-tab="inputs"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H4zM9 20h6"/></svg>Inputs</button>
       <button role="tab" id="tab-bg" aria-selected="false" aria-controls="p-bg" data-tab="bg"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9h.01"/></svg>Backgrounds</button>
+      <button role="tab" id="tab-backup" aria-selected="false" aria-controls="p-backup" data-tab="backup"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11h14v9H5zM8 11V8a4 4 0 0 1 8 0v3M12 14.500v2"/></svg>Backup</button>
     </nav>
     </div>
     <div class="panel" id="p-pages" role="tabpanel" aria-labelledby="tab-pages" hidden></div>
@@ -239,6 +241,7 @@ body.dragging { cursor: grabbing; user-select: none; -webkit-user-select: none; 
     <div class="panel stack" id="p-global" role="tabpanel" aria-labelledby="tab-global" hidden></div>
     <div class="panel stack" id="p-inputs" role="tabpanel" aria-labelledby="tab-inputs" hidden></div>
     <div class="panel stack" id="p-bg" role="tabpanel" aria-labelledby="tab-bg" hidden></div>
+    <div class="panel stack" id="p-backup" role="tabpanel" aria-labelledby="tab-backup" hidden></div>
   </section>
 </div>
 <template id="remote"><svg aria-hidden="true" viewBox="0 0 320 690">
@@ -402,12 +405,13 @@ $("retry").addEventListener("click", () => { token ? load() : submitKey(); });
 
 /* tabs */
 document.querySelectorAll("nav.tabs button").forEach((b) => b.addEventListener("click", () => selectTab(b.dataset.tab)));
-const TABS = ["pages", "intg", "global", "inputs", "bg"];
+const TABS = ["pages", "intg", "global", "inputs", "bg", "backup"];
 function selectTab(t) {
   tab = t;
   document.querySelectorAll("nav.tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === t)));
   for (const n of TABS) $("p-" + n).hidden = n !== t;
   /* on a phone not all of them are in sight */
+  if (t === "backup") loadBackup();
   const bar = document.querySelector("nav.tabs"), on = $("tab-" + t);
   bar.scrollLeft = on.offsetLeft - bar.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2;
 }
@@ -1112,6 +1116,91 @@ function pictureCard(p) {
       h("button", { class: "btn danger", type: "button", onclick: () => { confirmRemove.delete(key); mutate(key, () => api("DELETE", at), "Deleted"); } }, "Yes, delete"))
     : h("div", { class: "foot" }, h("button", { class: "btn danger", type: "button", onclick: () => { confirmRemove.add(key); again(); } }, "Delete")));
 }
+/* a backup: one file, locked on the remote with the user's password */
+const back = { now: null, canUndo: false, file: null, found: null, done: false, working: "" };
+const showBackup = () => renderPanel("backup");
+/* the answer itself: a saved backup is a file, and not JSON */
+async function backupCall(what, password, file) {
+  let res;
+  try { res = await fetch("/api/backup/" + what, { method: "POST", headers: { Authorization: "Bearer " + token, "X-Backup-Password": encodeURIComponent(password || "") }, body: file }); }
+  catch { throw new NetError(); }
+  if (res.status === 401) { signOut(); throw new ApiError("Signed out", 401); }
+  if (!res.ok) throw new ApiError((await res.json().catch(() => null))?.error || "Something went wrong (" + res.status + ")", res.status);
+  return res;
+}
+async function loadBackup() {
+  try { const all = await api("GET", "/api/backup/now"); back.now = all.counts; back.canUndo = all.can_undo; showBackup(); } catch {}
+}
+async function working(word, key, how) {
+  back.working = word; setErr(key, null); showBackup();
+  try { await how(); } catch (e) { setErr(key, e instanceof NetError ? "The remote did not answer. Is it awake?" : e.message); }
+  back.working = ""; showBackup();
+}
+function counts(there) {
+  return h("table", { class: "counts" },
+    there ? h("thead", {}, h("tr", {}, h("th", {}), h("th", { scope: "col" }, "Now"), h("th", { scope: "col" }, "In the file"))) : null,
+    h("tbody", {}, back.now.map((c, i) => h("tr", {}, h("th", { scope: "row" }, c.name), h("td", {}, String(c.count)), there ? h("td", {}, String(there[i].count)) : null))));
+}
+const passwordField = (id, label, fresh) => h("label", {}, label, h("input", { type: "password", id, autocomplete: fresh ? "new-password" : "off" }));
+function saveCard() {
+  const save = () => {
+    const password = $("bk-password").value;
+    if (password.length < 8) return setErr("bk:save", "The password needs at least 8 characters.");
+    if (password !== $("bk-again").value) return setErr("bk:save", "The two passwords are not the same.");
+    working("save", "bk:save", async () => {
+      const url = URL.createObjectURL(await (await backupCall("save", password)).blob()), d = new Date();
+      const day = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+      h("a", { href: url, download: "r3me-backup-" + day + ".r3me" }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      toast("Saved to your downloads");
+    });
+  };
+  return h("section", { class: "card", "aria-labelledby": "h-bk-save" },
+    h("div", { class: "card-head" }, h("h2", { id: "h-bk-save" }, "Save a backup")),
+    h("div", { class: "empty" }, "One file with all you have set up, logins too. Keep it on this device or wherever you like."),
+    back.now ? counts() : null,
+    h("div", { class: "lockup" }, passwordField("bk-password", "Password for the file", true), passwordField("bk-again", "The same again", true),
+      h("p", { class: "warn" }, "Keep the password. Without it nobody can open the file, not even you.")),
+    errBox("bk:save", "pad"),
+    h("div", { class: "foot" }, h("button", { class: "btn primary", id: "bk-save", type: "button", disabled: !!back.working, onclick: save }, back.working === "save" ? "Locking it…" : "Save")));
+}
+function bringCard() {
+  const file = h("input", { type: "file", id: "bk-file", hidden: true, "aria-label": "A backup", onchange: () => { if (file.files.length) { Object.assign(back, { file: file.files[0], found: null, done: false }); setErr("bk:back", null); showBackup(); } } });
+  const look = () => { const password = $("bk-open").value; working("look", "bk:back", async () => { back.found = { ...await (await backupCall("look", password, back.file)).json(), password }; back.now = back.found.now; }); };
+  const bring = () => working("bring", "bk:back", async () => {
+    setConfig(await (await backupCall("restore", back.found.password, back.file)).json());
+    Object.assign(back, { file: null, found: null, done: true, canUndo: true });
+    await loadBackup();
+  });
+  const choose = h("button", { class: "btn" + (back.file ? "" : " primary"), id: "bk-choose", type: "button", disabled: !!back.working, onclick: () => file.click() }, back.file ? "Another file" : "Choose the file");
+  const head = h("div", { class: "card-head" }, h("h2", { id: "h-bk-back" }, "Bring one back"), h("span", { class: "state" }, choose), file);
+  const body = !back.file ? [h("div", { class: "empty" }, "You see what is in the file before anything changes.")]
+    : !back.found ? [h("div", { class: "empty" }, back.file.name), h("div", { class: "lockup" }, passwordField("bk-open", "Its password")), errBox("bk:back", "pad"),
+      h("div", { class: "foot" }, h("button", { class: "btn primary", id: "bk-look", type: "button", disabled: !!back.working, onclick: look }, back.working === "look" ? "Opening it…" : "Open"))]
+    : [h("div", { class: "empty" }, "Saved on " + new Date(back.found.made * 1000).toLocaleString() + " with R3ME " + back.found.version + "."), counts(back.found.there), errBox("bk:back", "pad"),
+      h("div", { class: "foot" }, h("span", { class: "ask" }, "Nothing has changed yet."), h("button", { class: "btn primary", id: "bk-bring", type: "button", disabled: !!back.working, onclick: bring }, back.working === "bring" ? "Bringing it back…" : "Bring it back"))];
+  return h("section", { class: "card", "aria-labelledby": "h-bk-back" }, head, ...body);
+}
+/* after one was brought back: how the devices do, and the way back */
+function doneCard() {
+  if (!back.done && !back.canUndo) return null;
+  const away = cfg.integrations.filter((i) => i.status.health !== "up");
+  const undo = () => working("undo", "bk:undo", async () => { setConfig(await (await backupCall("undo")).json()); back.done = false; await loadBackup(); toast("As it was before"); });
+  return h("section", { class: "card", "aria-labelledby": "h-bk-done" },
+    h("div", { class: "card-head" }, h("h2", { id: "h-bk-done" }, back.done ? "Everything is back" : "The last one you brought back")),
+    back.done ? h("div", { class: "empty" }, cfg.integrations.length - away.length + " of " + cfg.integrations.length + " devices answer." + (away.length ? " Not yet: " + away.map((i) => i.name).join(", ") + "." : "")) : null,
+    errBox("bk:undo", "pad"),
+    h("div", { class: "foot" }, h("span", { class: "ask" }, "Undo leads back to what was there before."),
+      back.done ? h("button", { class: "btn", type: "button", onclick: () => { load(); } }, "Look again") : null,
+      h("button", { class: "btn", id: "bk-undo", type: "button", disabled: !!back.working, onclick: undo }, back.working === "undo" ? "Going back…" : "Undo")));
+}
+function renderBackup() {
+  /* what is typed stays while the cards are drawn anew */
+  const typed = ["bk-password", "bk-again", "bk-open"].map((id) => [id, $(id)?.value]);
+  $("p-backup").replaceChildren(...[doneCard(), saveCard(), bringCard()].filter(Boolean));
+  for (const [id, value] of typed) if (value && $(id)) $(id).value = value;
+}
+
 function renderBackgrounds() { $("p-bg").replaceChildren(addPictureCard(), ...cfg.backgrounds.pictures.map(pictureCard)); }
 
 /* pages of one's own */
@@ -1166,14 +1255,27 @@ function faceOf(t) {
   if (t.does === "gap") return [h("span", {}, "Room")];
   const look = isApp(t) && looks?.find((l) => l.name.toLowerCase() === (t.name || "").toLowerCase());
   const given = cfg.marks.flatMap((s) => s.marks).find((m) => m.id === t.mark), shows = t.shows || "logo";
-  if (shows === "logo" && !given && look?.logo) return [uploadedPicture("/api/app-logo/" + encodeURIComponent(look.name), { class: "word", alt: look.name })];
   const input = t.does === "input" && cfg.inputs.find((i) => i.id === t.input);
   const path = given?.path || (t.does === "lamp" ? "M9 21h6v-2H9zM12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z" : input ? markOf(input) : look?.path);
   const sign = shows === "name" ? null : h("div", { class: "sign", style: !given && look?.path ? "color:" + look.colour : null }, path ? svgIcon(path) : null);
   /* the icon its store shows, once the remote has it */
   if (sign && isApp(t) && !given) storeFile("app-icon/" + encodeURIComponent(t.target)).then((url) => { if (url) sign.replaceChildren(h("img", { class: "store", src: url, alt: "" })); else if (!path) sign.remove(); });
   else if (sign && !path) return [h("span", {}, t.name || "Button")];
-  return [sign, shows === "icon" && (path || isApp(t)) ? null : h("span", {}, t.name || "Button")];
+  const name = shows === "icon" && (path || isApp(t)) ? null : h("span", {}, t.name || "Button");
+  /* its logo in place of both, or of the sign alone where that does not say the name */
+  if (shows === "logo" && !given && isApp(t) && sign) logoOf(t).then(([logo, says]) => { if (logo) { sign.replaceWith(logo); if (says) name?.remove(); } });
+  return [sign, name];
+}
+/* the logo of an app, as large as any other for the eye, and whether it says the name */
+async function logoOf(t) {
+  const url = await storeFile("app-logo/" + encodeURIComponent(t.target) + "?name=" + encodeURIComponent(t.name || ""));
+  const img = url && h("img", { class: "word", src: url, alt: t.name || "" });
+  if (!img || !await img.decode().then(() => true, () => false)) return [];
+  const shape = Math.max(.1, img.naturalWidth / img.naturalHeight), known = looks?.find((l) => l.name.toLowerCase() === (t.name || "").toLowerCase()), says = !!known?.says_name;
+  const [across, tall] = { small: [108, says ? 46 : 38], half: [158, says ? 50 : 42] }[t.size] || [236, says ? 56 : 50];
+  const high = Math.min(tall, across / shape, Math.sqrt(across * tall * .66 / shape));
+  img.style.setProperty("--h", high); img.style.setProperty("--w", high * shape);
+  return [img, says];
 }
 /* what the remote has fetched of an app */
 const storeFiles = new Map();
@@ -1192,8 +1294,6 @@ function tileButton(t, i) {
   const colour = cfg.swatches.find((s) => s.id === t.colour)?.hex;
   const b = h("button", { type: "button", id: "tile-" + i, class: ["tile", t.size, t.does, colour && "coloured"].filter(Boolean).join(" "), style: colour ? "--c:" + colour : null, "aria-pressed": String(i === pickedTile), "aria-label": t.name || { volume: "Volume", gap: "Room" }[t.does] || "Button",
     onclick: () => { if (!dragged) pickTile(i === pickedTile ? null : i); } }, faceOf(t));
-  if (isApp(t) && t.size !== "small" && !t.mark && !colour && (t.shows || "logo") === "logo")
-    storeFile("app-picture/" + encodeURIComponent(t.target) + "?name=" + encodeURIComponent(t.name)).then((url) => { if (url) { b.classList.add("pic"); b.style.setProperty("--pic", "url(" + url + ")"); b.replaceChildren(); } });
   canDrag(b, () => ({ tile: t, from: i }));
   return b;
 }
@@ -1390,7 +1490,7 @@ function renderPanel(name) {
   if (pressed || typing) { due.add(name); return; }
   const y = scrollY, ae = document.activeElement, aid = ae && ae.id;
   const start = ae && ae.selectionStart, end = ae && ae.selectionEnd;
-  ({ pages: renderPages, intg: renderIntegrations, global: renderGlobal, inputs: renderInputs, bg: renderBackgrounds })[name]();
+  ({ pages: renderPages, intg: renderIntegrations, global: renderGlobal, inputs: renderInputs, bg: renderBackgrounds, backup: renderBackup })[name]();
   if (aid) { const el = document.getElementById(aid); if (el && el !== ae) { el.focus({ preventScroll: true }); try { el.setSelectionRange(start, end); } catch {} } }
   scrollTo(0, y);
 }

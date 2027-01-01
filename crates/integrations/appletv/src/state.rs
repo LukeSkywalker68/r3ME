@@ -1,5 +1,6 @@
 use crate::playing::Playing;
 use crate::protocol::Attention;
+use crate::text::Field;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Link {
@@ -21,6 +22,7 @@ pub struct TvState {
     pub playing: Option<Playing>,
     /// It has said what plays. Until then, that nothing does is not known.
     pub told: bool,
+    pub field: Option<Field>,
 }
 
 impl TvState {

@@ -29,9 +29,11 @@ export enum MenuItem {
     home-screen,
     opens-on,
     apps,
+    typing,
     backgrounds,
     language,
     system,
+    backup,
     lab,
 }
 
@@ -88,6 +90,9 @@ export enum PageId {
     // The look of Now Playing, and that of the pinned apps.
     look,
     apps-look,
+    // How text gets to the TV from here.
+    typing,
+    backup,
     // The user's own pictures: the pages that can have one, and the choice for one of them.
     backgrounds,
     background,
@@ -291,6 +296,8 @@ export enum KbPurpose {
     // The code a device shows to pair with it.
     code,
     time-server,
+    // For a text field on the TV, as it is typed.
+    tv,
 }
 
 // What the keyboard is typing: picks its quick keys, its extra key, masking and its action key.
@@ -406,7 +413,7 @@ export struct OwnPicture {
 }
 
 // An input's own screen, and the pages beside it.
-export enum Side { screen, library, apps }
+export enum Side { screen, library, favourites, apps }
 
 // An app pinned for a TV box. While the icon its store shows is not there, its logo stands for it, or else its name.
 export struct PinnedApp {
@@ -414,10 +421,9 @@ export struct PinnedApp {
     picture: image,
     mark: string,
     tint: color,
-    // Its logo with the name written out; empty while there is none.
-    wide: image,
-    // The picture its maker drew for the Apple TV, 5 to 3 for every app; empty while there is none.
-    tv: image,
+    // Its logo with nothing behind it, and whether that says the name; empty while there is none.
+    logo: image,
+    says-name: bool,
     // On the home screen: the box it opens on, where there are several.
     place: string,
 }

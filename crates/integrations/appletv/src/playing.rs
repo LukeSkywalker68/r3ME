@@ -73,7 +73,7 @@ fn seconds(value: f64) -> Duration {
 }
 
 /// Follows a reference into the archive's objects. Reference 0 is `$null`: the field was not sent.
-fn resolve<'a>(objects: &'a [Plist], value: &'a Plist) -> Option<&'a Plist> {
+pub(crate) fn resolve<'a>(objects: &'a [Plist], value: &'a Plist) -> Option<&'a Plist> {
     match value {
         Plist::Uid(0) => None,
         Plist::Uid(index) => objects.get(usize::try_from(*index).ok()?),

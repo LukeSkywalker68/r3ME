@@ -187,6 +187,7 @@ pub(crate) fn pages(host: &Host, input: Option<&Input>) -> Pages {
     let pinned = |p: &host::Pin| PinnedApp { target: p.target.clone(), name: p.name.clone() };
     Pages {
         library: host.library(input).map(|(id, _)| owner(id)),
+        favourites: host.library(input).is_some_and(|(id, _)| host.keeps_channels(id)),
         apps: host.has_apps(&on).then(|| host.modules().pins(&on).iter().map(pinned).collect()),
         on: host.name_of(&on),
         own,

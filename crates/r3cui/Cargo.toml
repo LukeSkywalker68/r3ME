@@ -58,6 +58,8 @@ regex = "1"
 semver = "1"
 sha2 = "0.10"
 getrandom = "0.2"
+# Locks the backup. Already built for the remote's own pairings.
+ring = "0.17"
 r3ctl = { path = "../r3ctl", default-features = false }
 futures-util.workspace = true
 tokio-tungstenite.workspace = true

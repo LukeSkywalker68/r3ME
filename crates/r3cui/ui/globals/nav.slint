@@ -1,5 +1,6 @@
 import { Capture, Dest, Haptic, InputKind, JoinState, KbPurpose, MenuItem, NavKey, PageId, PowerSetting, ShareState, UpdateState } from "../types.slint";
 import { Backgrounds } from "backgrounds.slint";
+import { Backup } from "backup.slint";
 import { Cfg } from "cfg.slint";
 import { Clock } from "clock.slint";
 import { Control } from "control.slint";
@@ -17,6 +18,7 @@ import { Software } from "software.slint";
 import { Statistics } from "statistics.slint";
 import { Tiles } from "tiles.slint";
 import { Tracks } from "tracks.slint";
+import { Typing } from "typing.slint";
 import { Wifi } from "wifi.slint";
 import { Lang } from "lang.slint";
 import { PowerSaving } from "power-saving.slint";
@@ -27,6 +29,8 @@ export global Nav {
     // The home screen as the remote opens on it. No tile has the ring, and the keys are the TV's, as they are on Now Playing;
     // a finger picks the tiles. Holding Home puts the ring on one, and then the keys move that.
     out property <bool> at-rest: Nav.page == PageId.inputs && Nav.focus < 0;
+    // The keyboard is open for the TV. That is typed on by touch, and all keys but Back are the TV's still.
+    out property <bool> types-there: Nav.page == PageId.keyboard && Kb.purpose == KbPurpose.tv;
     // Where the menu and its like lead back to: Now Playing, or the home screen at rest.
     property <PageId> under: PageId.home;
     // The cards are only a list to pick from: nothing on them leads to Now Playing.
@@ -47,7 +51,7 @@ export global Nav {
     out property <bool> holds-in-settings: false;
     // The stage's pages are not Settings; the menu and everything under it are.
     pure function in-settings() -> bool {
-        Nav.page != PageId.home && Nav.page != PageId.inputs && Nav.page != PageId.aircon && Nav.page != PageId.lights && Nav.page != PageId.lamp && Nav.page != PageId.tracks
+        Nav.page != PageId.home && Nav.page != PageId.inputs && Nav.page != PageId.aircon && Nav.page != PageId.lights && Nav.page != PageId.lamp && Nav.page != PageId.tracks && !Nav.types-there
     }
     pure public function holds-run() -> bool {
         Nav.holds-in-settings || !Nav.in-settings()
@@ -214,6 +218,12 @@ export global Nav {
         if (p == PageId.apps-look && !Prefs.apps-looks-from-stage) {
             return { page: PageId.menu, focus: Menu.row(MenuItem.apps) };
         }
+        if (p == PageId.backup) {
+            return { page: PageId.menu, focus: Menu.row(MenuItem.backup) };
+        }
+        if (p == PageId.typing) {
+            return { page: PageId.menu, focus: Menu.row(MenuItem.typing) };
+        }
         if (p == PageId.backgrounds) {
             return { page: PageId.menu, focus: Menu.row(MenuItem.backgrounds) };
         }
@@ -227,7 +237,7 @@ export global Nav {
             return { page: PageId.system, focus: Software.firmware-row };
         }
         if (p == PageId.configurator) {
-            return Configurator.opened-from == PageId.background ? { page: PageId.background, focus: Backgrounds.tiles - 1 } : { page: PageId.system, focus: Software.control-row };
+            return Configurator.opened-from == PageId.backup ? { page: PageId.backup, focus: 0 } : Configurator.opened-from == PageId.background ? { page: PageId.background, focus: Backgrounds.tiles - 1 } : { page: PageId.system, focus: Software.control-row };
         }
         if (p == PageId.web-config) {
             return { page: PageId.system, focus: Software.web-row };
@@ -268,6 +278,9 @@ export global Nav {
             }
         } else if (Nav.page == PageId.integrations) {
             Cfg.back();
+        } else if (Nav.types-there) {
+            Typing.ended();
+            Nav.leave();
         } else if (Nav.page == PageId.keyboard && Kb.purpose == KbPurpose.time-server) {
             Nav.go(PageId.time, Clock.server-row);
         } else if (Nav.page == PageId.keyboard && Kb.purpose != KbPurpose.wifi-password) {
@@ -304,6 +317,8 @@ export global Nav {
             : Nav.page == PageId.language ? Lang.rows.length
             : Nav.page == PageId.look ? Prefs.looks.length
             : Nav.page == PageId.apps-look ? Prefs.apps-looks.length
+            : Nav.page == PageId.backup ? (Backup.can-undo ? 2 : 1)
+            : Nav.page == PageId.typing ? (Typing.has-earlier ? Typing.forget-row : Typing.earlier-row) + 1
             : Nav.page == PageId.backgrounds ? Backgrounds.for-all + 1
             : Nav.page == PageId.background ? Backgrounds.tiles
             : Nav.page == PageId.power-choice ? PowerSaving.choices(PowerSaving.setting).rows.length
@@ -406,6 +421,8 @@ export global Nav {
         } else if (i == Menu.row(MenuItem.apps)) {
             Prefs.apps-looks-from-stage = false;
             Nav.go(PageId.apps-look, Prefs.apps-look-row);
+        } else if (i == Menu.row(MenuItem.typing)) {
+            Nav.go(PageId.typing, Prefs.types-itself ? Typing.itself-row : Typing.button-row);
         } else if (i == Menu.row(MenuItem.backgrounds)) {
             Nav.go(PageId.backgrounds, 0);
         } else if (i == Menu.row(MenuItem.language)) {
@@ -413,6 +430,9 @@ export global Nav {
         } else if (i == Menu.row(MenuItem.system)) {
             Software.opened();
             Nav.go(PageId.system, 0);
+        } else if (i == Menu.row(MenuItem.backup)) {
+            Backup.opened();
+            Nav.go(PageId.backup, 0);
         } else if (i == Menu.row(MenuItem.lab)) {
             Nav.go(PageId.feedback-lab, 0);
         }
@@ -645,6 +665,28 @@ export global Nav {
             Fx.haptic(Haptic.select);
             Nav.focus = i;
             Prefs.pick-apps-look(i);
+        } else if (Nav.page == PageId.backup) {
+            if (i == 0) {
+                Configurator.opened-from = PageId.backup;
+                Nav.go(PageId.configurator, 0);
+            } else {
+                Fx.haptic(Haptic.select);
+                Nav.focus = 0;
+                Backup.undo();
+            }
+        } else if (Nav.page == PageId.typing) {
+            Fx.haptic(Haptic.select);
+            if (i == Typing.forget-row) {
+                Typing.forget();
+                Nav.focus = Typing.earlier-row;
+            } else {
+                if (i == Typing.earlier-row) {
+                    Prefs.keeps-searches = !Prefs.keeps-searches;
+                } else {
+                    Prefs.types-itself = i == Typing.itself-row;
+                }
+                Prefs.toggled();
+            }
         } else if (Nav.page == PageId.backgrounds) {
             Backgrounds.picking = i;
             Nav.go(PageId.background, max(0, Backgrounds.current(i)));

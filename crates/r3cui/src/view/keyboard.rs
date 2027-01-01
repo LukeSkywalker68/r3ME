@@ -6,6 +6,8 @@ use crate::{InputKind, KeyStyle, NavKey};
 
 const DIGITS: &str = "1234567890";
 const LETTERS: [&str; 3] = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
+/// What the languages of Europe have besides, in place of the digits and the letters.
+const ACCENTS: [&str; 4] = ["àáâäãåæçßñ", "èéêëìíîïœÿ", "òóôöõøùúû", "ü¡¿€£°·"];
 const SYMBOLS: [&str; 3] = ["@#$%&*-_/=", "!?.,:;'\"+", "()[]{}~"];
 /// Layout is in columns, one letter key wide each; ten across the screen.
 const COLS: f32 = 10.0;
@@ -46,17 +48,10 @@ impl Scheme {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Quick {
     Insert(&'static str),
+    /// A search from before, by its place: all of the text becomes that.
+    Earlier(usize),
     /// Replaces the address's scheme when it has one, else goes at the start.
     Scheme(Scheme),
-}
-
-impl Quick {
-    fn label(self) -> &'static str {
-        match self {
-            Quick::Insert(s) => s,
-            Quick::Scheme(s) => s.prefix(),
-        }
-    }
 }
 
 const PASSWORD_QUICK: [Quick; 6] =
@@ -99,6 +94,7 @@ pub enum Action {
     Next,
     Save,
     Pair,
+    Search,
 }
 
 impl Action {
@@ -109,6 +105,7 @@ impl Action {
             Action::Next => i18n::tr("Next"),
             Action::Save => i18n::tr("Save"),
             Action::Pair => i18n::tr("Pair"),
+            Action::Search => i18n::tr("Search"),
         }
     }
 
@@ -155,6 +152,7 @@ enum Slot {
     Char(char),
     Shift,
     Mode,
+    Accents,
     Space,
     Delete,
     Action,
@@ -174,6 +172,11 @@ pub struct Keyboard {
     text: String,
     shift: bool,
     symbols: bool,
+    accents: bool,
+    /// The key for the accents is there, in place of the extra one.
+    has_accents: bool,
+    /// Searches from before.
+    earlier: Vec<String>,
     reveal: bool,
     focus: (usize, usize),
     /// The column up and down aim for, kept from the last sideways move so a key and the one above it swap places.
@@ -192,6 +195,12 @@ impl Default for Keyboard {
     }
 }
 
+/// What has no capital of one letter stays as it is.
+fn upper(c: char) -> String {
+    let big = c.to_uppercase();
+    if big.len() == 1 { big.collect() } else { c.into() }
+}
+
 fn key(slot: Slot, x: f32, w: f32) -> Key {
     Key { slot, x, w }
 }
@@ -207,6 +216,9 @@ impl Keyboard {
             text: String::new(),
             shift: false,
             symbols: false,
+            accents: false,
+            has_accents: false,
+            earlier: Vec::new(),
             reveal: false,
             focus: (0, 0),
             want: 0.0,
@@ -233,6 +245,8 @@ impl Keyboard {
         self.text = text.chars().take(MAX_LEN).collect();
         self.shift = false;
         self.symbols = false;
+        (self.accents, self.has_accents) = (false, false);
+        self.earlier = Vec::new();
         self.reveal = false;
         self.min_len = min_len;
         self.action = action;
@@ -241,12 +255,26 @@ impl Keyboard {
         self.at(&rows, self.lead() + HOME.0, HOME.1);
     }
 
+    /// Ready for a text field on the TV, which has this in it, with searches from before to take again.
+    pub fn start_there(&mut self, kind: InputKind, action: Action, text: &str, earlier: Vec<String>) {
+        self.start(kind, 0, action, text);
+        // All of it is sent with each letter: what was cut off here would be gone there.
+        (self.text, self.max_len) = (text.into(), usize::MAX);
+        (self.has_accents, self.earlier) = (true, earlier);
+        let rows = self.rows();
+        self.at(&rows, self.lead() + HOME.0, HOME.1);
+    }
+
+    /// The text was made this on the TV.
+    pub fn set_text(&mut self, text: &str) {
+        self.text = text.into();
+    }
+
     fn at(&mut self, rows: &[Vec<Key>], r: usize, c: usize) {
         self.focus = (r, c);
         self.want = rows[r][c].x + rows[r][c].w / 2.0;
     }
 
-    #[cfg(test)]
     pub fn text(&self) -> &str {
         &self.text
     }
@@ -278,11 +306,23 @@ impl Keyboard {
 
     /// Rows above the grid: the eye, then the quick keys.
     fn lead(&self) -> usize {
-        usize::from(self.has_eye()) + usize::from(!quick_keys(self.kind).is_empty())
+        usize::from(self.has_eye()) + usize::from(!self.quick_keys().is_empty())
+    }
+
+    fn quick_keys(&self) -> Vec<Quick> {
+        if self.has_accents { (0..self.earlier.len()).map(Quick::Earlier).collect() } else { quick_keys(self.kind).to_vec() }
+    }
+
+    fn quick_label(&self, q: Quick) -> String {
+        match q {
+            Quick::Insert(s) => s.into(),
+            Quick::Scheme(s) => s.prefix().into(),
+            Quick::Earlier(at) => self.earlier.get(at).cloned().unwrap_or_default(),
+        }
     }
 
     fn strip_row(&self) -> Option<usize> {
-        (!quick_keys(self.kind).is_empty()).then(|| usize::from(self.has_eye()))
+        (!self.quick_keys().is_empty()).then(|| usize::from(self.has_eye()))
     }
 
     fn rows(&self) -> Vec<Vec<Key>> {
@@ -290,15 +330,16 @@ impl Keyboard {
         if self.has_eye() {
             rows.push(vec![key(Slot::Eye, COLS - 1.0, 1.0)]);
         }
-        let quick = quick_keys(self.kind);
+        let quick = self.quick_keys();
         if !quick.is_empty() {
             let w = COLS / quick.len() as f32;
             rows.push(quick.iter().enumerate().map(|(i, q)| key(Slot::Quick(*q), i as f32 * w, w)).collect());
         }
-        rows.push(run(DIGITS, 0.0).collect());
-        let set = if self.symbols { SYMBOLS } else { LETTERS };
-        rows.push(run(set[0], (COLS - set[0].len() as f32) / 2.0).collect());
-        rows.push(run(set[1], (COLS - set[1].len() as f32) / 2.0).collect());
+        rows.push(run(if self.accents { ACCENTS[0] } else { DIGITS }, 0.0).collect());
+        let set = if self.accents { [ACCENTS[1], ACCENTS[2], ACCENTS[3]] } else if self.symbols { SYMBOLS } else { LETTERS };
+        for row in &set[..2] {
+            rows.push(run(row, (COLS - row.chars().count() as f32) / 2.0).collect());
+        }
         let mut third = vec![key(Slot::Shift, 0.0, SIDE_W)];
         third.extend(run(set[2], SIDE_W));
         third.push(key(Slot::Delete, COLS - SIDE_W, SIDE_W));
@@ -306,7 +347,7 @@ impl Keyboard {
         rows.push(vec![
             key(Slot::Mode, 0.0, SIDE_W),
             key(Slot::Space, SPACE_AT, SPACE_W),
-            key(Slot::Char(extra_key(self.kind)), EXTRA_AT, SIDE_W),
+            key(if self.has_accents { Slot::Accents } else { Slot::Char(extra_key(self.kind)) }, EXTRA_AT, SIDE_W),
             key(Slot::Action, ACTION_AT, ACTION_W),
         ]);
         rows
@@ -314,13 +355,14 @@ impl Keyboard {
 
     fn label_of(&self, slot: Slot) -> String {
         match slot {
-            Slot::Char(c) if self.shift && !self.symbols => c.to_ascii_uppercase().to_string(),
+            Slot::Char(c) if self.shift && !self.symbols => upper(c),
             Slot::Char(c) => c.to_string(),
-            Slot::Mode => if self.symbols { "abc" } else { "123" }.to_string(),
+            Slot::Mode => if self.symbols { "abc" } else if self.has_accents { "?!#" } else { "123" }.to_string(),
+            Slot::Accents => if self.accents { "abc" } else { "é ñ" }.to_string(),
             Slot::Space => "space".to_string(),
             Slot::Action if self.ready() => self.action.label().to_string(),
             Slot::Action => format!("{} more", self.min_len - self.len()),
-            Slot::Quick(q) => q.label().to_string(),
+            Slot::Quick(q) => self.quick_label(q),
             Slot::Shift | Slot::Delete | Slot::Eye => String::new(),
         }
     }
@@ -333,7 +375,7 @@ impl Keyboard {
                 let (kind, style) = match k.slot {
                     Slot::Char(_) => (Kind::Char, KeyStyle::Char),
                     Slot::Shift => (Kind::Shift, if self.shift && !self.symbols { KeyStyle::ActionOn } else { KeyStyle::Action }),
-                    Slot::Mode => (Kind::Mode, KeyStyle::Action),
+                    Slot::Mode | Slot::Accents => (Kind::Mode, KeyStyle::Action),
                     Slot::Space => (Kind::Space, KeyStyle::Action),
                     Slot::Delete => (Kind::Delete, KeyStyle::Action),
                     Slot::Action => (Kind::Action, if self.ready() { KeyStyle::JoinReady } else { KeyStyle::JoinDim }),
@@ -348,7 +390,7 @@ impl Keyboard {
     /// The quick keys with whether each has the focus.
     pub fn quick(&self) -> Vec<(String, bool)> {
         let Some(row) = self.strip_row() else { return Vec::new() };
-        quick_keys(self.kind).iter().enumerate().map(|(i, q)| (q.label().to_string(), self.focus == (row, i))).collect()
+        self.quick_keys().into_iter().enumerate().map(|(i, q)| (self.quick_label(q), self.focus == (row, i))).collect()
     }
 
     pub fn eye_focused(&self) -> bool {
@@ -390,10 +432,10 @@ impl Keyboard {
 
     pub fn tap_quick(&mut self, index: usize) -> Outcome {
         let Some(row) = self.strip_row() else { return Outcome::Stay };
-        let Some(q) = quick_keys(self.kind).get(index) else { return Outcome::Stay };
+        let Some(q) = self.quick_keys().get(index).copied() else { return Outcome::Stay };
         let rows = self.rows();
         self.at(&rows, row, index);
-        self.press(Slot::Quick(*q))
+        self.press(Slot::Quick(q))
     }
 
     /// Back at what was typed to mend it: the focus goes to Delete.
@@ -434,13 +476,14 @@ impl Keyboard {
     fn press(&mut self, slot: Slot) -> Outcome {
         match slot {
             Slot::Char(c) => {
-                self.push_str(&if self.shift && !self.symbols { c.to_ascii_uppercase() } else { c }.to_string());
+                self.push_str(&if self.shift && !self.symbols { upper(c) } else { c.to_string() });
                 self.shift = false;
             }
             Slot::Space => self.push_str(" "),
             Slot::Shift => self.shift = !self.shift && !self.symbols,
+            Slot::Accents => (self.accents, self.symbols) = (!self.accents, false),
             Slot::Mode => {
-                self.symbols = !self.symbols;
+                (self.symbols, self.accents) = (!self.symbols, false);
                 self.shift = false;
                 let rows = self.rows();
                 self.at(&rows, self.lead() + BOTTOM_ROW, 0);
@@ -450,6 +493,7 @@ impl Keyboard {
             }
             Slot::Eye => self.reveal = !self.reveal,
             Slot::Quick(Quick::Insert(s)) => self.push_str(s),
+            Slot::Quick(Quick::Earlier(at)) => self.text = self.earlier.get(at).cloned().unwrap_or_default(),
             Slot::Quick(Quick::Scheme(scheme)) => self.set_scheme(scheme),
             Slot::Action if self.ready() => return Outcome::Done(self.text.clone()),
             Slot::Action => {}
@@ -538,6 +582,33 @@ mod tests {
         assert_eq!(action(InputKind::Url).as_deref(), Some("Done"));
         assert_eq!(action(InputKind::Email).as_deref(), Some("Next"));
         assert_eq!(action(InputKind::Text).as_deref(), Some("Save"));
+    }
+
+    #[test]
+    fn for_the_tv_it_has_accents_and_the_searches_from_before() {
+        let mut kb = Keyboard::new();
+        kb.start_there(InputKind::Text, Action::Search, "am", vec!["Up".into(), "Dune".into()]);
+        for label in ["é ñ", "é", "abc", "l"] {
+            type_label(&mut kb, label);
+        }
+        let shift = kb.cells().iter().position(|c| c.kind == Kind::Shift).unwrap();
+        type_label(&mut kb, "é ñ");
+        kb.tap(shift);
+        for label in ["Ñ", "ß"] {
+            type_label(&mut kb, label);
+        }
+        assert_eq!(kb.text(), "amélÑß");
+        let cells = kb.cells();
+        assert!(cells.iter().all(|c| c.x >= 0.0 && c.x + c.w <= COLS) && cells.len() == 10 + 10 + 9 + 9 + 4, "all of them are on the screen");
+        type_label(&mut kb, "?!#");
+        type_label(&mut kb, "@");
+        assert_eq!(kb.text(), "amélÑß@");
+        assert_eq!(kb.cells().len(), 10 + 10 + 9 + 9 + 4);
+        assert_eq!(kb.quick().into_iter().map(|(label, _)| label).collect::<Vec<_>>(), ["Up", "Dune"]);
+        kb.tap_quick(1);
+        assert_eq!((kb.text(), kb.cells().last().map(|c| c.label.clone()).as_deref()), ("Dune", Some("Search")));
+        kb.start(InputKind::Text, 0, Action::Save, "");
+        assert!(kb.quick().is_empty() && kb.cells().iter().all(|c| c.label != "é ñ"), "nowhere else");
     }
 
     #[test]

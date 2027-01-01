@@ -1,0 +1,21 @@
+// Typing on the TV box from here: into the text field that has the focus there, or as a keyboard would.
+export global Typing {
+    // That field, by a number of its own; 0 for none.
+    in property <int> field;
+    // Without one, letters still get there.
+    in property <bool> blind;
+    // Which field the keyboard here is open for, 0 for none of them.
+    in-out property <int> open-for;
+    // There are searches from before to offer.
+    in property <bool> has-earlier;
+    // The keyboard is to open; it has gone; and the searches from before are to be forgotten.
+    callback open();
+    callback ended();
+    callback forget();
+
+    // The rows of the Typing page.
+    out property <int> itself-row: 0;
+    out property <int> button-row: 1;
+    out property <int> earlier-row: 2;
+    out property <int> forget-row: 3;
+}

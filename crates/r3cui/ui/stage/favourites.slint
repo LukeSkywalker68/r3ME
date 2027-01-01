@@ -1,0 +1,121 @@
+import { Backgrounds } from "../globals/backgrounds.slint";
+import { Fx } from "../globals/fx.slint";
+import { Pages } from "../globals/pages.slint";
+import { Theme, Layout, Motion, Type } from "../theme.slint";
+import { BackgroundOf, Haptic, LibItem } from "../types.slint";
+import { BehindPage } from "../widgets/behind-page.slint";
+import { Glass } from "../widgets/glass.slint";
+import { AppLogo } from "apps-list.slint";
+import { PageHeading } from "page-heading.slint";
+import { PlaceTouch } from "place-touch.slint";
+
+// A channel the user keeps: its logo as large as there is room, its name, and how far what is on has got.
+component FavouriteTile inherits Rectangle {
+    in property <LibItem> channel;
+    callback tapped();
+    callback held();
+    property <bool> has-logo: root.channel.poster.width > 0;
+    Glass {
+        border-radius: 26px;
+        on: root.channel.on;
+        border-color: root.channel.on ? Theme.accent : Theme.glass-edge;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        transform-scale: touch.pressed ? 0.96 : 1;
+        animate transform-scale { duration: Motion.fade; easing: ease-out; }
+        if root.has-logo: AppLogo {
+            x: (parent.width - self.width) / 2;
+            y: 12px + (72px - self.height) / 2;
+            across: 180px;
+            tall: 72px;
+            source: root.channel.poster;
+        }
+        Text {
+            x: 14px;
+            y: root.has-logo ? 88px : 14px;
+            width: parent.width - 28px;
+            height: root.has-logo ? 26px : 96px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            wrap: root.has-logo ? no-wrap : word-wrap;
+            overflow: elide;
+            text: root.channel.title;
+            font-size: root.has-logo ? 17px : 22px;
+            font-weight: 500;
+            color: Theme.text;
+        }
+        if root.channel.meta != "": Rectangle {
+            x: 20px;
+            y: parent.height - 18px;
+            width: parent.width - 40px;
+            height: 4px;
+            border-radius: 2px;
+            background: Theme.track;
+            Rectangle { x: 0; width: parent.width * clamp(root.channel.progress, 0, 1); border-radius: 2px; background: root.channel.on ? Theme.accent : Theme.t2; }
+        }
+    }
+    touch := PlaceTouch {
+        tapped => { root.tapped(); }
+        held => { root.held(); }
+    }
+}
+
+// The channels the user keeps, from all groups of the list, two to a row.
+export component FavouritesPage inherits Rectangle {
+    width: Layout.screen-w;
+    height: Layout.screen-h;
+    background: Theme.bg;
+    property <bool> pictured: Backgrounds.has(BackgroundOf.library);
+    property <length> across: (self.width - 40px + 12px) / 2;
+    property <length> down: 150px;
+    property <length> whole: ceil(Pages.favourites.length / 2) * root.down;
+    if root.pictured: BehindPage {
+        behind: Backgrounds.of(BackgroundOf.library);
+    }
+    Flickable {
+        y: 136px;
+        width: root.width;
+        height: root.height - self.y - 30px;
+        content-height: max(root.whole, self.height);
+        interactive: root.whole > self.height;
+        for channel[i] in Pages.favourites: FavouriteTile {
+            x: 20px + mod(i, 2) * root.across;
+            y: floor(i / 2) * root.down;
+            width: root.across - 12px;
+            height: root.down - 12px;
+            channel: channel;
+            tapped => {
+                Fx.haptic(Haptic.select);
+                Pages.open-favourite(i);
+            }
+            held => {
+                Fx.haptic(Haptic.home-hold);
+                Pages.hold-favourite(i);
+            }
+        }
+    }
+    PageHeading {
+        title: @tr("Favourites");
+        about: Pages.favourites.length;
+        pictured: root.pictured;
+    }
+    // Such as which group is to be opened first.
+    if Pages.notice != "": Rectangle {
+        x: 20px;
+        y: root.height - self.height - 34px;
+        width: root.width - 40px;
+        height: said.preferred-height + 32px;
+        border-radius: 22px;
+        background: Theme.text;
+        said := Text {
+            x: 20px;
+            width: parent.width - 40px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            text: Pages.notice;
+            font-size: Type.small;
+            font-weight: 500;
+            color: #0B0C0D;
+        }
+    }
+}

@@ -9,7 +9,9 @@ import { Pages } from "../globals/pages.slint";
 import { Playback } from "../globals/playback.slint";
 import { Prefs } from "../globals/prefs.slint";
 import { Tracks } from "../globals/tracks.slint";
+import { Typing } from "../globals/typing.slint";
 import { BackgroundOf, PageId, Picker } from "../types.slint";
+import { TypeButton } from "../widgets/type-button.slint";
 import { PlayingScreen } from "playing-screen.slint";
 
 export component PlayingView inherits PlayingScreen {
@@ -69,5 +71,10 @@ export component PlayingView inherits PlayingScreen {
         Tracks.picker = Picker.audio;
         Nav.go(PageId.tracks, 0);
         Tracks.open(Picker.audio);
+    }
+    // The TV asks for text while something plays here, as music does.
+    if Typing.field != 0: TypeButton {
+        x: (parent.width - self.width) / 2;
+        y: 84px;
     }
 }

@@ -13,7 +13,7 @@ use r3cui_sdk::spot::Spot;
 use r3cui_sdk::DriverEntry;
 use shelf::http::Error;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::{mpsc, watch};
 
@@ -87,12 +87,43 @@ const WHOLE_AGAIN: Duration = Duration::from_secs(1800);
 /// Where Left and Right go in the list.
 const LEAP: usize = 6;
 
+/// What a channel is kept as: its group and its name, as its number may change with the list.
+pub const CHANNEL: &str = "channel.";
+const BETWEEN: char = '\u{1f}';
+
+fn target_of(group: &str, name: &str) -> String {
+    format!("{CHANNEL}{group}{BETWEEN}{name}")
+}
+
+/// A channel the user keeps.
+#[derive(Debug, Clone, PartialEq)]
+struct Favourite {
+    target: String,
+    group: String,
+    name: String,
+}
+
+impl Favourite {
+    fn read(target: &str) -> Option<Self> {
+        let (group, name) = target.strip_prefix(CHANNEL)?.split_once(BETWEEN)?;
+        Some(Self { target: target.into(), group: group.into(), name: name.into() })
+    }
+}
+
+/// What is done with those.
+enum Kept {
+    These(Vec<Favourite>),
+    /// The user wants to go to this one.
+    Go(Favourite),
+}
+
 pub struct LiveTv {
     status: watch::Receiver<Status>,
     remote: mpsc::UnboundedSender<RemoteKey>,
     ui: UiPort,
     groups: watch::Receiver<Vec<String>>,
     last: watch::Receiver<Paired>,
+    kept: mpsc::UnboundedSender<Kept>,
     links: Arc<Mutex<Option<Arc<dyn Links>>>>,
     /// Told when the boxes are handed over.
     linked: watch::Sender<u64>,
@@ -115,13 +146,14 @@ impl LiveTv {
         let (last_tx, last) = watch::channel(Vec::new());
         let links = Arc::<Mutex<Option<Arc<dyn Links>>>>::default();
         let (linked, news) = watch::channel(0);
+        let (kept, favourites) = mpsc::unbounded_channel();
         if let Some(setup) = setup {
             let (done, answers) = mpsc::unbounded_channel();
             let follows = setup.group.is_none();
-            let brain = Brain { follows, last: last_tx, said: None, sought: None, sure: None, stranger: None, sent: None, reading_guide: false, guide_id: 0, source: Source::new(setup), links: links.clone(), done, stage, status: status_tx, groups: groups_tx, country: entry.text(field::COUNTRY).filter(|c| !c.is_empty()), own_logos: entry.flag(field::OWN_LOGOS), logos: Vec::new(), search: None, list: None, list_id: 0, revision: 0, read_at: None, again: None, tries: 0, guide: Guide::default(), asked: HashMap::new(), asking: 0, guide_at: None, shown: false, browse: false, looks: false, look: None, on: None, known: None, is_iptvx: false, used: None, focus: 0, moved: false, way: Way::default(), notice: None };
-            tokio::spawn(brain.run(keys, intents, answers, news));
+            let brain = Brain { kept: Vec::new(), kept_id: 0, kept_at: Default::default(), kept_logos: Vec::new(), kept_search: None, follows, last: last_tx, said: None, sought: None, sure: None, stranger: None, sent: None, reading_guide: false, guide_id: 0, source: Source::new(setup), links: links.clone(), done, stage, status: status_tx, groups: groups_tx, country: entry.text(field::COUNTRY).filter(|c| !c.is_empty()), own_logos: entry.flag(field::OWN_LOGOS), logos: Vec::new(), search: None, list: None, list_id: 0, revision: 0, read_at: None, again: None, tries: 0, guide: Guide::default(), asked: HashMap::new(), asking: 0, guide_at: None, shown: false, browse: false, looks: false, look: None, on: None, known: None, is_iptvx: false, used: None, focus: 0, moved: false, way: Way::default(), notice: None };
+            tokio::spawn(brain.run(keys, intents, answers, favourites, news));
         }
-        Self { status, remote, ui, groups, last, links, linked }
+        Self { status, remote, ui, groups, last, kept, links, linked }
     }
 }
 
@@ -145,6 +177,22 @@ impl Driver for LiveTv {
     /// Not a credential, but kept the same way: the group to begin with.
     fn renewed(&self) -> Option<watch::Receiver<Paired>> {
         Some(self.last.clone())
+    }
+
+    fn keep(&self, favourites: Vec<Target>) {
+        let _ = self.kept.send(Kept::These(favourites.iter().filter_map(|t| Favourite::read(&t.id)).collect()));
+    }
+
+    /// Goes to a channel the user keeps.
+    fn activate(&self, target: &str) -> Option<ActivatePort> {
+        let (to, kept) = (Favourite::read(target)?, self.kept.clone());
+        let (port, mut pressed) = mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            while let Some(Activate) = pressed.recv().await {
+                let _ = kept.send(Kept::Go(to.clone()));
+            }
+        });
+        Some(port)
     }
 
     fn links(&self, boxes: Arc<dyn Links>) {
@@ -177,6 +225,8 @@ enum Done {
     Programmes(u64, String, Result<Vec<Programme>, Error>),
     /// The logos found for the channels of the list with this id.
     Logos(u64, Vec<Option<Logo>>),
+    /// The same for those the user keeps, by the id they had then.
+    KeptLogos(u64, Vec<Option<Logo>>),
     /// The logos found for what the app said it plays, by these two names.
     Stranger(Names, Vec<Option<Logo>>),
     /// How the order with this number went.
@@ -218,6 +268,13 @@ struct Stranger {
 
 struct Brain {
     source: Source,
+    /// The channels the user keeps, and the logos found for them.
+    kept: Vec<Favourite>,
+    kept_id: u64,
+    /// Where they are in the list, and which list that was.
+    kept_at: (Weak<Channels>, Vec<Option<(usize, usize)>>),
+    kept_logos: Vec<Option<Logo>>,
+    kept_search: Option<Search>,
     /// The user picked no group: the list goes to the one the TV app has open, as far as what that plays tells.
     follows: bool,
     /// The group that was open last, to be kept.
@@ -334,7 +391,7 @@ fn share(p: &Programme, now: Time) -> f32 {
 }
 
 impl Brain {
-    async fn run(mut self, mut keys: mpsc::UnboundedReceiver<RemoteKey>, mut intents: mpsc::UnboundedReceiver<UiIntent>, mut answers: mpsc::UnboundedReceiver<Done>, mut linked: watch::Receiver<u64>) {
+    async fn run(mut self, mut keys: mpsc::UnboundedReceiver<RemoteKey>, mut intents: mpsc::UnboundedReceiver<UiIntent>, mut answers: mpsc::UnboundedReceiver<Done>, mut kept: mpsc::UnboundedReceiver<Kept>, mut linked: watch::Receiver<u64>) {
         self.read();
         loop {
             self.look_at_box();
@@ -355,6 +412,10 @@ impl Brain {
                 key = keys.recv() => match key { Some(key) => self.key(key), None => return },
                 intent = intents.recv() => match intent { Some(intent) => self.intent(intent), None => return },
                 Some(done) = answers.recv() => self.done(done),
+                Some(what) = kept.recv() => match what {
+                    Kept::These(favourites) => self.keep(favourites),
+                    Kept::Go(favourite) => self.go(&favourite),
+                },
                 _ = linked.changed() => {}
                 () = news => self.hear(),
                 () = tokio::time::sleep_until(due.into()) => self.time_passes(),
@@ -506,6 +567,41 @@ impl Brain {
         self.stranger = Some(Stranger { names, said: media.clone(), logo: None, _search: search });
     }
 
+    /// These are the ones the user keeps from here on.
+    fn keep(&mut self, favourites: Vec<Favourite>) {
+        if favourites == self.kept {
+            return;
+        }
+        self.kept = favourites;
+        (self.kept_id, self.kept_logos, self.kept_at) = (ticket(), Vec::new(), Default::default());
+        let (id, done) = (self.kept_id, self.done.clone());
+        let names = self.kept.iter().map(|f| f.name.clone()).collect();
+        self.kept_search = Some(search(names, self.country.clone(), move |logos| drop(done.send(Done::KeptLogos(id, logos)))));
+    }
+
+    /// Where those are in this list. They are looked for once: it may be of many thousands.
+    fn places(&mut self, list: &Arc<Channels>) -> Vec<Option<(usize, usize)>> {
+        if self.kept_at.0.as_ptr() != Arc::as_ptr(list) {
+            self.kept_at = (Arc::downgrade(list), self.kept.iter().map(|f| list.find(&f.group, &f.name)).collect());
+        }
+        self.kept_at.1.clone()
+    }
+
+    /// Goes to a channel the user keeps. The TV app counts in the group that is open there.
+    fn go(&mut self, to: &Favourite) {
+        let Some(list) = self.list.clone() else { return self.say("The channels are not here yet") };
+        match list.find(&to.group, &to.name) {
+            Some((group, place)) if group == list.at => {
+                self.pick(place);
+                self.focus = place;
+            }
+            // shortcut: the group is opened by the user, until it is known how each TV app is led to another one.
+            Some(_) => self.say(format!("Open {} on the TV first", to.group)),
+            None if list.has_more() => self.say("The channels are not here yet"),
+            None => self.say("It is not in the list any more"),
+        }
+    }
+
     fn find_logos(&mut self) {
         let (id, done) = (self.list_id, self.done.clone());
         let names = self.channels().iter().map(|c| c.name.clone()).collect();
@@ -528,8 +624,9 @@ impl Brain {
         let mut near: Vec<usize> = (self.focus.saturating_sub(NEAR)..(self.focus + NEAR).min(list.channels.len())).filter(|_| self.browse).collect();
         near.sort_by_key(|i| i.abs_diff(self.focus));
         let playing = self.on.as_ref().and_then(|on| on.at).filter(|at| *at < list.channels.len());
-        for i in playing.into_iter().chain(near) {
-            let id = &list.channels[i].guide;
+        let places = if self.browse { self.places(&list) } else { Vec::new() };
+        let kept = places.into_iter().flatten().filter_map(|at| list.channel_at(at)).map(|c| &c.guide);
+        for id in playing.into_iter().chain(near).map(|i| &list.channels[i].guide).chain(kept) {
             if self.asking >= AT_ONCE {
                 return;
             }
@@ -774,7 +871,8 @@ impl Brain {
                 tracing::info!("livetv: the channels of all groups did not come: {e}");
             }
             Done::Logos(id, logos) if id == self.list_id => self.logos = logos,
-            Done::Logos(..) => {}
+            Done::KeptLogos(id, logos) if id == self.kept_id => self.kept_logos = logos,
+            Done::Logos(..) | Done::KeptLogos(..) => {}
             Done::Stranger(names, logos) => {
                 if let Some(s) = self.stranger.as_mut().filter(|s| s.names == names) {
                     s.logo = logos.into_iter().flatten().next();
@@ -838,18 +936,22 @@ impl Brain {
 
     /// The logo of a channel, and another for when that is not to be had. What is only called after the channel comes after the
     /// list's own, as does everything where the user wants that.
-    fn logo(&self, i: usize, c: &Channel) -> (String, String) {
-        let found = self.logos.get(i).and_then(Option::as_ref);
+    fn logo(&self, c: &Channel, found: Option<&Logo>) -> (String, String) {
         let (address, copy) = found.map(|l| (l.address.clone(), l.or.clone())).unwrap_or_default();
         let is_first = c.logo.is_empty() || found.is_some_and(|l| l.is_own) && !self.own_logos;
         if is_first { (address, if c.logo.is_empty() { copy } else { c.logo.clone() }) } else { (c.logo.clone(), address) }
     }
 
-    fn item(&self, i: usize, c: &Channel, now: Time) -> LibraryItem {
+    fn found(&self, i: usize) -> Option<&Logo> {
+        self.logos.get(i).and_then(Option::as_ref)
+    }
+
+    fn item(&self, i: usize, c: &Channel, group: &str, found: Option<&Logo>, now: Time) -> LibraryItem {
         let (on, next) = self.guide.at(&c.guide, now);
-        let (poster, poster_else) = self.logo(i, c);
+        let (poster, poster_else) = self.logo(c, found);
         LibraryItem {
             title: c.name.clone(),
+            target: target_of(group, &c.name),
             rating: (i + 1).to_string(),
             meta: on.map(|p| p.title.clone()).unwrap_or_default(),
             detail: next.map(|p| p.title.clone()).unwrap_or_default(),
@@ -861,6 +963,22 @@ impl Brain {
         }
     }
 
+    /// The channels the user keeps, each with what is on. One that is not in the list now has its name and its logo.
+    fn favourites(&mut self, list: &Arc<Channels>, now: Time) -> Vec<LibraryItem> {
+        let places = self.places(list);
+        let item = |(n, f): (usize, &Favourite)| {
+            let logo = self.kept_logos.get(n).and_then(Option::as_ref);
+            match places.get(n).copied().flatten().and_then(|at| Some((at, list.channel_at(at)?))) {
+                Some(((group, place), c)) => LibraryItem { target: f.target.clone(), genre: f.group.clone(), on: group == list.at && self.way.target(self.tv()) == Some(place), ..self.item(place, c, &f.group, logo, now) },
+                None => {
+                    let (poster, poster_else) = self.logo(&Channel::default(), logo);
+                    LibraryItem { title: f.name.clone(), target: f.target.clone(), genre: f.group.clone(), poster, poster_else, ..Default::default() }
+                }
+            }
+        };
+        self.kept.iter().enumerate().map(item).collect()
+    }
+
     fn media(&self, now: Time) -> Option<Media> {
         let on = self.on.as_ref()?;
         let Some(at) = on.at else {
@@ -870,7 +988,7 @@ impl Brain {
         let c = self.channels().get(at)?;
         let (programme, _) = self.guide.at(&c.guide, now);
         let number = format!("{} · {}", at + 1, c.name);
-        let (logo, poster_else) = self.logo(at, c);
+        let (logo, poster_else) = self.logo(c, self.found(at));
         let poster_is_logo = !logo.is_empty();
         let poster = if poster_is_logo { logo } else { on.poster.clone() };
         let media = match programme {
@@ -880,17 +998,27 @@ impl Brain {
         Some(Media { paused: on.paused, poster, poster_else, poster_is_logo, on: Some(on.spot.clone()), ..media })
     }
 
+    /// The list with these in it: the one that is there already, where nothing in it is another.
+    fn listing(&mut self, was: Option<&Library>, id: u64, heading: &str, items: Vec<LibraryItem>) -> Arc<LibraryList> {
+        let known = was.map(|l| l.list.clone()).filter(|l| l.id == id && l.items == items);
+        known.unwrap_or_else(|| {
+            self.revision += 1;
+            Arc::new(LibraryList { id, revision: self.revision, heading: heading.to_uppercase(), count: items.len().to_string(), look: Look::Channels, items })
+        })
+    }
+
     fn show(&mut self) {
         let now = now();
         let was = self.stage.borrow().clone();
-        let library = self.list.clone().filter(|_| self.browse && self.shown).map(|list| {
-            let items: Vec<LibraryItem> = list.channels.iter().enumerate().map(|(i, c)| self.item(i, c, now)).collect();
-            let known = was.library.as_ref().map(|l| l.list.clone()).filter(|l| l.id == self.list_id && l.items == items);
-            let shown = known.unwrap_or_else(|| {
-                self.revision += 1;
-                Arc::new(LibraryList { id: self.list_id, revision: self.revision, heading: list.group.to_uppercase(), count: list.channels.len().to_string(), look: Look::Channels, items })
-            });
-            Library { list: shown, focus: self.focus, notice: self.notice.as_ref().map(|n| n.0.clone()).unwrap_or_default(), back: false }
+        let shown = self.list.clone().filter(|_| self.browse && self.shown);
+        let notice = self.notice.as_ref().map(|n| n.0.clone()).unwrap_or_default();
+        let library = shown.as_ref().map(|list| {
+            let items = list.channels.iter().enumerate().map(|(i, c)| self.item(i, c, &list.group, self.found(i), now)).collect();
+            Library { list: self.listing(was.library.as_ref(), self.list_id, &list.group, items), focus: self.focus, notice: notice.clone(), back: false }
+        });
+        let favourites = shown.as_ref().filter(|_| !self.kept.is_empty()).map(|list| {
+            let items = self.favourites(list, now);
+            Library { list: self.listing(was.favourites.as_ref(), self.kept_id, "", items), focus: 0, notice, back: false }
         });
         let mut media = self.media(now);
         // The same programme runs on: its clock is not set anew with every look.
@@ -901,7 +1029,7 @@ impl Brain {
             }
         }
         let open = self.used.filter(|_| self.looks);
-        let next = Stage { media, library, open, ..Stage::default() };
+        let next = Stage { media, library, favourites, open, ..Stage::default() };
         if next != was {
             self.stage.send_replace(next);
         }
@@ -1016,6 +1144,39 @@ mod tests {
         set.library(|l| l.focus == 2).await;
         set.key(RemoteKey::Select);
         assert_eq!(set.tuned().await, [(3, Some(-1))]);
+    }
+
+    #[tokio::test]
+    async fn the_channels_the_user_keeps_come_from_all_groups_and_are_gone_to() {
+        let list: String = [("News", "One"), ("News", "Two"), ("Films", "Three"), ("Films", "Four")].iter().map(|(group, n)| format!("#EXTINF:-1 tvg-id=\"{n}\" tvg-logo=\"http://x/{n}.png\" group-title=\"{group}\",US: {n}\nhttp://x/{n}\n")).collect();
+        let at = now();
+        let guide = format!("<tv><programme start=\"{}\" stop=\"{}\" channel=\"Four\"><title>Heat</title></programme></tv>", stamp(at - 600), stamp(at + 600));
+        let (address, _) = server(vec![("/output/m3u", format!("#EXTM3U\n{list}").into_bytes()), ("/output/epg", guide.into_bytes())]).await;
+        let (tv, the_box) = (LiveTv::start(&entry(&SPEC, &[(field::ADDRESS, &address)])), FakeBox::new());
+        tv.links(the_box.clone());
+        let stage = tv.ui().unwrap().view;
+        let mut set = Set { tv, the_box, stage };
+        set.tell(UiIntent::Browse(true));
+        set.tell(UiIntent::Shown(true));
+        set.the_box.plays(IMPLAYER, "US: One", "");
+        let library = set.library(|l| on(l) == Some("1")).await;
+        assert_eq!(set.stage.borrow().favourites, None, "none is kept");
+        // They are kept by what the list has them as, and one that it does not have any more stays.
+        let of = |id: String| Target { id, name: String::new() };
+        set.tv.keep(vec![of(target_of("Films", "US: Four")), of(library.list.items[1].target.clone()), of(target_of("Gone", "US: Nine")), of("app.x".into())]);
+        let kept = until(&mut set.stage, |s| s.favourites.as_ref().is_some_and(|f| !f.list.items[0].meta.is_empty())).await.favourites.unwrap();
+        let told: Vec<_> = kept.list.items.iter().map(|i| (i.title.as_str(), i.genre.as_str(), i.rating.as_str(), i.meta.as_str())).collect();
+        assert_eq!(told, [("US: Four", "Films", "2", "Heat"), ("US: Two", "News", "2", ""), ("US: Nine", "Gone", "", "")]);
+        // One of the group that is open is gone to at once.
+        let go = |target: &str| set.tv.activate(target).unwrap().send(Activate).unwrap();
+        go(&library.list.items[1].target);
+        assert_eq!(set.tuned().await, [(2, Some(1))]);
+        // For another the user is told which to open.
+        for (target, says) in [(target_of("Films", "US: Four"), "Open Films on the TV first"), (target_of("Gone", "US: Nine"), "It is not in the list any more")] {
+            go(&target);
+            until(&mut set.stage.clone(), |s| s.favourites.as_ref().is_some_and(|f| f.notice == says)).await;
+        }
+        assert!(set.the_box.tuned().is_empty() && set.tv.activate("app.x").is_none());
     }
 
     #[tokio::test]

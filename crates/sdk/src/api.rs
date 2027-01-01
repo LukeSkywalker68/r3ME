@@ -214,6 +214,74 @@ pub struct LightsIntent {
 
 /// All the lamps it has; `None` until that is known.
 pub type LightsPort = Port<Option<Vec<Light>>, LightsIntent>;
+
+/// What can be typed on a box now.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Typing {
+    /// The text field that has the focus there, as far as the box tells of it.
+    pub field: Option<TextField>,
+    /// Without one, letters still get there as from a keyboard: an app may take them and tell nothing of its field.
+    pub blind: bool,
+}
+
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct TextField {
+    /// Tells it from all others, on whichever box (`TextField::next_id`).
+    pub id: u32,
+    pub text: String,
+    /// What it is for, in its app's words; empty when that says nothing.
+    pub hint: String,
+    pub sort: FieldSort,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum FieldSort {
+    /// Nobody says what it takes: it may be a password.
+    #[default]
+    Unknown,
+    Plain,
+    Search,
+    Password,
+}
+
+impl TextField {
+    /// For one that gets the focus. None has 0.
+    pub fn next_id() -> u32 {
+        static LAST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        LAST.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
+    }
+}
+
+/// What is typed is nobody else's to read, in a log least of all.
+impl std::fmt::Debug for TextField {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TextField").field("id", &self.id).field("sort", &self.sort).finish_non_exhaustive()
+    }
+}
+
+/// What the user does with that field, or without one.
+#[derive(Clone, PartialEq, Eq)]
+pub enum TypingIntent {
+    /// A keyboard opens: what was typed without a field before is not its to take back.
+    Begin,
+    /// This is all that is to be in the field of this id, or 0 where there is none. Another may have the focus by now: it is not for
+    /// that.
+    Text(u32, String),
+    /// The key that ends it: Search, Next or Done, as the field has it.
+    Enter(u32),
+}
+
+impl std::fmt::Debug for TypingIntent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Begin => "Begin",
+            Self::Text(..) => "Text",
+            Self::Enter(_) => "Enter",
+        })
+    }
+}
+
+pub type TypingPort = Port<Typing, TypingIntent>;
 pub type VolumePort = Port<Option<Volume>, VolumeIntent>;
 pub type SourcePort = Port<Option<Sources>, SourceIntent>;
 pub type PowerPort = Port<Option<Power>, PowerIntent>;
@@ -262,6 +330,8 @@ pub struct Stage {
     /// its server knows. Where that knows only that it is open, since when. As it was when that was last to be found out
     /// (`UiIntent::Look`).
     pub open: Option<Instant>,
+    /// The channels the user keeps of its list, whichever part of that is open (`Driver::keep`): while the library is beside a box.
+    pub favourites: Option<Library>,
     /// How many titles were started from the library while that was beside the screen of a box (`UiIntent::Browse`): with
     /// each of them the user goes on to what plays.
     pub left: u32,
@@ -450,6 +520,8 @@ pub struct LibraryItem {
     pub named: bool,
     /// It is what plays now.
     pub on: bool,
+    /// A channel can be kept as a favourite by this, and gone to (`Driver::activate`). Empty for what cannot.
+    pub target: String,
     /// What the big picture over a list of cards goes through while this one is highlighted.
     pub scenes: Vec<Scene>,
 }
@@ -940,6 +1012,13 @@ pub trait Driver: Send + Sync {
     }
     /// The lamps it switches.
     fn lights(&self) -> Option<LightsPort> {
+        None
+    }
+
+    /// Hands over the channels the user keeps of its list, in their order: by what each is known by (`LibraryItem::target`).
+    fn keep(&self, _favourites: Vec<Target>) {}
+    /// Where text for the box goes.
+    fn typing(&self) -> Option<TypingPort> {
         None
     }
     /// `target` is a script, button or scene from `targets`.

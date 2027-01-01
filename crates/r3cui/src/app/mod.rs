@@ -27,6 +27,7 @@ pub(crate) mod software;
 pub(crate) mod swatch;
 pub(crate) mod teaching;
 pub(crate) mod voice;
+pub(crate) mod backup;
 pub(crate) mod webconfig;
 
 use crate::hardware::backlight;
@@ -66,6 +67,8 @@ pub(crate) enum UiAction {
     Climate(r3cui_sdk::api::ClimateIntent),
     /// A touch on the lights' pages.
     Lights(r3cui_sdk::api::LightsIntent),
+    /// What is typed on the TV.
+    Type(r3cui_sdk::api::TypingIntent),
     /// The user has come to the home screen, or left it.
     AtHome(bool),
     /// A touch on an app there, by its place among them.
@@ -79,6 +82,8 @@ pub(crate) enum UiAction {
     AtPage(host::Page),
     /// A touch on a pinned app, by its place.
     OpenApp(usize),
+    /// A touch on a channel they keep, by its place.
+    OpenFavourite(usize),
     /// A touch on one of the user's own pages: which of those beside the input, and which button on it.
     TapTile(usize, usize),
     OpenPicker(Picker),
@@ -104,6 +109,9 @@ pub(crate) enum UiAction {
     PowerSaving(crate::PowerSetting, usize),
     /// Hardware → Time.
     Clock(clock::Action),
+    /// The Backup page was opened: what would be in one. Or the last one that was brought back is undone.
+    BackupOpened,
+    BackupUndo,
     /// r3cui's data has been wiped: start over from what is left.
     Reset,
     /// A browser's request to the web configurator, answered on `reply`.
@@ -117,6 +125,8 @@ pub(crate) enum Settings {
     /// From the page of the apps pinned for the input's box: the box's apps to pick from, or one of those pinned, by its
     /// place.
     OpenForApps(Option<usize>),
+    /// From a channel held in its list, or among those the user keeps (`true`), by its place there.
+    OpenForChannel(usize, bool),
     /// From a button held on one of the user's own pages, as `TapTile` has them.
     OpenForTile(usize, usize),
     Pick(usize),

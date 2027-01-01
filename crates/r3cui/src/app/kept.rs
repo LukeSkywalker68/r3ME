@@ -30,6 +30,12 @@ impl Folder {
         }
     }
 
+    /// The ids of all that are kept there.
+    pub(crate) fn all(&self, dir: &Path) -> Vec<String> {
+        let files = std::fs::read_dir(dir.join(self.name)).into_iter().flatten().flatten();
+        files.filter_map(|file| Some(file.file_name().to_str()?.strip_suffix(self.ending)?.strip_suffix('.')?.to_string())).filter(|id| self.file(dir, id).is_some()).collect()
+    }
+
     pub(crate) fn read(&self, dir: &Path, id: &str) -> Option<Vec<u8>> {
         std::fs::read(self.file(dir, id)?).ok()
     }

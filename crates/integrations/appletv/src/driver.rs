@@ -2,6 +2,7 @@
 //! it is playing on its screen slot, and its sleep and wake as global power.
 
 use crate::playing::{Playing, SPOTIFY};
+use crate::text;
 use crate::{connect, AppleTvHandle, Credentials, Endpoint, HidCommand, Link, MediaCommand, TvState, CODE_LEN};
 use lookup::Songs;
 use r3cui_sdk::api::*;
@@ -77,6 +78,7 @@ pub struct AppleTv {
     remote: mpsc::UnboundedSender<RemoteKey>,
     ui: UiPort,
     power: PowerPort,
+    typing: TypingPort,
     endpoint: Option<Endpoint>,
 }
 
@@ -91,8 +93,9 @@ impl AppleTv {
         let (remote, mut keys) = mpsc::unbounded_channel();
         let (stage, mut ui_intents, ui) = port(Stage::default());
         let (power_view, mut power_intents, power) = port(None);
+        let (typing_view, mut typed, typing) = port(Typing::default());
         let (opened, news) = mpsc::unbounded_channel();
-        let this = |status| Self { tv: None, opened: opened.clone(), status, remote: remote.clone(), ui: ui.clone(), power: power.clone(), endpoint: endpoint.clone() };
+        let this = |status| Self { tv: None, opened: opened.clone(), status, remote: remote.clone(), ui: ui.clone(), power: power.clone(), typing: typing.clone(), endpoint: endpoint.clone() };
         let Some(at) = endpoint.clone() else { return this(watch::channel(Status::with(Health::NotSetUp, "Address missing")).1) };
         let Some(stored) = credentials else { return this(watch::channel(Status::new(Health::NotPaired)).1) };
         let credentials: Credentials = match stored.parse() {
@@ -106,6 +109,23 @@ impl AppleTv {
         let (status_tx, status) = watch::channel(Status::new(Health::Connecting));
         follow(tv.watch(), status_tx, |s: &TvState| status_of(s.link));
         tokio::spawn(show(tv.watch(), news, stage));
+        follow(tv.watch(), typing_view, |s: &TvState| Typing { field: s.field.as_ref().map(text_field), blind: false });
+        tokio::spawn({
+            let tv = tv.clone();
+            async move {
+                while let Some(intent) = typed.recv().await {
+                    // No way is known to press the key that ends a field. An app that searches does so as the letters come.
+                    let TypingIntent::Text(to, text) = intent else { continue };
+                    // What is for a field that is gone goes nowhere.
+                    if tv.state().field.is_none_or(|field| field.id != to) {
+                        continue;
+                    }
+                    if let Err(e) = tv.set_text(&text) {
+                        tracing::warn!("appletv, typing: {e}");
+                    }
+                }
+            }
+        });
         follow(tv.watch(), power_view, |s: &TvState| s.on().filter(|_| s.link == Link::Up).map(|on| Power { on }));
         tokio::spawn({
             let (tv, opened) = (tv.clone(), opened.downgrade());
@@ -145,6 +165,11 @@ impl AppleTv {
     }
 }
 
+fn text_field(field: &text::Field) -> TextField {
+    let sort = if field.is_search { FieldSort::Search } else { FieldSort::Unknown };
+    TextField { id: field.id, text: field.text.clone(), hint: if field.is_search { String::new() } else { field.app.clone() }, sort }
+}
+
 impl Driver for AppleTv {
     fn spec(&self) -> &'static Spec {
         &SPEC
@@ -164,6 +189,10 @@ impl Driver for AppleTv {
 
     fn power(&self, _target: &str) -> Option<PowerPort> {
         Some(self.power.clone())
+    }
+
+    fn typing(&self) -> Option<TypingPort> {
+        Some(self.typing.clone())
     }
 
     fn open_link(&self, link: &str) -> Option<Answer<()>> {
@@ -654,6 +683,45 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn what_is_typed_gets_into_the_field_that_has_the_focus() {
+        let (tv, credentials) = paired().await;
+        tv.set_field(Some("up"));
+        let d = driver(&tv, &credentials).await;
+        let typing = d.typing().unwrap();
+        let mut view = typing.view.clone();
+        let field = until(&mut view, |t| t.field.is_some()).await.field.unwrap();
+        assert_eq!((field.text.as_str(), field.sort), ("up", FieldSort::Unknown), "there already as the remote came");
+        let first = field.id;
+        for text in ["up at", "the last", "the last harbour", "", "é 😀"] {
+            typing.send(TypingIntent::Text(first, text.into()));
+            tokio::time::timeout(Duration::from_secs(5), async { while tv.text().as_deref() != Some(text) { tokio::time::sleep(Duration::from_millis(5)).await } }).await.expect(text);
+        }
+        // So many at once that only the last can count, and the field is the same all along.
+        for n in 1..=40 {
+            typing.send(TypingIntent::Text(first, "a".repeat(n)));
+        }
+        until(&mut view, |t| t.field.as_ref().is_some_and(|f| f.text.len() == 40)).await;
+        tokio::time::timeout(Duration::from_secs(5), async { while tv.text().map(|t| t.len()) != Some(40) { tokio::time::sleep(Duration::from_millis(5)).await } }).await.expect("all of it");
+        assert_eq!(view.borrow().field.as_ref().map(|f| f.id), Some(first));
+        // The remote sleeps, and wakes up to the same field.
+        tv.kick();
+        until(&mut view, |t| t.field.is_none()).await;
+        assert_eq!(until(&mut view, |t| t.field.is_some()).await.field.unwrap().id, first);
+        tv.set_field(None);
+        until(&mut view, |t| t.field.is_none()).await;
+        typing.send(TypingIntent::Text(first, "nowhere".into()));
+        // One that hides what is in it, as for a password.
+        tv.set_hidden_field();
+        let secret = until(&mut view, |t| t.field.is_some()).await.field.unwrap().id;
+        assert_ne!(secret, first);
+        typing.send(TypingIntent::Text(first, "not for this one".into()));
+        for text in ["s", "se", "sec"] {
+            typing.send(TypingIntent::Text(secret, text.into()));
+            tokio::time::timeout(Duration::from_secs(5), async { while tv.text().as_deref() != Some(text) { tokio::time::sleep(Duration::from_millis(5)).await } }).await.expect(text);
+        }
+    }
+
+    #[tokio::test]
     async fn power_follows_the_box_and_sleeps_and_wakes_it() {
         let (tv, credentials) = paired().await;
         let d = driver(&tv, &credentials).await;
@@ -733,7 +801,7 @@ mod tests {
     /// Something that has played for a second, in an app and with what that calls it.
     fn plays(app: &str, title: &str, identifier: &str) -> TvState {
         let playing = Playing { title: title.into(), app: Some(app.into()), identifier: Some(identifier.into()), paused: false, position: Duration::from_secs(1), measured_at: std::time::Instant::now(), total: Duration::from_millis(219_500), artwork: Some(b"Man"[..].into()), is_former: false };
-        TvState { link: Link::Up, attention: Some(Attention::Awake), playing: Some(playing), told: true }
+        TvState { link: Link::Up, attention: Some(Attention::Awake), playing: Some(playing), told: true, field: None }
     }
 
     #[tokio::test]

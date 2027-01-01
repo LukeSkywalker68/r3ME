@@ -228,9 +228,9 @@ your activities or inputs, the apps you [pinned](#the-library-and-your-apps-a-sw
 
 - **The keys stay with the TV.** The arrows, OK, Back and Home do on this screen what they do on Now Playing. A finger picks the
   tiles. To pick one with the arrows, hold **Home**: a ring shows which it is. With nothing on, the arrows do so by themselves.
-- **A tap on what plays** leads to Now Playing. Next to it you pause it, and turn off what is on: hold that button, like the power
-  key.
-- **Another device that plays**, such as a player in the next room, has a line of its own. You pause it there, and a tap leads to
+- **A tap on the card of what plays** leads to Now Playing. On it you pause, go back and on, and turn off what is on: hold that
+  button, like the power key.
+- **Another device that plays**, such as a player in the next room, has a card of its own. You pause it there, and a tap leads to
   its activity or input, if it has one.
 - **An app** opens on the TV box it is pinned for. If that is not on, its activity starts first. An app you pinned for several
   boxes has one tile: it opens on the one that is on.
@@ -255,6 +255,7 @@ foot show which one you are on.
 | Page | What is there |
 |---|---|
 | **First** | What plays, or the app that is open. The keys go to the TV |
+| **Favourites** | The [channels you keep](#favourite-channels), while a TV app is open |
 | **Library** | That of the app that is open on the TV: Silo's while it is Silo, Plex's while it is Plex. The keys move about in it, and what you pick starts on this TV |
 | **Apps** | The apps you pinned. A tap opens one on the TV, waking it if it sleeps, and leads on to its library if it has one. If one does not open, the remote says why |
 | **Your own** | [Pages of buttons](#your-own-pages) you made yourself, if you made some |
@@ -265,8 +266,8 @@ the remote, such as Netflix, your apps are the second page.
 - **To pin an app**, tap **Add** and pick it. Hold a pinned one to move it or take it off. In a browser it is the row **Apps** of
   the Shield or Apple TV, under **Integrations**: open **System**, **Configure** on the remote.
 - **To have larger logos**, tap the sign at the end of the heading **Apps**, or open **Apps** in the menu, and pick **Wide buttons** or
-  **Two in a row** in place of **Icons**. You see your own apps in each before you go back. There each app has the picture its maker
-  drew for the Apple TV, all in the same size and shape. One without such a picture has its logo, or its icon and its name, as large.
+  **Two in a row** in place of **Icons**. You see your own apps in each before you go back. There each app has its logo alone, on
+  black glass, and all are as large for the eye. Where a logo does not say the name, that is beside it.
 - A Shield or Android TV lists the apps it really has once [Developer access](#nvidia-shield) is on, and the usual ones until then.
 - **Some apps only open with Developer access** on a Shield or Android TV: those without a link of their own, such as Jellyfin,
   Twitch, and Kodi before its version 22. The Play Store opened these for other devices until an update of August 2026.
@@ -281,12 +282,29 @@ the remote, such as Netflix, your apps are the second page.
   does not guess then, as it may be a TV in another room. Give the TV a name on the server that has a word of its name here in it,
   such as "Android" or "Shield". The other way round, with two Shields of which only one is set up here, give the other one a name
   there without that word, such as "Bedroom": the remote may take it for this one otherwise.
-- The icons come from the Apple TV itself, or else once from Google Play or the App Store. The pictures on the large buttons come once
-  from Apple's list of apps, for the apps of a Shield or Android TV too. An app that is not to be had for the Apple TV has its
-  logo there, or its icon and its name.
+- The icons and logos come once from Apple's store, for the apps of a Shield or Android TV too: there every icon fills the same
+  square. The remote cuts a logo out of the picture the app has for the Apple TV, and makes black words white, as they would not be
+  seen on black. An app that is not in Apple's store has the icon of Google Play. Some logos come along with R3ME.
 - The names are mostly those the TV shows under its own icons. A Shield or another Android TV tells them from Android 11 on, with
   [Developer access](#nvidia-shield); without that the remote knows several hundred by itself, and asks Google Play for the others you
   pin.
+
+## Typing on the TV
+
+Open a search on the TV, and the keyboard opens on the remote. What you type appears on the TV letter by letter.
+
+- **Touch is for typing.** The arrows, OK, the volume and all other keys stay with the TV. **Back** puts the keyboard away, and so does
+  the TV once its text field is left. It does not open by itself while you look through a library or the channels on the remote.
+- **é ñ** has the letters with accents, and **?!#** the signs.
+- **Earlier searches** are over the keys, to take one again. Only what was typed into a field to search with is kept, on the remote
+  alone, and never a password.
+- **Type on the TV** is a button under the logo of the app that is open. It is for apps that do not tell of their text field, such as
+  YouTube on a Shield: there the letters arrive as from a keyboard.
+- **Menu > Typing** has the keyboard open only with that button, turns the earlier searches off, or forgets them.
+
+It works with a Shield, an Android TV and an Apple TV. The Apple TV does not say whether a field takes a password, except by looking
+like its own search, so the remote keeps nothing typed into other fields there, and shows it as you type. It has no key for Search or
+Next there either: pick that on the TV.
 
 ## Your own pages
 
@@ -305,7 +323,7 @@ Put on one page what you use together: Silo, the lights for a film, the volume a
 | **Lamps** | On or off. It shows how bright the lamp is |
 | **Volume** | A touch on the left makes it quieter, one on the right louder |
 
-- **Tap a button in the browser** for its name, size, colour and icon, and whether it shows a logo, an icon or its name. **Try it**
+- **Tap a button in the browser** for its name, size, colour and icon, and whether it shows its logo, its icon or its name. **Try it**
   does what it is for.
 - **On the remote, hold a button** to move it, change its size or take it off. New ones are added in the browser.
 - **Beside** says where the page is: beside every input, or only those you pick, such as the one of your Shield.
@@ -599,6 +617,16 @@ time zone; **Logos from** sets another. Turn on **The list's own logos first** t
 remote fetches a country's overview and the logos it shows from GitHub, and a few of them from Wikimedia Commons and Imgur. Your
 list itself is not sent anywhere.
 
+### Favourite channels
+
+Hold a channel in the list, and **Add to favourites**. Your favourites from all categories are on a page of their own, between Now
+Playing and the list, each with its logo and how far what is on has got. A tap goes to one. Hold one to move it or take it off.
+
+The TV app counts its channels within the category that is open there. So a favourite of another one is not gone to yet: the remote
+says which category to open on the TV first.
+
+### Good to know
+
 - It knows **iMPlayer** on a Shield, an Android TV or an Apple TV, and **TiviMate** and **IPTVX**. Changing channels was tried with
   iMPlayer on both boxes and with TiviMate on a Shield.
 - On a Shield or Android TV the number is typed, and the app goes there after about three seconds. iMPlayer goes at once with the
@@ -734,6 +762,25 @@ curl -u 'web-configurator:<PIN>' \
 
 </details>
 
+## Backup
+
+All you have set up in R3ME, in one file: devices and their logins, global control, inputs, pinned apps, favourite channels, your
+pages, learned keys, logos, backgrounds and the switches in the menu. If R3ME is reset or removed, you have it back in minutes, and a TV
+box does not have to be paired again. A server may have renewed its login since the backup: then you sign in there once more.
+
+1. On the remote, open **Menu**, **Backup**, **Save or bring one back**, and scan the code with your phone.
+2. Choose a password of at least 8 characters, and tap **Save**. The file goes to your downloads.
+3. To bring it back, choose the file there and type the password. You see what is in it beside what there is now. Nothing changes until
+   you tap **Bring it back**.
+
+**Undo**, on the remote or in the browser, leads back to what was there before.
+
+- **Keep the password.** Nobody can open the file without it. It is locked on the remote, with AES-256.
+- The page is on your own network and not encrypted, as all of the web configurator: save a backup at home, and not on a Wi-Fi that
+  strangers use.
+- Not in it: the original UI's own settings (the installer offers a backup of those), Wi-Fi, earlier searches, and the key of the web
+  configurator.
+
 ## Go back to the original UI
 
 On the remote, hold Menu, open System, tap Uninstall, then hold OK. This removes r3cui and its settings, and the remote
@@ -798,6 +845,8 @@ What was added here learned from:
   [Apple TV](https://github.com/unfoldedcircle/integration-appletv) and
   [Global Caché](https://github.com/unfoldedcircle/integration-globalcache) by Unfolded Circle, and
   [denonavr](https://github.com/ol-iver/denonavr) by [@ol-iver](https://github.com/ol-iver)
+- [pyatv](https://github.com/postlund/pyatv) by [@postlund](https://github.com/postlund), for typing on an Apple TV. The
+  same on an Android TV learned from Unfolded Circle's integration, above
 - [ADB and Fire TV](https://github.com/henrikwidlund/unfoldedcircle-adbtv) and [ratv](https://github.com/henrikwidlund/ratv), for
   the icons of an Apple TV's apps, by [@henrikwidlund](https://github.com/henrikwidlund)
 - [Eversolo](https://github.com/mase1981/uc-intg-eversolo) by [@mase1981](https://github.com/mase1981), and

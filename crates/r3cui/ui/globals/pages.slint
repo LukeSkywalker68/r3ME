@@ -1,5 +1,5 @@
 import { Motion } from "../theme.slint";
-import { Owner, OwnPage, PinnedApp, Side } from "../types.slint";
+import { LibItem, Owner, OwnPage, PinnedApp, Side } from "../types.slint";
 
 // The pages beside an input's own screen, a swipe apart. When that screen is a TV box's: the library of the app that is
 // open on it, and the apps pinned for it. And beside any: the pages of buttons the user made.
@@ -11,6 +11,10 @@ export global Pages {
     // The app in front has a library, and whose that is. `Lib` shows it, once it has come.
     in property <bool> has-library;
     in property <Owner> library;
+    // That has channels, and the user keeps some of them. They come before it; and a line over them, such as why one is not gone to.
+    in property <bool> has-favourites;
+    in property <[LibItem]> favourites;
+    in property <string> notice;
     in property <[PinnedApp]> apps;
     // The box tells of its apps, so there is a page for them, if only to pin the first one.
     in property <bool> has-apps;
@@ -22,15 +26,19 @@ export global Pages {
     in-out property <length> carried-by;
 
     out property <int> count: self.of-own + self.own.length;
-    out property <int> of-library: self.has-library ? 1 : -1;
+    out property <int> of-favourites: self.has-favourites ? 1 : -1;
+    out property <int> of-library: self.has-library ? (self.has-favourites ? 2 : 1) : -1;
     out property <int> of-apps: self.has-apps ? self.of-own - 1 : -1;
     // The first of the user's own, if there are some.
-    out property <int> of-own: 1 + (self.has-library ? 1 : 0) + (self.has-apps ? 1 : 0);
+    out property <int> of-own: 1 + (self.has-favourites ? 1 : 0) + (self.has-library ? 1 : 0) + (self.has-apps ? 1 : 0);
 
     // The user has come to this one.
     callback came-to(Side);
     // The page is turned by whoever opens it.
     callback open-app(int);
+    // To one of the channels kept, and to what can be done with it.
+    callback open-favourite(int);
+    callback hold-favourite(int);
     // To the list of the box's apps, to pin some or take them off.
     callback pick-apps();
     // To what can be done with a pinned one.

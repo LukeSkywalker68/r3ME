@@ -1,11 +1,12 @@
-//! What the best known TV apps are called on an Apple TV. Apple's list of apps has a picture by that name which their makers drew
-//! for it, in one shape for all (`lookup::apple_tv_picture`), and other boxes know the same apps by names of their own.
+//! What the best known TV apps are called in Apple's store, the one place that has both an icon of every app that fills the same
+//! square, and for its TV a picture of its logo. Other boxes know the same apps by names of their own.
 
 /// By the app's name, its bundle identifier.
 const APPS: &[(&str, &str)] = &[
     ("Acorn TV", "com.rljentertainment.AcornTV"),
     ("Amazon Music", "com.amazon.mp3.AmazonCloudPlayer"),
     ("AMC+", "com.amcplus.amcn"),
+    ("Apple TV", "com.apple.tv"),
     ("ARD Mediathek", "de.swr.avp.ard.tablet"),
     ("ARTE", "tv.arte.plus7"),
     ("beIN SPORTS CONNECT", "fr.beinsport.beinsport"),
@@ -28,7 +29,7 @@ const APPS: &[(&str, &str)] = &[
     ("Disney+", "com.disney.disneyplus"),
     ("Dropout", "com.collegehumor.chdropout"),
     ("DRTV", "dk.dr.tv"),
-    ("Emby", "emby.media.emby-tvos"),
+    ("Emby", "com.emby.mobile"),
     ("ESPN", "com.espn.ScoreCenter"),
     ("F1 TV", "com.formula1.ott"),
     ("FOX News", "com.foxnews.foxnews"),
@@ -42,9 +43,12 @@ const APPS: &[(&str, &str)] = &[
     ("Hulu", "com.hulu.plus"),
     ("iMPlayer", "com.hzapps.implayer-apple"),
     ("Infuse", "com.firecore.infuse"),
-    ("Jellyfin", "org.jellyfin.swiftfin"),
+    ("Jellyfin", "org.jellyfin.expo"),
+    ("iWant", "com.abscbni.tfctv"),
     ("JioHotstar", "in.startv.hotstar"),
     ("Kanopy", "com.kanopy.Kanopy"),
+    // The one app of its makers there is a remote control, with the same logo.
+    ("Kodi", "it.joethefox.XBMC-Remote"),
     ("MagentaTV", "de.telekom.magentatv"),
     ("MasterClass", "com.masterclass.production"),
     ("MGM+", "com.epix.epixnow"),
@@ -80,6 +84,7 @@ const APPS: &[(&str, &str)] = &[
     ("STARZ", "com.starz.starzplay"),
     ("STARZPLAY", "com.parsifal.Starz"),
     ("Steam Link", "com.valvesoftware.SteamLink17"),
+    ("Surfshark", "com.surfshark.vpnclient.ios"),
     ("SVT Play", "se.svtplay.mobil"),
     ("TED", "com.ted.TED"),
     ("The Criterion Channel", "com.criterionchannel"),
@@ -104,26 +109,37 @@ const APPS: &[(&str, &str)] = &[
     ("Yle Areena", "com.tieto.yle.areena.for.ipad"),
     ("YouTube", "com.google.ios.youtube"),
     ("YouTube Kids", "com.google.ios.youtubekids"),
+    ("YouTube Music", "com.google.ios.youtubemusic"),
     ("YouTube TV", "com.google.ios.youtubeunplugged"),
 ];
 
-/// An app that is on no Apple TV, by its name and what an Android TV calls it. The icon its store shows has its whole logo on it, so
-/// that is its picture.
-const BY_ICON: (&str, &str) = ("TiviMate", "ar.tvplayer.tv");
+/// Those that go by another one on the Apple TV.
+const ON_TV: &[(&str, &str)] = &[("Emby", "emby.media.emby-tvos"), ("Jellyfin", "org.jellyfin.swiftfin")];
 
-/// Whether the picture of the app of this name is made of its icon.
-pub fn pictured_by_icon(name: &str) -> bool {
-    BY_ICON.0.eq_ignore_ascii_case(name)
+/// Their picture there is only a sign, which does not say what the app is called.
+const WORDLESS: &[&str] = &["Channels", "Dailymotion", "Deezer", "iMPlayer", "Infuse", "Nebula", "Steam Link", "Surfshark", "The Criterion Channel", "TV4 Play", "VidHub", "VLC"];
+
+/// What the app of this name is called on an Apple TV.
+pub fn on_apple_tv(name: &str) -> Option<&'static str> {
+    ON_TV.iter().find(|(app, _)| app.eq_ignore_ascii_case(name)).map(|(_, id)| *id).or_else(|| app_store(name))
 }
 
-/// The bundle identifier on an Apple TV of the app of this name.
-pub fn apple_tv(name: &str) -> Option<&'static str> {
+/// It is not in Apple's store, and its icon is its logo.
+const ELSEWHERE: &str = "TiviMate";
+
+/// The names of all these apps.
+pub fn names() -> impl Iterator<Item = &'static str> {
+    APPS.iter().map(|(name, _)| *name).chain([ELSEWHERE])
+}
+
+/// Whether the logo of the app of this name says it; `None` for one that is not known.
+pub fn logo_says_name(name: &str) -> Option<bool> {
+    app_store(name).or(Some(ELSEWHERE).filter(|app| app.eq_ignore_ascii_case(name))).map(|_| !WORDLESS.iter().any(|app| app.eq_ignore_ascii_case(name)))
+}
+
+/// The bundle identifier in Apple's store of the app of this name.
+pub fn app_store(name: &str) -> Option<&'static str> {
     APPS.iter().find(|(app, _)| app.eq_ignore_ascii_case(name)).map(|(_, id)| *id)
-}
-
-/// The name of the app that is called this there.
-pub fn apple_tv_name(id: &str) -> Option<&'static str> {
-    APPS.iter().chain([&BY_ICON]).find(|(_, known)| *known == id).map(|(app, _)| *app)
 }
 
 #[cfg(test)]
@@ -132,10 +148,12 @@ mod tests {
 
     #[test]
     fn an_app_is_found_by_its_name_and_is_there_once() {
-        assert_eq!((apple_tv("netflix"), apple_tv("Weatherbox")), (Some("com.netflix.Netflix"), None));
-        assert_eq!((apple_tv_name("com.netflix.Netflix"), apple_tv_name("com.example")), (Some("Netflix"), None));
-        assert_eq!((apple_tv("TiviMate"), apple_tv_name("ar.tvplayer.tv"), pictured_by_icon("tivimate")), (None, Some("TiviMate"), true));
+        assert_eq!((app_store("netflix"), app_store("Weatherbox")), (Some("com.netflix.Netflix"), None));
         let names: std::collections::BTreeSet<String> = APPS.iter().map(|(name, _)| name.to_lowercase()).collect();
         assert_eq!(names.len(), APPS.len());
+        assert!(ON_TV.iter().map(|(name, _)| name).chain(WORDLESS).all(|name| app_store(name).is_some()));
+        assert_eq!((on_apple_tv("emby"), on_apple_tv("Netflix")), (Some("emby.media.emby-tvos"), app_store("Netflix")));
+        assert_eq!((logo_says_name("Hulu"), logo_says_name("vidhub"), logo_says_name("Weatherbox")), (Some(true), Some(false), None));
+        assert_eq!((logo_says_name("tivimate"), app_store("TiviMate")), (Some(true), None));
     }
 }

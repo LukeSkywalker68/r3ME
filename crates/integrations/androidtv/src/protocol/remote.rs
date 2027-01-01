@@ -79,18 +79,90 @@ pub struct KeyInject {
     pub direction: i32,
 }
 
+/// Android's `EditorInfo` of what has the focus. Without a text field there, only the package is set.
 #[derive(Clone, PartialEq, Message)]
-pub struct AppInfo {
+pub struct EditorInfo {
+    /// New for every field that gets the focus; 0 for none.
     #[prost(int32, tag = "1")]
-    pub counter: i32,
+    pub id: i32,
+    #[prost(int32, tag = "2")]
+    pub input_type: i32,
+    #[prost(int32, tag = "3")]
+    pub ime_options: i32,
+    #[prost(int32, tag = "6")]
+    pub action_id: i32,
+    #[prost(string, tag = "10")]
+    pub hint: String,
+    #[prost(string, tag = "11")]
+    pub label: String,
     #[prost(string, tag = "12")]
     pub app_package: String,
 }
 
+/// The whole text of a field.
 #[derive(Clone, PartialEq, Message)]
-pub struct ImeKeyInject {
+pub struct ExtractedText {
+    /// New for every version of it.
+    #[prost(int32, tag = "1")]
+    pub id: i32,
+    #[prost(string, tag = "2")]
+    pub text: String,
+}
+
+/// From the TV: what has the focus now.
+#[derive(Clone, PartialEq, Message)]
+pub struct StartInput {
     #[prost(message, optional, tag = "1")]
-    pub app_info: Option<AppInfo>,
+    pub editor: Option<EditorInfo>,
+    #[prost(message, optional, tag = "2")]
+    pub text: Option<ExtractedText>,
+}
+
+/// To the TV: changes to the text of the field `editor`. For none (0) it types them as keys instead: as many deletions as
+/// `ReplaceText` spans, and then its text.
+#[derive(Clone, PartialEq, Message)]
+pub struct BatchEdit {
+    #[prost(int32, tag = "1")]
+    pub editor: i32,
+    #[prost(int32, tag = "2")]
+    pub text: i32,
+    #[prost(message, repeated, tag = "3")]
+    pub edits: Vec<Edit>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct Edit {
+    #[prost(message, optional, tag = "2")]
+    pub replace: Option<ReplaceText>,
+    #[prost(message, optional, tag = "5")]
+    pub action: Option<EditorAction>,
+}
+
+/// Counted in UTF-16 units, as Java's strings are.
+#[derive(Clone, PartialEq, Message)]
+pub struct ReplaceText {
+    #[prost(int32, tag = "1")]
+    pub start: i32,
+    #[prost(int32, tag = "2")]
+    pub end: i32,
+    #[prost(string, tag = "3")]
+    pub text: String,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct EditorAction {
+    #[prost(int32, tag = "1")]
+    pub action: i32,
+}
+
+/// From the TV: the text is another now.
+#[derive(Clone, PartialEq, Message)]
+pub struct TextChanged {
+    /// By an edit of this client's.
+    #[prost(bool, tag = "1")]
+    pub is_ours: bool,
+    #[prost(message, optional, tag = "2")]
+    pub text: Option<ExtractedText>,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -132,7 +204,12 @@ pub struct RemoteMessage {
     #[prost(message, optional, tag = "10")]
     pub key_inject: Option<KeyInject>,
     #[prost(message, optional, tag = "20")]
-    pub ime_key_inject: Option<ImeKeyInject>,
+    pub start_input: Option<StartInput>,
+    /// The TV says by the same number whether its keyboard is up, which reads as one without edits.
+    #[prost(message, optional, tag = "21")]
+    pub batch_edit: Option<BatchEdit>,
+    #[prost(message, optional, tag = "22")]
+    pub text_changed: Option<TextChanged>,
     #[prost(message, optional, tag = "40")]
     pub start: Option<Start>,
     #[prost(message, optional, tag = "50")]
@@ -150,6 +227,10 @@ impl RemoteMessage {
         Self { app_link_launch_request: Some(AppLinkLaunchRequest { app_link: app_link.into() }), ..Self::default() }
     }
 
+    pub fn edit(editor: i32, text: i32, edit: Edit) -> Self {
+        Self { batch_edit: Some(BatchEdit { editor, text, edits: vec![edit] }), ..Self::default() }
+    }
+
     pub fn pong(request: &PingRequest) -> Self {
         Self { ping_response: Some(PingResponse { val1: request.val1 }), ..Self::default() }
     }
@@ -160,6 +241,16 @@ impl RemoteMessage {
 
     pub fn set_active(features: i32) -> Self {
         Self { set_active: Some(SetActive { active: features }), ..Self::default() }
+    }
+}
+
+impl Edit {
+    pub fn replace(start: i32, end: i32, text: &str) -> Self {
+        Self { replace: Some(ReplaceText { start, end, text: text.into() }), action: None }
+    }
+
+    pub fn action(action: i32) -> Self {
+        Self { replace: None, action: Some(EditorAction { action }) }
     }
 }
 

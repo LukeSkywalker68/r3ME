@@ -91,7 +91,7 @@ impl Wall {
                 None => library_stage(&app, LibMode::Wall),
             }
         });
-        self.pictures.fetch(&self.weak);
+        self.pictures.fetch(&self.weak, arrived);
         self.shown = Some(lib);
     }
 }
@@ -106,7 +106,7 @@ fn window(at: usize, len: usize, columns: usize) -> Range<usize> {
 
 /// Where a picture goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Spot {
+pub(super) enum Spot {
     /// An entry of the list.
     Entry(usize),
     /// The big picture: an entry, and which of its scenes.
@@ -263,7 +263,7 @@ fn signs(name: &str) -> bool {
 
 fn key(cut: Cut, url: &str) -> (Cut, String) {
     // A provider may well tell the logos of its channels apart by a token.
-    (cut, if cut == Cut::Logo { url.to_string() } else { known_by(url) })
+    (cut, if matches!(cut, Cut::Logo | Cut::Bare) { url.to_string() } else { known_by(url) })
 }
 
 impl Queue {
@@ -371,8 +371,13 @@ impl Pictures {
         q.want = first.into_iter().chain(again).collect();
     }
 
-    /// Fetches what is wanted on tokio's blocking pool, until nothing is.
-    fn fetch(&self, weak: &slint::Weak<AppWindow>) {
+    /// Wants the pictures of all entries cut so, for a list that is shown whole.
+    pub(super) fn want_all(&self, list: &LibraryList, cut: Cut) {
+        self.want(which(list), wanted(list, 0..list.items.len(), 0).into_iter().map(|w| Wanted { cut, ..w }).collect());
+    }
+
+    /// Fetches what is wanted on tokio's blocking pool, until nothing is. `told` puts each in its place.
+    pub(super) fn fetch(&self, weak: &slint::Weak<AppWindow>, told: fn(&AppWindow, Spot, Option<LibraryPicture>)) {
         loop {
             {
                 let mut q = self.queue();
@@ -387,7 +392,7 @@ impl Pictures {
                     let fetch = || {
                         crate::art::fetch_image(&url).map(|img| w.cut.pixels(&img)).map_err(|e| {
                             // There are not many of these, and each is one the user looks for.
-                            if w.cut == Cut::Logo {
+                            if matches!(w.cut, Cut::Logo | Cut::Bare) {
                                 tracing::info!("logo {}: {e:#}", crate::art::shown(&url));
                             } else {
                                 tracing::debug!("library picture {}: {e:#}", crate::art::shown(&url));
@@ -404,7 +409,7 @@ impl Pictures {
                     let queue = this.clone();
                     ui(&weak, move |app| {
                         if queue.queue().list == list {
-                            spots.into_iter().for_each(|spot| arrived(&app, spot, picture.clone().ok()));
+                            spots.into_iter().for_each(|spot| told(&app, spot, picture.clone().ok()));
                         }
                     });
                 }

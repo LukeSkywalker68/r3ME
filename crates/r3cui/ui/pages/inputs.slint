@@ -43,6 +43,7 @@ export component InputsPage inherits Layer {
         title: Control.power-on && Playback.staged ? Playback.title : "";
         sub: Playback.under;
         picture: Playback.poster;
+        soft: Playback.backdrop;
         is-logo: Playback.poster-is-logo;
         progress: Playback.progress;
         left: Playback.time-left;
@@ -58,6 +59,7 @@ export component InputsPage inherits Layer {
         pick(i) => { Nav.activate(i); }
         open-playing => { Nav.go(PageId.home, 0); }
         play-pause => { Control.play-pause(); }
+        skip(on) => { Tiles.skip(on); }
         power(yes) => {
             if (yes) { root.power-down(); } else { root.power-up(); }
         }

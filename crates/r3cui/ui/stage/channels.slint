@@ -16,6 +16,7 @@ export component ChannelWall inherits Rectangle {
     in property <length> foot;
     callback touch-title(int);
     callback touch-open();
+    callback hold-title(int);
     callback aside(length);
     callback let-go(length);
 
@@ -151,7 +152,7 @@ export component ChannelWall inherits Rectangle {
         }
     }
 
-    // A finger: a tap goes to a channel, a longer touch only highlights it, and a drag moves through them.
+    // A finger: a tap goes to a channel, a longer touch opens what can be done with it, and a drag moves through them.
     touch := TouchArea {
         property <int> from;
         property <bool> dragged;
@@ -209,8 +210,9 @@ export component ChannelWall inherits Rectangle {
             let to = touch.row-at(touch.pressed-y);
             if (to >= 0 && to < root.total) {
                 touch.held = true;
-                Fx.haptic(Haptic.select);
+                Fx.haptic(Haptic.home-hold);
                 if (to != root.at) { root.touch-title(to); }
+                root.hold-title(to);
             }
         }
     }

@@ -357,6 +357,8 @@ export component Library inherits Rectangle {
     in property <bool> can-go-back;
     callback touch-title(int);
     callback touch-open();
+    // A finger rests on a channel.
+    callback hold-title(int);
     callback touch-back();
     // A finger goes to the side, by so much, and is let go there. That is no tap on what is under it.
     callback aside(length);
@@ -651,6 +653,7 @@ export component Library inherits Rectangle {
         foot: root.foot + root.dots;
         touch-title(i) => { root.touch-title(i); }
         touch-open => { root.touch-open(); }
+        hold-title(i) => { root.hold-title(i); }
         aside(by) => { root.aside(by); }
         let-go(by) => { root.let-go(by); }
     }

@@ -25,6 +25,10 @@ export global Prefs {
     // The user flipped the sound or haptics switch, or picked a look.
     callback toggled();
 
+    // The keyboard opens by itself when the TV asks for text, and searches made with it are offered again.
+    in-out property <bool> types-itself: true;
+    in-out property <bool> keeps-searches: true;
+
     // How Now Playing looks, and the names of the looks in the order they are offered.
     in-out property <NowLook> look;
     out property <[NowLook]> looks: [NowLook.edge, NowLook.whole, NowLook.picture];

@@ -4,6 +4,7 @@
 use crate::hardware::audio;
 use crate::app::webconfig::{app_looks, Answer, BackgroundPatch, Call, InputPatch, NewInput, RoleName};
 use crate::app::{backgrounds, icons, logos};
+use crate::app::backup::{Backup, SHORTEST};
 use crate::app::UiAction;
 use crate::configurator::{cleared, local, locked, missed, same_key};
 use host::{OwnPage, OwnTile};
@@ -34,9 +35,14 @@ const ART: [(&str, &str, &[u8]); 3] = [
     ("/art/emby-mark.svg", "image/svg+xml", include_bytes!("../../ui/assets/emby/emby-mark.svg")),
 ];
 const MAX_HEAD: usize = 16 << 10;
-/// Room for a MIDI file or a picture, the largest things a browser sends.
+/// Room for a MIDI file or a picture, the largest things a browser sends; but for a backup, which has all pictures in it.
 const MAX_BODY: usize = 1 << 20;
+const MAX_BACKUP: usize = 32 << 20;
+/// What locks a backup is sent beside the file, coded as in an address.
+const PASSWORD: &str = "x-backup-password";
 const READ_WITHIN: Duration = Duration::from_secs(10);
+/// A backup, also over a weak Wi-Fi.
+const READ_BACKUP_WITHIN: Duration = Duration::from_secs(120);
 /// Asking a driver for its targets or to start pairing goes out to the device.
 const DEVICE_WITHIN: Duration = Duration::from_secs(30);
 const TOKEN_BYTES: usize = 16;
@@ -105,6 +111,7 @@ struct Request {
     path: String,
     query: String,
     token: Option<String>,
+    password: Option<String>,
     body: Vec<u8>,
 }
 
@@ -125,7 +132,7 @@ impl Response {
 }
 
 async fn connection(mut stream: TcpStream, sitting: Shared, actions: mpsc::UnboundedSender<UiAction>) -> anyhow::Result<()> {
-    let request = tokio::time::timeout(READ_WITHIN, read(&mut stream)).await??;
+    let request = read(&mut stream, &sitting).await?;
     let response = match request {
         Some(r) => route(r, &sitting, &actions).await,
         None => Response::error(400, "Bad request"),
@@ -149,9 +156,10 @@ async fn connection(mut stream: TcpStream, sitting: Shared, actions: mpsc::Unbou
     Ok(())
 }
 
-async fn read(stream: &mut TcpStream) -> anyhow::Result<Option<Request>> {
+async fn read(stream: &mut TcpStream, sitting: &Shared) -> anyhow::Result<Option<Request>> {
     let mut raw = Vec::new();
     let mut chunk = [0u8; 4096];
+    let by = tokio::time::Instant::now() + READ_WITHIN;
     let head_end = loop {
         if let Some(i) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
             break i + 4;
@@ -159,7 +167,7 @@ async fn read(stream: &mut TcpStream) -> anyhow::Result<Option<Request>> {
         if raw.len() > MAX_HEAD {
             return Ok(None);
         }
-        let n = stream.read(&mut chunk).await?;
+        let n = tokio::time::timeout_at(by, stream.read(&mut chunk)).await??;
         if n == 0 {
             return Ok(None);
         }
@@ -171,12 +179,16 @@ async fn read(stream: &mut TcpStream) -> anyhow::Result<Option<Request>> {
     let (method, target) = (first.next().unwrap_or_default().to_string(), first.next().unwrap_or_default().to_string());
     let header = |name: &str| head.lines().skip(1).filter_map(|l| l.split_once(':')).find(|(k, _)| k.trim().eq_ignore_ascii_case(name)).map(|(_, v)| v.trim().to_string());
     let length: usize = header("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
-    if length > MAX_BODY {
+    let token = header("authorization").and_then(|v| v.strip_prefix("Bearer ").map(str::to_string));
+    // So much is only taken from who is signed in.
+    let is_backup = target.starts_with("/api/backup/") && is_signed_in(token.as_ref(), sitting).await;
+    if length > if is_backup { MAX_BACKUP } else { MAX_BODY } {
         return Ok(None);
     }
+    let by = if is_backup { by + READ_BACKUP_WITHIN } else { by };
     let mut body = raw[head_end..].to_vec();
     while body.len() < length {
-        let n = stream.read(&mut chunk).await?;
+        let n = tokio::time::timeout_at(by, stream.read(&mut chunk)).await??;
         if n == 0 {
             break;
         }
@@ -184,8 +196,8 @@ async fn read(stream: &mut TcpStream) -> anyhow::Result<Option<Request>> {
     }
     body.truncate(length);
     let (path, query) = target.split_once('?').map_or((target.clone(), String::new()), |(p, q)| (p.to_string(), q.to_string()));
-    let token = header("authorization").and_then(|v| v.strip_prefix("Bearer ").map(str::to_string));
-    Ok(Some(Request { method, path, query, token, body }))
+    let password = header(PASSWORD).map(|p| decode(&p));
+    Ok(Some(Request { method, path, query, token, password, body }))
 }
 
 async fn route(r: Request, sitting: &Shared, actions: &mpsc::UnboundedSender<UiAction>) -> Response {
@@ -215,11 +227,15 @@ async fn route(r: Request, sitting: &Shared, actions: &mpsc::UnboundedSender<UiA
     if r.method == "POST" && r.path == "/api/login" {
         return login(&r.body, sitting).await;
     }
-    {
-        let s = sitting.lock().await;
-        if !r.token.as_ref().is_some_and(|t| s.tokens.contains(t)) {
-            return Response::error(401, "Sign in with the key shown on the remote");
-        }
+    if !is_signed_in(r.token.as_ref(), sitting).await {
+        return Response::error(401, "Sign in with the key shown on the remote");
+    }
+    if let Some(what) = r.path.strip_prefix("/api/backup/").map(str::to_string) {
+        return match what.as_str() {
+            "now" if r.method == "GET" => backup(&what, r, actions).await,
+            "save" | "look" | "restore" | "undo" if r.method == "POST" => backup(&what, r, actions).await,
+            _ => Response::error(404, "Not found"),
+        };
     }
     let segments: Vec<&str> = r.path.trim_start_matches("/api/").split('/').collect();
     let body = || serde_json::from_slice::<Value>(&r.body).unwrap_or(Value::Null);
@@ -259,16 +275,15 @@ async fn route(r: Request, sitting: &Shared, actions: &mpsc::UnboundedSender<UiA
             Err(_) => Response::error(400, "Send the apps to pin"),
         },
         ("GET", ["app-looks"]) => Response::json(200, &app_looks()),
-        ("GET", ["app-logo", name]) => match marks::wordmark(&decode(name)) {
-            Some(logo) => Response { status: 200, kind: if marks::is_png(logo) { "image/png" } else { "image/svg+xml" }, body: logo.to_vec() },
-            None => Response::error(404, "There is no logo for this app"),
-        },
-        // An app by its target and its name: `/api/app-picture/app.com.netflix.ninja?name=Netflix`.
-        ("GET", ["app-picture", target]) => {
-            let what = icons::picture_on_tile(&decode(target), &param(&r.query, "name").unwrap_or_default());
-            match what.and_then(|what| icons::kept(&crate::app::session::data_dir(), &what)) {
+        // An app by its target and its name: `/api/app-logo/app.com.netflix.ninja?name=Netflix`.
+        ("GET", ["app-logo", target]) => {
+            let name = param(&r.query, "name").unwrap_or_default();
+            if let Some(logo) = marks::wordmark(&name) {
+                return Response { status: 200, kind: if marks::is_png(logo) { "image/png" } else { "image/svg+xml" }, body: logo.to_vec() };
+            }
+            match icons::logo_name(&decode(target), &name).and_then(|what| icons::kept(&crate::app::session::data_dir(), &what)) {
                 Some(body) => Response { status: 200, kind: "image/png", body },
-                None => Response::error(404, "Its picture is not known yet"),
+                None => Response::error(404, "Its logo is not known yet"),
             }
         }
         ("GET", ["app-icon", target]) => match icons::kept(&crate::app::session::data_dir(), &decode(target)) {
@@ -353,6 +368,43 @@ async fn route(r: Request, sitting: &Shared, actions: &mpsc::UnboundedSender<UiA
     }
 }
 
+async fn is_signed_in(token: Option<&String>, sitting: &Shared) -> bool {
+    let s = sitting.lock().await;
+    token.is_some_and(|t| s.tokens.contains(t))
+}
+
+/// What is done with a backup: telling what would be in one, saving one, looking into one, bringing that back, and undoing that.
+async fn backup(what: &str, r: Request, actions: &mpsc::UnboundedSender<UiAction>) -> Response {
+    if what == "undo" {
+        return ask(actions, Call::Undo).await;
+    }
+    let Some(Answer::Backup(now, can_undo)) = call(actions, Call::Backup).await else { return Response::error(503, "r3cui is busy; try again") };
+    if what == "now" {
+        return Response::json(200, &json!({ "counts": now.counts(), "can_undo": can_undo }));
+    }
+    let password = r.password.unwrap_or_default();
+    if what == "save" {
+        if password.chars().count() < SHORTEST {
+            return Response::error(400, format!("The password needs at least {SHORTEST} characters."));
+        }
+        return match tokio::task::spawn_blocking(move || now.locked(&password)).await {
+            Ok(Ok(file)) if file.len() > MAX_BACKUP => Response::error(400, "This is more than one file can hold. Delete some of your pictures first."),
+            Ok(Ok(file)) => Response { status: 200, kind: "application/octet-stream", body: file },
+            Ok(Err(why)) => Response::error(500, why),
+            Err(e) => Response::error(500, e.to_string()),
+        };
+    }
+    let found = match tokio::task::spawn_blocking(move || Backup::unlocked(&r.body, &password)).await {
+        Ok(Ok(found)) => found,
+        Ok(Err(problem)) => return Response::error(400, problem.said()),
+        Err(e) => return Response::error(500, e.to_string()),
+    };
+    match what {
+        "look" => Response::json(200, &json!({ "made": found.made, "version": found.version, "there": found.counts(), "now": now.counts() })),
+        _ => ask(actions, Call::Restore(Box::new(found))).await,
+    }
+}
+
 async fn login(body: &[u8], sitting: &Shared) -> Response {
     let typed = serde_json::from_slice::<Value>(body).ok().and_then(|v| v["key"].as_str().map(str::to_string)).unwrap_or_default();
     let mut s = sitting.lock().await;
@@ -385,6 +437,7 @@ async fn ask(actions: &mpsc::UnboundedSender<UiAction>, c: Call) -> Response {
         Some(Answer::Config(config)) => Response::json(200, &config),
         Some(Answer::Done | Answer::Driver(_) | Answer::Asked(_)) => Response::json(200, &json!({})),
         Some(Answer::Failed(why)) => Response::error(400, why),
+        Some(Answer::Backup(..)) => Response::error(500, "That is for no browser"),
         None => Response::error(503, "r3cui is busy; try again"),
     }
 }

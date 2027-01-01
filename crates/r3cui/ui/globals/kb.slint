@@ -14,6 +14,9 @@ export global Kb {
     in-out property <KbPurpose> purpose;
     // What is being typed, from whoever opens the keyboard; set before `start`.
     in-out property <InputKind> kind;
+    // For the TV: searches from before, to take again, and whether the action key searches.
+    in-out property <[string]> earlier;
+    in-out property <bool> searches;
     in property <string> title;
     in property <string> caption;
     // The least characters the action key accepts, for a code.
@@ -21,6 +24,8 @@ export global Kb {
     callback reset();
     // Ready the keyboard for other text, starting from this.
     callback start(string);
+    // The text was made this on the TV.
+    callback changed-there(string);
     // "up", "down", "left", "right", "ok" or "back"
     callback nav(NavKey);
     callback tap(int);

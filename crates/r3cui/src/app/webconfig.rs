@@ -4,6 +4,7 @@
 
 use crate::app::global::own_mark;
 use crate::app::backgrounds::{self, Shading};
+use crate::app::backup::Backup;
 use crate::app::kept;
 use crate::app::logos::{self, Picture};
 use crate::app::swatch::{self, SWATCHES};
@@ -49,6 +50,10 @@ pub(crate) enum Call {
     Paired(String, Paired),
     /// The driver itself, to ask for its targets or to pair, which take a while.
     Driver(String),
+    /// All that is set up, for a backup; one to bring back; and back to what was there before the last.
+    Backup,
+    Restore(Box<Backup>),
+    Undo,
     /// What a field of a driver can point at.
     Ask(String, TargetKind),
     /// What a driver answered for its targets, kept for the remote's own pickers.
@@ -59,6 +64,8 @@ pub(crate) enum Answer {
     Config(Box<Config>),
     Driver(Arc<dyn Driver>),
     Asked(Targets<'static>),
+    /// With whether there is one to go back to.
+    Backup(Box<Backup>, bool),
     Done,
     Failed(String),
 }
@@ -85,7 +92,7 @@ pub(crate) fn change(host: &Host, call: &Call) -> Option<Result<Modules, String>
         Call::Background(id, patch) => background(host, id, patch),
         Call::RemoveBackground(id) => remove_background(host, id),
         Call::Paired(id, fields) => paired(host, id, fields.clone()),
-        Call::Config | Call::Driver(_) | Call::Ask(..) | Call::Targets { .. } | Call::Try(_) => return None,
+        Call::Config | Call::Driver(_) | Call::Ask(..) | Call::Targets { .. } | Call::Try(_) | Call::Backup | Call::Restore(_) | Call::Undo => return None,
     })
 }
 
@@ -119,22 +126,23 @@ fn hex((r, g, b): (u8, u8, u8)) -> String {
     format!("#{r:02X}{g:02X}{b:02X}")
 }
 
-/// How an app is shown while its icon is not known: its mark, if it has one, and whether there is a logo with its name written out.
+/// How an app is shown while its icon is not known: its mark, if it has one, and whether its logo says its name.
 #[derive(Debug, Serialize)]
 pub(crate) struct AppLook {
     name: &'static str,
     path: &'static str,
     /// The mark's, as `#RRGGBB`.
     colour: String,
-    logo: bool,
+    says_name: bool,
 }
 
 pub(crate) fn app_looks() -> Vec<AppLook> {
     let look = |name| {
         let mark = marks::app(name);
-        AppLook { name, path: mark.map_or("", |m| m.path), colour: hex(mark.map_or((255, 255, 255), |m| m.rgb)), logo: marks::wordmark(name).is_some() }
+        AppLook { name, path: mark.map_or("", |m| m.path), colour: hex(mark.map_or((255, 255, 255), |m| m.rgb)), says_name: marks::wordmark(name).is_some() || marks::logo_says_name(name) == Some(true) }
     };
-    marks::app_names().map(look).collect()
+    let others = marks::names_in_store().filter(|name| !marks::app_names().any(|known| known.eq_ignore_ascii_case(name)));
+    marks::app_names().chain(others).map(look).collect()
 }
 
 #[derive(Debug, Serialize)]
@@ -790,10 +798,10 @@ mod tests {
     }
 
     #[test]
-    fn an_app_has_its_logo_and_one_that_is_not_known_has_none() {
+    fn an_app_has_its_look_and_one_that_is_not_known_has_none() {
         let looks = app_looks();
-        let of = |name: &str| looks.iter().find(|l| l.name == name).map(|l| (l.logo, !l.path.is_empty()));
-        assert_eq!((of("Netflix"), of("Disney+"), of("MUBI"), of("Weatherbox")), (Some((true, true)), Some((true, false)), Some((false, true)), None));
+        let of = |name: &str| looks.iter().find(|l| l.name == name).map(|l| (l.says_name, !l.path.is_empty()));
+        assert_eq!((of("Netflix"), of("Disney+"), of("MUBI"), of("Weatherbox")), (Some((true, true)), Some((true, false)), Some((true, true)), None));
     }
 
     #[tokio::test]

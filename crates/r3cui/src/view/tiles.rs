@@ -4,6 +4,7 @@ use crate::app::model::Model;
 use crate::app::UiAction;
 use crate::view::pages::app_tile;
 use crate::{AppWindow, PinnedApp, Tiles};
+use buttons::Button;
 use slint::{ComponentHandle, Model as _, ModelRc, VecModel};
 use tokio::sync::mpsc;
 
@@ -28,6 +29,8 @@ pub(crate) fn listen(app: &AppWindow, actions: &mpsc::UnboundedSender<UiAction>)
     };
     g.on_open_other(tell(|| UiAction::GoElsewhere));
     g.on_play_pause_other(tell(|| UiAction::PlayPauseElsewhere));
+    let to = actions.clone();
+    g.on_skip(move |on| drop(to.send(UiAction::Button(if on { Button::Next } else { Button::Prev }))));
     let to = actions.clone();
     g.on_open_app(move |at| drop(to.send(UiAction::OpenHomeApp(at.max(0) as usize))));
     let to = actions.clone();

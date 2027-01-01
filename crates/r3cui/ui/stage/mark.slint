@@ -4,12 +4,14 @@ import { Control } from "../globals/control.slint";
 import { Fx } from "../globals/fx.slint";
 import { Health } from "../globals/health.slint";
 import { Nav } from "../globals/nav.slint";
+import { Typing } from "../globals/typing.slint";
 import { Art, Icons, Logo } from "../marks/icons.slint";
 import { Theme, Layout } from "../theme.slint";
 import { BackgroundOf, PageId } from "../types.slint";
 import { BehindPage } from "../widgets/behind-page.slint";
 import { NoticeScreen } from "../widgets/notice.slint";
 import { Spinner } from "../widgets/spinner.slint";
+import { TypeButton } from "../widgets/type-button.slint";
 import { VolumeChip } from "volume-chip.slint";
 import { WarningRow } from "warning-row.slint";
 
@@ -117,6 +119,10 @@ export component MarkView inherits Rectangle {
             Cfg.open();
             Nav.go(PageId.integrations, 0);
         }
+    }
+    if (Typing.field != 0 || (Typing.blind && Control.app != "")) && !root.no-inputs && Health.warning == "": TypeButton {
+        x: (parent.width - self.width) / 2;
+        y: Layout.centring + 556px;
     }
     if Control.has-volume: VolumeChip {
         y: Layout.screen-h - 100px;

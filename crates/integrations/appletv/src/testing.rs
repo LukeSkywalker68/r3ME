@@ -14,9 +14,10 @@ use crate::opack::{self, Value};
 use crate::playing::{apple_time, archive};
 use crate::protocol::{button, event, failure, frame, key, kind, name, no_such_app, response, Attention, HidCommand, MediaCommand, PASSWORD_TYPE_PIN};
 use crate::srp;
+use crate::text::{there, Field};
 use crate::tlv8::{error, tag, Tlv};
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{broadcast, watch};
@@ -34,7 +35,7 @@ pub struct FakeApp {
     pub icon: Vec<u8>,
 }
 /// Sessions this crate's client never opens but pyatv's does, and closes: a TV answers each with nothing to say.
-const ACKNOWLEDGED: &[&str] = &["_touchStart", "_touchStop", "_tiStart", "_tiStop", "_sessionStop"];
+const ACKNOWLEDGED: &[&str] = &["_touchStart", "_touchStop", "_sessionStop"];
 const NO_HANDLER: &str = "No request handler";
 const FAKE_SESSION_ID: u64 = 5555;
 const EVENT_BACKLOG: usize = 16;
@@ -93,6 +94,8 @@ enum Push {
     Attention(Attention),
     /// A now-playing event's archive.
     Playing(Arc<Vec<u8>>),
+    /// A text field got the focus, or lost it.
+    Field,
     Kick,
 }
 
@@ -112,6 +115,9 @@ struct Shared {
     skips: Mutex<Vec<f64>>,
     playing: Mutex<Option<FakePlaying>>,
     attention: Mutex<Attention>,
+    /// The text field that has the focus.
+    field: Mutex<Option<Field>>,
+    hides: AtomicBool,
     accepted: AtomicUsize,
     push: broadcast::Sender<Push>,
 }
@@ -142,6 +148,8 @@ impl FakeAppleTv {
             skips: Mutex::default(),
             playing: Mutex::default(),
             attention: Mutex::new(Attention::Awake),
+            field: Mutex::default(),
+            hides: AtomicBool::new(false),
             accepted: AtomicUsize::new(0),
             push: broadcast::channel(EVENT_BACKLOG).0,
         });
@@ -208,6 +216,22 @@ impl FakeAppleTv {
         let _ = self.shared.push.send(Push::Playing(Arc::new(archive(Some(STATE_STOPPED), Some(0.0), None, None, None))));
     }
 
+    /// A text field with this in it gets the focus, or none has it any more.
+    pub fn set_field(&self, text: Option<&str>) {
+        *self.shared.field.lock().unwrap() = text.map(|text| Field { session: random::<16>().to_vec(), text: text.into(), app: "Fake Player".into(), ..Field::default() });
+        let _ = self.shared.push.send(Push::Field);
+    }
+
+    /// A text field that does not tell what is in it gets the focus.
+    pub fn set_hidden_field(&self) {
+        self.shared.hides.store(true, Ordering::SeqCst);
+        self.set_field(Some(""));
+    }
+
+    pub fn text(&self) -> Option<String> {
+        self.shared.field.lock().unwrap().as_ref().map(|field| field.text.clone())
+    }
+
     /// Connections that got past pair-verify.
     pub fn accepted(&self) -> usize {
         self.shared.accepted.load(Ordering::SeqCst)
@@ -264,7 +288,7 @@ async fn accept(listener: TcpListener, shared: Arc<Shared>) {
         let Ok((tcp, _)) = listener.accept().await else { return };
         let shared = shared.clone();
         tokio::spawn(async move {
-            let mut client = Client { channel: Channel::new(tcp), shared: &shared, setup: None, setup_key: None, verifying: None, verified: false, remote_session: !shared.remote_session, interests: HashSet::new(), held: HashSet::new(), sent: 0 };
+            let mut client = Client { channel: Channel::new(tcp), shared: &shared, setup: None, setup_key: None, verifying: None, verified: false, remote_session: !shared.remote_session, interests: HashSet::new(), held: HashSet::new(), hears_text: false, sent: 0 };
             if let Err(e) = client.serve().await {
                 tracing::debug!("fake Apple TV: client gone: {e}");
             }
@@ -290,6 +314,8 @@ struct Client<'a> {
     remote_session: bool,
     interests: HashSet<String>,
     held: HashSet<HidCommand>,
+    /// It has asked for the text fields (`_tiStart`).
+    hears_text: bool,
     sent: u64,
 }
 
@@ -314,6 +340,12 @@ impl Client<'_> {
                 push = pushes.recv() => match push {
                     Ok(Push::Attention(attention)) if self.verified => self.tell_attention(attention).await?,
                     Ok(Push::Playing(event)) if self.verified => self.tell_playing(&event).await?,
+                    Ok(Push::Field) if self.verified && self.hears_text => {
+                        let field = self.field();
+                        self.sent += 1;
+                        let what = if matches!(&field, Value::Dict(pairs) if pairs.is_empty()) { name::TEXT_STOPPED } else { name::TEXT_STARTED };
+                        self.channel.send(frame::ENCRYPTED_OPACK, &event(what, field, self.sent)).await?;
+                    }
                     Ok(Push::Kick) | Err(broadcast::error::RecvError::Closed) => return Ok(()),
                     _ => {}
                 },
@@ -434,6 +466,21 @@ impl Client<'_> {
         self.channel.send(frame::ENCRYPTED_OPACK, &crate::protocol::event(name::NOW_PLAYING, info, self.sent)).await
     }
 
+    /// What it says of its text field; nothing without one.
+    fn field(&self) -> Value {
+        let hides = self.shared.hides.load(Ordering::SeqCst);
+        let field = self.shared.field.lock().unwrap().clone().map(|field| if hides { Field { text: String::new(), ..field } } else { field });
+        Value::Dict(field.iter().flat_map(|field| [(Value::from(key::TEXT_VERSION), Value::Int(1)), (Value::from(key::TEXT), Value::Data(there::archive(field, 0)))]).collect())
+    }
+
+    /// Does what it is told with the text. That is for the field which has the focus now, and only while its text is asked for.
+    fn change_text(&mut self, operation: &[u8]) {
+        let (Some((session, all, more)), true) = (there::told(operation), self.hears_text) else { return };
+        if let Some(field) = self.shared.field.lock().unwrap().as_mut().filter(|field| field.session == session) {
+            field.text = all.unwrap_or_else(|| std::mem::take(&mut field.text)) + &more.unwrap_or_default();
+        }
+    }
+
     async fn handle(&mut self, message: &Value) -> Result<()> {
         let empty = Value::Dict(Vec::new());
         let body = message.get(key::CONTENT).unwrap_or(&empty);
@@ -444,11 +491,17 @@ impl Client<'_> {
                 if let Some(Value::Array(events)) = body.get(key::REGISTER_EVENTS) {
                     self.interests.extend(events.iter().filter_map(Value::as_str).map(String::from));
                 }
+            } else if let (name::TEXT_CHANGE, Some(operation)) = (what, body.get(key::TEXT).and_then(Value::as_data)) {
+                self.change_text(operation);
             }
             return Ok(());
         }
         let reply = match what {
             name::SYSTEM_INFO => response(message, empty.clone()),
+            name::TEXT_START | name::TEXT_STOP => {
+                self.hears_text = what == name::TEXT_START;
+                response(message, if self.hears_text { self.field() } else { empty.clone() })
+            }
             other if ACKNOWLEDGED.contains(&other) => response(message, empty.clone()),
             name::SESSION_START => response(message, Value::dict([(key::SESSION_ID, Value::Int(FAKE_SESSION_ID))])),
             name::TV_REMOTE_SESSION_START if self.shared.remote_session => {

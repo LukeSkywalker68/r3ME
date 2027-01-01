@@ -10,6 +10,7 @@ use crate::Kb;
 use crate::{AppWindow, InputKind, JoinState, KbPurpose, KeyCell, KeyGlyph, QuickCell};
 use crate::app::UiAction;
 use crate::view::keyboard;
+use r3cui_sdk::api::TypingIntent;
 use slint::{ComponentHandle, Model as _, ModelRc, VecModel};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -47,8 +48,10 @@ pub(crate) fn wire_keyboard(app: &AppWindow, tx: mpsc::UnboundedSender<UiAction>
     let (keys, quick_keys) = (Rc::new(VecModel::<KeyCell>::default()), Rc::new(VecModel::<QuickCell>::default()));
     app.global::<Kb>().set_keys(ModelRc::from(keys.clone()));
     app.global::<Kb>().set_quick(ModelRc::from(quick_keys.clone()));
+    // What the TV was told last, or had itself.
+    let sent = Rc::new(RefCell::new(String::new()));
     let after = Rc::new({
-        let kb = kb.clone();
+        let (kb, sent) = (kb.clone(), sent.clone());
         move |outcome: keyboard::Outcome| {
             let Some(app) = weak.upgrade() else { return };
             let state = app.global::<Kb>();
@@ -77,10 +80,21 @@ pub(crate) fn wire_keyboard(app: &AppWindow, tx: mpsc::UnboundedSender<UiAction>
             state.set_has_eye(kb.has_eye());
             state.set_revealed(kb.revealed());
             state.set_eye_focused(kb.eye_focused());
+            let is_there = state.get_purpose() == KbPurpose::Tv;
+            let text = kb.text().to_string();
             drop(kb);
+            if is_there && *sent.borrow() != text {
+                sent.replace(text.clone());
+                crate::view::typing::typed(&text);
+                let _ = tx.send(UiAction::Type(TypingIntent::Text(crate::view::typing::open_for(&app), text)));
+            }
             match outcome {
                 keyboard::Outcome::Stay => {}
                 keyboard::Outcome::Leave => app.global::<Nav>().invoke_back(),
+                keyboard::Outcome::Done(_) if is_there => {
+                    let _ = tx.send(UiAction::Type(TypingIntent::Enter(crate::view::typing::open_for(&app))));
+                    app.global::<Nav>().invoke_back();
+                }
                 keyboard::Outcome::Done(server) if state.get_purpose() == KbPurpose::TimeServer => {
                     let _ = tx.send(UiAction::Clock(clock::Action::Server(server)));
                     app.global::<Nav>().invoke_back();
@@ -108,6 +122,14 @@ pub(crate) fn wire_keyboard(app: &AppWindow, tx: mpsc::UnboundedSender<UiAction>
             after(keyboard::Outcome::Stay);
         }
     });
+    app.global::<Kb>().on_changed_there({
+        let (kb, after, sent) = (kb.clone(), after.clone(), sent.clone());
+        move |text| {
+            sent.replace(text.to_string());
+            kb.borrow_mut().set_text(&text);
+            after(keyboard::Outcome::Stay);
+        }
+    });
     app.global::<Kb>().on_start({
         let (kb, after, weak) = (kb.clone(), after.clone(), app.as_weak());
         move |text| {
@@ -115,6 +137,11 @@ pub(crate) fn wire_keyboard(app: &AppWindow, tx: mpsc::UnboundedSender<UiAction>
             let state = app.global::<Kb>();
             let kind = state.get_kind();
             match state.get_purpose() {
+                KbPurpose::Tv => {
+                    let action = if state.get_searches() { keyboard::Action::Search } else { keyboard::Action::Done };
+                    sent.replace(text.to_string());
+                    kb.borrow_mut().start_there(kind, action, &text, state.get_earlier().iter().map(String::from).collect());
+                }
                 KbPurpose::Code => kb.borrow_mut().start(kind, state.get_min_len().max(0) as usize, keyboard::Action::Pair, &text),
                 _ => kb.borrow_mut().start(kind, 0, keyboard::Action::for_kind(kind), &text),
             }

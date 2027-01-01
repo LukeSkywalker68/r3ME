@@ -26,6 +26,7 @@ pub mod protocol;
 mod session;
 mod srp;
 mod state;
+mod text;
 #[cfg(feature = "testing")]
 pub mod testing;
 mod tlv8;
@@ -39,3 +40,4 @@ pub use playing::Playing;
 pub use protocol::{Attention, HidCommand, MediaCommand};
 pub use session::{connect, AppleTvHandle};
 pub use state::{Link, TvState};
+pub use text::Field;

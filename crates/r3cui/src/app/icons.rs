@@ -1,12 +1,12 @@
-//! The icons of the apps pinned for a TV box. Each is asked for once, of the box or of the app's store, whichever its
-//! integration knows, and kept as a file in the data folder. So is the picture its maker drew for the Apple TV, for the larger
-//! buttons: that has the same shape for every app.
+//! The icons of the apps pinned for a TV box. Each is asked for once, of Apple's store where the app is known to be there, or
+//! else of its box or its own store, whichever its integration knows, and kept as a file in the data folder. So is the logo for
+//! the larger buttons, which is cut out of the picture the app has for the Apple TV.
 
 use crate::app::session::data_dir;
-use crate::art::{app_icon, fetch_image, may_come, tv_picture, Pixels};
+use crate::art::{app_icon, app_logo, fetch_image, may_come, Pixels};
 use crate::view::{pages, ui};
 use crate::AppWindow;
-use host::{Does, Host, Pin, TileShows, TileSize};
+use host::{Does, Host, Pin};
 use r3cui_sdk::api::{NoAnswer, Picture, TargetKind};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -14,13 +14,13 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
 
-pub(crate) const FOLDER: &str = "app-icons";
-/// Where 0.13.0 kept them. Some had words written over them, so all are asked for anew.
-const FORMER: &str = "apps";
+pub(crate) const FOLDER: &str = "store-icons";
+/// Where earlier versions kept them, from stores that take icons of any shape: all are asked for anew.
+const FORMER: [&str; 2] = ["apps", "app-icons"];
 /// One that nobody told of, as while the box was off, is asked for again after so long.
 const AGAIN: Duration = Duration::from_secs(300);
 
-/// So many pictures are asked for at a time: Apple answers only so many questions a minute.
+/// So many icons are asked for at a time: Apple answers only so many questions a minute.
 static APPLE: Semaphore = Semaphore::const_new(2);
 
 /// Which icons were asked for: by the app, and when it failed if it did.
@@ -29,9 +29,8 @@ pub(crate) struct Icons(Arc<Mutex<HashMap<String, Option<Instant>>>>);
 
 /// Clears away what an earlier version kept.
 pub(crate) fn tidy(dir: &Path) {
-    let former = dir.join(FORMER);
-    if former.is_dir() {
-        if let Err(e) = std::fs::remove_dir_all(&former) {
+    for former in FORMER.map(|name| dir.join(name)).iter().filter(|former| former.is_dir()) {
+        if let Err(e) = std::fs::remove_dir_all(former) {
             tracing::warn!("{}: {e}", former.display());
         }
     }
@@ -44,7 +43,7 @@ impl Icons {
 
     /// Sees to it that the icons of the apps pinned for the box `on` get on the screen. Within a tokio runtime.
     pub(crate) fn want(&self, weak: &slint::Weak<AppWindow>, host: &Host, on: &str) {
-        host.modules().pins(on).iter().for_each(|Pin { target, name }| self.want_one(weak, host, on, target, name, true));
+        host.modules().pins(on).iter().for_each(|Pin { target, name }| self.want_one(weak, host, on, target, name));
     }
 
     /// The same for the apps on the user's own pages beside `input`, whichever box each is for.
@@ -52,34 +51,21 @@ impl Icons {
         for tile in host.modules().pages_beside(input).flat_map(|p| &p.tiles) {
             if let Does::Run { driver, target } = &tile.does {
                 if TargetKind::App.name_in(target).is_some() {
-                    let is_pictured = tile.size != TileSize::Small && tile.shows == TileShows::Logo && tile.mark.is_none() && tile.colour.is_none();
-                    self.want_one(weak, host, driver, target, &tile.name, is_pictured);
+                    self.want_one(weak, host, driver, target, &tile.name);
                 }
             }
         }
     }
 
-    fn want_one(&self, weak: &slint::Weak<AppWindow>, host: &Host, on: &str, target: &str, name: &str, is_pictured: bool) {
-        if self.is_new(target) {
-            self.fetch(weak, target.to_string(), host.app_icon(on, target), app_icon);
-        }
-        if is_pictured && marks::pictured_by_icon(name) {
-            if let Some(what) = picture_name(target, name).filter(|what| self.is_new(what)) {
-                self.fetch(weak, what, host.app_icon(on, target), tv_picture);
-            }
-            return;
-        }
+    fn want_one(&self, weak: &slint::Weak<AppWindow>, host: &Host, on: &str, target: &str, name: &str) {
         // Another box's own name for an app says nothing to Apple.
-        let is_apples = || host.modules().drivers.get(on).is_some_and(|d| d.kind == appletv::driver::SPEC.id);
-        if let Some(id) = apple_id(target, name).filter(|_| is_pictured && (marks::apple_tv(name).is_some() || is_apples())).map(str::to_string) {
-            let what = tv_name(&id);
-            if self.is_new(&what) {
-                let asked = async move {
-                    let _turn = APPLE.acquire().await;
-                    tokio::task::spawn_blocking(move || lookup::apple_tv_picture(&id)).await.unwrap_or(Err(lookup::NoAnswer)).map_err(|_| NoAnswer)
-                };
-                self.fetch(weak, what, Some(Box::pin(asked)), tv_picture);
-            }
+        let is_apples = host.modules().drivers.get(on).is_some_and(|d| d.kind == appletv::driver::SPEC.id);
+        let or_own = |known: Option<&str>| known.or_else(|| TargetKind::App.name_in(target).filter(|_| is_apples)).map(str::to_string);
+        if self.is_new(target) {
+            self.fetch(weak, target.to_string(), first(or_own(marks::app_store(name)), lookup::app_store_icon, host.app_icon(on, target)), |img| Some(app_icon(img)));
+        }
+        if let Some(what) = logo_name(target, name).filter(|what| marks::wordmark(name).is_none() && self.is_new(what)) {
+            self.fetch(weak, what, first(or_own(marks::on_apple_tv(name)), lookup::apple_tv_picture, host.app_icon(on, target)), app_logo);
         }
     }
 
@@ -93,7 +79,7 @@ impl Icons {
         !known
     }
 
-    fn fetch(&self, weak: &slint::Weak<AppWindow>, what: String, from: Option<Picture>, make: Make) {
+    fn fetch(&self, weak: &slint::Weak<AppWindow>, what: String, from: Picture, make: Make) {
         let (asked, weak) = (self.clone(), weak.clone());
         tokio::spawn(async move {
             match get(&data_dir(), &what, from, make).await {
@@ -111,31 +97,31 @@ impl Icons {
     }
 }
 
-/// The same for a button of the user's own, unless they gave it another name than the app has: that is not on the picture.
-pub(crate) fn picture_on_tile(target: &str, name: &str) -> Option<String> {
-    let id = apple_id(target, name)?;
-    marks::apple_tv_name(id).is_none_or(|known| known.eq_ignore_ascii_case(name)).then(|| tv_name(id))
+/// Makes of a picture what is kept, if that can be done.
+type Make = fn(&image::DynamicImage) -> Option<image::RgbaImage>;
+
+/// What the logo of an app is kept as: "logo.com.netflix.Netflix".
+pub(crate) fn logo_name(target: &str, name: &str) -> Option<String> {
+    marks::on_apple_tv(name).or_else(|| TargetKind::App.name_in(target)).map(|id| format!("logo.{id}"))
 }
 
-/// Makes of a picture what is kept.
-type Make = fn(&image::DynamicImage) -> image::RgbaImage;
-
-/// What an app is called on an Apple TV: by its name, or else as its box has it, which may be one, or have the same for it.
-fn apple_id<'a>(target: &'a str, name: &str) -> Option<&'a str> {
-    marks::apple_tv(name).or_else(|| TargetKind::App.name_in(target))
+/// The picture Apple's store has, asked for by `ask`, as all in there are of one shape; or else the one the app's box or its own
+/// store has.
+fn first(at_apple: Option<String>, ask: fn(&str) -> lookup::Found, own: Option<Picture>) -> Picture {
+    Box::pin(async move {
+        if let Some(id) = at_apple {
+            let _turn = APPLE.acquire().await;
+            let found = tokio::task::spawn_blocking(move || ask(&id)).await.unwrap_or(Err(lookup::NoAnswer)).map_err(|_| NoAnswer)?;
+            if found.is_some() {
+                return Ok(found);
+            }
+        }
+        own.ok_or(NoAnswer)?.await
+    })
 }
 
-fn tv_name(id: &str) -> String {
-    format!("tv.{id}")
-}
-
-/// What the picture of an app is kept as: "tv.com.netflix.Netflix".
-pub(crate) fn picture_name(target: &str, name: &str) -> Option<String> {
-    apple_id(target, name).map(tv_name)
-}
-
-/// The icon of an app: the one kept, or else the one to be had `from` somewhere, which is kept then.
-async fn get(dir: &Path, target: &str, from: Option<Picture>, make: Make) -> Result<Option<Pixels>, NoAnswer> {
+/// The icon or the logo of an app: the one kept, or else what is made of the one to be had `from` somewhere, which is kept then.
+async fn get(dir: &Path, target: &str, from: Picture, make: Make) -> Result<Option<Pixels>, NoAnswer> {
     let Some(path) = file(dir, target) else { return Ok(None) };
     let kept = {
         let path = path.clone();
@@ -144,10 +130,11 @@ async fn get(dir: &Path, target: &str, from: Option<Picture>, make: Make) -> Res
     if let Some(icon) = kept {
         return Ok(Some(crate::art::pixels(icon.to_rgba8())));
     }
-    let Some(address) = from.ok_or(NoAnswer)?.await? else { return Ok(None) };
+    let Some(address) = from.await? else { return Ok(None) };
     let fetched = tokio::task::spawn_blocking(move || {
-        let icon = match fetch_image(&address) {
-            Ok(img) => make(&img),
+        let icon = match fetch_image(&address).map(|img| make(&img)) {
+            Ok(Some(icon)) => icon,
+            Ok(None) => return Ok(None),
             Err(e) => {
                 tracing::info!("an app's icon, {}: {e:#}", crate::art::shown(&address));
                 return if may_come(&e) { Err(NoAnswer) } else { Ok(None) };
@@ -171,7 +158,7 @@ fn keep(path: &Path, icon: &image::RgbaImage) -> std::io::Result<()> {
     std::fs::rename(half, path)
 }
 
-/// The one that is kept, as a PNG file: an app's icon by its target, or its picture by `picture_name`.
+/// The one that is kept, as a PNG file: an icon by the app's target, or a logo by `logo_name`.
 pub(crate) fn kept(dir: &Path, what: &str) -> Option<Vec<u8>> {
     std::fs::read(file(dir, what)?).ok()
 }
@@ -194,49 +181,48 @@ mod tests {
         let mut png = std::io::Cursor::new(Vec::new());
         image::RgbaImage::from_pixel(50, 30, image::Rgba([200, 0, 0, 255])).write_to(&mut png, image::ImageFormat::Png).unwrap();
         let address = format!("data:image;base64,{}", base64::engine::general_purpose::STANDARD.encode(png.get_ref()));
-        assert_eq!(get(&dir, "app.com.example.films", None, app_icon).await.err(), Some(NoAnswer), "its box may come back");
-        assert!(get(&dir, "app.com.example.films", Some(Box::pin(async { Ok(None) })), app_icon).await.unwrap().is_none(), "its store has none");
-        let from: Picture = Box::pin(async move { Ok(Some(address)) });
-        let icon = get(&dir, "app.com.example.films", Some(from), app_icon).await.unwrap().unwrap();
-        assert_eq!(icon.width(), icon.height(), "wide as it was");
-        let again = get(&dir, "app.com.example.films", Some(Box::pin(async { panic!("it is there") })), app_icon).await.unwrap().unwrap();
-        assert_eq!(again.as_bytes(), icon.as_bytes());
+        let icon: Make = |img| Some(app_icon(img));
+        assert_eq!(get(&dir, "app.com.example.films", Box::pin(async { Err(NoAnswer) }), icon).await.err(), Some(NoAnswer), "its box may come back");
+        assert!(get(&dir, "app.com.example.films", Box::pin(async { Ok(None) }), icon).await.unwrap().is_none(), "its store has none");
+        let from = || -> Picture { let address = address.clone(); Box::pin(async move { Ok(Some(address)) }) };
+        assert!(get(&dir, "logo.com.example.films", from(), app_logo).await.unwrap().is_none(), "there is none on it");
+        let picture = get(&dir, "app.com.example.films", from(), icon).await.unwrap().unwrap();
+        assert_eq!(picture.width(), picture.height(), "wide as it was");
+        let again = get(&dir, "app.com.example.films", Box::pin(async { panic!("it is there") }), icon).await.unwrap().unwrap();
+        assert_eq!(again.as_bytes(), picture.as_bytes());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn icons_kept_by_an_earlier_version_are_asked_for_anew() {
         let dir = std::env::temp_dir().join(format!("r3cui-tidy-{}", std::process::id()));
-        for folder in [FORMER, FOLDER] {
+        for folder in FORMER.into_iter().chain([FOLDER]) {
             std::fs::create_dir_all(dir.join(folder)).unwrap();
             std::fs::write(dir.join(folder).join("app.com.example.films.png"), "x").unwrap();
         }
         tidy(&dir);
         tidy(&dir);
-        assert!(!dir.join(FORMER).exists() && dir.join(FOLDER).join("app.com.example.films.png").exists());
+        assert!(FORMER.iter().all(|name| !dir.join(name).exists()) && dir.join(FOLDER).join("app.com.example.films.png").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    #[test]
-    fn a_picture_is_one_for_all_boxes_and_all_have_the_same_size() {
-        let of = |target: &str, name: &str| picture_name(target, name);
-        assert_eq!(of("app.com.netflix.ninja", "Netflix").as_deref(), Some("tv.com.netflix.Netflix"));
-        assert_eq!(of("app.com.netflix.Netflix", "Netflix"), of("app.com.netflix.ninja", "netflix"), "on a Shield and on an Apple TV");
-        assert_eq!((of("app.com.example.films", "Films").as_deref(), of("script.a", "Films")), (Some("tv.com.example.films"), None));
-        assert!(file(Path::new("/data"), &of("app.com.netflix.ninja", "Netflix").unwrap()).is_some());
-        let renamed = |name: &str| picture_on_tile("app.com.netflix.Netflix", name);
-        assert_eq!((renamed("Netflix"), renamed("Kids")), (of("app.com.netflix.ninja", "Netflix"), None), "the name would be nowhere");
-        assert_eq!((picture_on_tile("app.ar.tvplayer.tv", "TiviMate"), picture_on_tile("app.ar.tvplayer.tv", "Channels at home")), (of("app.ar.tvplayer.tv", "TiviMate"), None));
-        for (w, h) in [(480, 288), (800, 480), (300, 300)] {
-            let kept = tv_picture(&image::RgbaImage::new(w, h).into());
-            assert_eq!((kept.width(), kept.height()), (240, 144));
+    #[tokio::test]
+    async fn an_app_that_apple_does_not_know_has_the_icon_of_its_own_store() {
+        let own = |address: &str| -> Option<Picture> { let found = Some(address.to_string()); Some(Box::pin(async move { Ok(found) })) };
+        let unknown: fn(&str) -> lookup::Found = |_| Ok(None);
+        for id in [None, Some("com.example.films".to_string())] {
+            assert_eq!(first(id, unknown, own("http://x/play.png")).await, Ok(Some("http://x/play.png".into())));
         }
+        assert_eq!(first(Some("com.example.films".into()), |_| Err(lookup::NoAnswer), own("x")).await, Err(NoAnswer), "Apple may know it another time");
+        assert_eq!(first(None, unknown, None).await, Err(NoAnswer));
+        assert_eq!(logo_name("app.com.netflix.ninja", "Netflix"), logo_name("app.com.netflix.Netflix", "netflix"), "one for all boxes");
+        assert_eq!((logo_name("app.com.example.films", "Films").as_deref(), logo_name("script.a", "Films")), (Some("logo.com.example.films"), None));
     }
 
     #[test]
     fn only_an_apps_name_leads_to_a_file() {
         let of = |target: &str| file(Path::new("/data"), target);
-        assert_eq!(of("app.com.netflix.ninja"), Some("/data/app-icons/app.com.netflix.ninja.png".into()));
+        assert_eq!(of("app.com.netflix.ninja"), Some("/data/store-icons/app.com.netflix.ninja.png".into()));
         for bad in ["../../etc/passwd", "app.a/b", ".app", "app.a b", ""] {
             assert!(of(bad).is_none() || bad.is_empty(), "{bad}");
         }

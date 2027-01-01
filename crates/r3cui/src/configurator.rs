@@ -151,6 +151,7 @@ fn show(weak: &slint::Weak<AppWindow>, c: &Config) {
         let link = |to: &str| if on { crate::view::qr::image(&format!("http://{ip}:{web}/#key={key}{to}"), QR_SIZE).unwrap_or_default() } else { slint::Image::default() };
         g.set_qr(link(""));
         g.set_qr_to_pictures(link("&tab=bg"));
+        g.set_qr_to_backup(link("&tab=backup"));
     });
 }
 

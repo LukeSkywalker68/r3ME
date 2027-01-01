@@ -8,7 +8,7 @@ use crate::credentials::Credentials;
 use crate::endpoint::Endpoint;
 use crate::error::Result;
 use crate::protocol::polo::{Configuration, Encoding, Options, OuterMessage, PairingRequestAck, RoleType, SecretAck, Status};
-use crate::protocol::remote::{feature, AppInfo, DeviceInfo, ImeKeyInject, PingRequest, RemoteMessage, SetVolumeLevel, Start};
+use crate::protocol::remote::{feature, BatchEdit, DeviceInfo, EditorInfo, ExtractedText, PingRequest, RemoteMessage, SetVolumeLevel, Start, StartInput, TextChanged};
 use crate::protocol::{Direction, KeyCode};
 use crate::secret::{digest, Code};
 use crate::state::Volume;
@@ -86,6 +86,63 @@ struct TvScreen {
     on: bool,
     app: String,
     volume: Volume,
+    field: Option<FakeField>,
+    /// The numbers it gives out for fields, and for versions of their text.
+    editor: i32,
+    version: i32,
+    /// The last change of the text was the client's.
+    is_clients: bool,
+    actions: Vec<i32>,
+    blind: String,
+}
+
+/// A text field on the fake.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FakeField {
+    /// Android's `InputType`.
+    pub input_type: i32,
+    /// `EditorInfo.IME_ACTION_*`.
+    pub action: i32,
+    pub hint: String,
+    pub text: String,
+}
+
+impl TvScreen {
+    /// What has the focus: a field, or only the app.
+    fn input(&self) -> RemoteMessage {
+        let text = self.field.as_ref().map(|field| ExtractedText { id: self.version, text: field.text.clone() });
+        let field = self.field.clone().unwrap_or_default();
+        let editor = EditorInfo { id: if text.is_some() { self.editor } else { 0 }, input_type: field.input_type, ime_options: field.action, action_id: 0, hint: field.hint, label: String::new(), app_package: self.app.clone() };
+        RemoteMessage { start_input: Some(StartInput { editor: Some(editor), text }), ..Default::default() }
+    }
+
+    /// As a TV takes it: for the field that has the focus alone, by the version that is there, unless the client made that.
+    fn edit(&mut self, batch: &BatchEdit) -> Option<RemoteMessage> {
+        let units = |text: &str| text.encode_utf16().collect::<Vec<u16>>();
+        for edit in &batch.edits {
+            let replace = edit.replace.as_ref();
+            if batch.editor == 0 {
+                let Some(replace) = replace else { continue };
+                (replace.start..replace.end).for_each(|_| _ = self.blind.pop());
+                self.blind.push_str(&replace.text);
+                continue;
+            }
+            let field = self.field.as_mut().filter(|_| batch.editor == self.editor && (batch.text == self.version || self.is_clients))?;
+            self.actions.extend(edit.action.as_ref().map(|a| a.action));
+            if let Some(replace) = replace {
+                let mut text = units(&field.text);
+                text.splice(replace.start as usize..replace.end as usize, units(&replace.text));
+                field.text = String::from_utf16(&text).expect("no half of a character");
+                (self.version, self.is_clients) = (self.version + 1, true);
+            }
+        }
+        self.changed()
+    }
+
+    fn changed(&self) -> Option<RemoteMessage> {
+        let text = ExtractedText { id: self.version, text: self.field.as_ref()?.text.clone() };
+        Some(RemoteMessage { text_changed: Some(TextChanged { is_ours: self.is_clients, text: Some(text) }), ..Default::default() })
+    }
 }
 
 struct Shared {
@@ -133,7 +190,7 @@ impl FakeTv {
             launches: Mutex::default(),
             pings_answered: AtomicUsize::new(0),
             accepted: AtomicUsize::new(0),
-            screen: Mutex::new(TvScreen { on: true, app: "com.fake.launcher".into(), volume: Volume { level: 10, max: 100, muted: false } }),
+            screen: Mutex::new(TvScreen { on: true, app: "com.fake.launcher".into(), volume: Volume { level: 10, max: 100, muted: false }, field: None, editor: 0, version: 0, is_clients: false, actions: Vec::new(), blind: String::new() }),
             push: broadcast::channel(EVENT_BACKLOG).0,
             cast_app: Mutex::default(),
             cast_push: broadcast::channel(EVENT_BACKLOG).0,
@@ -196,8 +253,47 @@ impl FakeTv {
     }
 
     pub fn set_app(&self, package: &str) {
-        self.shared.screen.lock().unwrap().app = package.into();
-        self.push(app(package));
+        let input = {
+            let mut screen = self.shared.screen.lock().unwrap();
+            (screen.app, screen.field) = (package.into(), None);
+            screen.input()
+        };
+        self.push(input);
+    }
+
+    /// A text field of the app gets the focus, or none has it any more.
+    pub fn set_field(&self, field: Option<FakeField>) {
+        let input = {
+            let mut screen = self.shared.screen.lock().unwrap();
+            (screen.editor, screen.version, screen.is_clients, screen.field) = (screen.editor + 1, screen.version + 1, false, field);
+            screen.input()
+        };
+        self.push(input);
+    }
+
+    /// The text of that field is changed on the TV itself.
+    pub fn type_there(&self, text: &str) {
+        let changed = {
+            let mut screen = self.shared.screen.lock().unwrap();
+            (screen.version, screen.is_clients) = (screen.version + 1, false);
+            screen.field.iter_mut().for_each(|field| field.text = text.into());
+            screen.changed()
+        };
+        changed.into_iter().for_each(|changed| self.push(changed));
+    }
+
+    pub fn text(&self) -> Option<String> {
+        self.shared.screen.lock().unwrap().field.as_ref().map(|field| field.text.clone())
+    }
+
+    /// The enter keys it was told to press in a field, by what they do.
+    pub fn actions(&self) -> Vec<i32> {
+        self.shared.screen.lock().unwrap().actions.clone()
+    }
+
+    /// What was typed as by a keyboard, without a field.
+    pub fn blind(&self) -> String {
+        self.shared.screen.lock().unwrap().blind.clone()
     }
 
     pub fn set_volume(&self, volume: Volume) {
@@ -282,10 +378,6 @@ fn started(on: bool) -> RemoteMessage {
     RemoteMessage { start: Some(Start { started: on }), ..Default::default() }
 }
 
-fn app(package: &str) -> RemoteMessage {
-    RemoteMessage { ime_key_inject: Some(ImeKeyInject { app_info: Some(AppInfo { counter: 1, app_package: package.into() }) }), ..Default::default() }
-}
-
 fn volume_message(v: Volume) -> RemoteMessage {
     RemoteMessage { set_volume_level: Some(SetVolumeLevel { player_model: FAKE_MODEL.into(), volume_max: v.max, volume_level: v.level, volume_muted: v.muted }), ..Default::default() }
 }
@@ -368,11 +460,11 @@ where
                     channel.send(&RemoteMessage::set_active(feature::WANTED)).await?;
                 }
                 if message.set_active.is_some() {
-                    let (on, package, volume) = {
+                    let (on, input, volume) = {
                         let screen = shared.screen.lock().unwrap();
-                        (screen.on, screen.app.clone(), screen.volume)
+                        (screen.on, screen.input(), screen.volume)
                     };
-                    for first in [volume_message(volume), app(&package), started(on)] {
+                    for first in [volume_message(volume), input, started(on)] {
                         channel.send(&first).await?;
                     }
                 }
@@ -380,6 +472,12 @@ where
                     let pair = (KeyCode::try_from(key.key_code), Direction::try_from(key.direction));
                     if let (Ok(code), Ok(direction)) = pair {
                         shared.keys.lock().unwrap().push((code, direction));
+                    }
+                }
+                if let Some(batch) = message.batch_edit {
+                    let changed = shared.screen.lock().unwrap().edit(&batch);
+                    if let Some(changed) = changed {
+                        channel.send(&changed).await?;
                     }
                 }
                 if let Some(launch) = message.app_link_launch_request {

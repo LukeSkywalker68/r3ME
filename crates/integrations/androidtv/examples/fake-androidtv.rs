@@ -8,11 +8,13 @@
 //!
 //! With `--tv`, iMPlayer is in front there and plays the third of the channels US: One to US: Eight. It goes to another by
 //! its number, or by the keys for one up and one down. `--tv="US: One,US: Two,US: Three"` gives them other names.
+//!
+//! With `--search=12` a text field to search with gets the focus after 12 seconds. What is typed into it is printed.
 
 use androidtv::adb::testing::{FakeAdb, FakeSession, FakeUser};
 use androidtv::adb::ADB_PORT;
 use androidtv::cast::CAST_PORT;
-use androidtv::testing::{FakeCasting, FakeOptions, FakeTv};
+use androidtv::testing::{FakeCasting, FakeField, FakeOptions, FakeTv};
 use androidtv::{KeyCode, PAIRING_PORT, REMOTE_PORT};
 
 const IMPLAYER: &str = "com.myiptvonline.implayer";
@@ -52,6 +54,8 @@ async fn main() {
     let mut seeks = 0;
     let (mut launches, mut opened, mut asked_at) = (0, 0, None);
     let (mut keys, mut on, mut typed) = (0, 3, None::<(usize, std::time::Instant)>);
+    let mut searches_at = flags.iter().find_map(|flag| flag.strip_prefix("--search=")?.parse().ok()).map(|after| std::time::Instant::now() + std::time::Duration::from_secs(after));
+    let mut text = None;
     let mut poll = tokio::time::interval(std::time::Duration::from_millis(100));
     loop {
         tokio::select! {
@@ -65,6 +69,14 @@ async fn main() {
                 }
             }
             _ = poll.tick() => {
+                if searches_at.take_if(|at| *at <= std::time::Instant::now()).is_some() {
+                    tv.set_field(Some(FakeField { input_type: 1, action: 3, hint: "Search".into(), ..FakeField::default() }));
+                }
+                let now = tv.text();
+                if now != text {
+                    println!("in its text field: {}", now.as_deref().unwrap_or("there is none"));
+                    text = now;
+                }
                 let all = tv.seeks();
                 all[seeks..].iter().for_each(|to| println!("seek to {to}"));
                 seeks = all.len();

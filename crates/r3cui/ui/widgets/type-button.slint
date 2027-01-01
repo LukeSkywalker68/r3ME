@@ -1,0 +1,34 @@
+import { Fx } from "../globals/fx.slint";
+import { Typing } from "../globals/typing.slint";
+import { Glyph, Icons } from "../marks/icons.slint";
+import { Theme, Type } from "../theme.slint";
+import { Haptic } from "../types.slint";
+
+// Opens the keyboard for the TV.
+export component TypeButton inherits Rectangle {
+    width: words.x + words.width + 26px;
+    height: 56px;
+    border-radius: 28px;
+    background: touch.pressed ? Theme.t2 : Theme.text;
+    Glyph {
+        x: 22px;
+        size: 28px;
+        commands: Icons.keyboard;
+        tint: #0B0C0D;
+    }
+    words := Text {
+        x: 62px;
+        width: self.preferred-width;
+        text: @tr("Type on the TV");
+        font-size: Type.small;
+        font-weight: 500;
+        color: #0B0C0D;
+    }
+    touch := TouchArea {
+        mouse-cursor: Theme.cursor;
+        clicked => {
+            Fx.haptic(Haptic.select);
+            Typing.open();
+        }
+    }
+}

@@ -25,11 +25,17 @@ pub(crate) fn open(package: &str) -> Option<String> {
     is_package(package).then(|| format!("{WAKE}; monkey --pct-syskeys 0 -p {package} -c android.intent.category.LEANBACK_LAUNCHER 1"))
 }
 
-/// Types a number as a keyboard would. An app on the box that has taken the digits for shortcuts of its own does not get to see
-/// these, unlike those that come over the Remote protocol.
-pub(crate) fn typed(number: u32) -> String {
-    let keys: String = number.to_string().chars().filter_map(|c| Some(format!(" KEYCODE_{}", c.to_digit(10)?))).collect();
-    format!("input keyevent{keys} && echo {TYPED}")
+/// Types as a keyboard would, after so many deletions. An app on the box that has taken the digits for shortcuts of its own does
+/// not get to see these, unlike those that come over the Remote protocol. `None` for what has no key of its own, or for nothing.
+pub(crate) fn typed(deletions: usize, text: &str) -> Option<String> {
+    let key = |c: char| match c {
+        'a'..='z' | '0'..='9' => Some(format!(" KEYCODE_{}", c.to_ascii_uppercase())),
+        ' ' => Some(" KEYCODE_SPACE".into()),
+        _ => None,
+    };
+    let keys = text.chars().map(key).collect::<Option<String>>()?;
+    let all = " KEYCODE_DEL".repeat(deletions) + &keys;
+    (!all.is_empty()).then(|| format!("input keyevent{all} && echo {TYPED}"))
 }
 
 /// What the box says after that.

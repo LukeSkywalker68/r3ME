@@ -20,6 +20,8 @@ export global Tiles {
     // To the screen of what plays elsewhere, or only playing and pausing it.
     callback open-other();
     callback play-pause-other();
+    // What plays here goes on to the next, or back: as by the keys for that.
+    callback skip(bool);
     // The user has come to the home screen, or has left it.
     callback at-home(bool);
 

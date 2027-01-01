@@ -67,7 +67,8 @@ export component KeyboardPage inherits Layer {
                 label: key.label;
                 glyph: key.glyph == KeyGlyph.shift ? Icons.shift : key.glyph == KeyGlyph.delete ? Icons.delete : "";
                 style: key.style;
-                focused: key.focused;
+                // For the TV it is touched alone.
+                focused: key.focused && Kb.purpose != KbPurpose.tv;
                 size: key.row == 0 ? Type.key-digit : key.style == KeyStyle.char ? Type.key : Type.key-action;
                 tapped => { Kb.tap(i); }
             }

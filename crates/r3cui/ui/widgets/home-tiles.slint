@@ -3,6 +3,7 @@ import { Art, Glyph, Icons, Logo, Marks } from "../marks/icons.slint";
 import { Theme, Layout, Motion } from "../theme.slint";
 import { Behind, Choice, Dot, Haptic, PinnedApp } from "../types.slint";
 import { BehindPage } from "behind-page.slint";
+import { Glass } from "glass.slint";
 
 // A tile of the home screen: what is on it, its name, and how it is.
 component HomeTile inherits Rectangle {
@@ -11,19 +12,20 @@ component HomeTile inherits Rectangle {
     in property <string> state;
     in property <bool> good;
     in property <bool> focused;
-    in property <color> ground: #1A1B1EE8;
+    // The ground it brings itself; transparent for glass.
+    in property <color> ground;
     callback tapped();
     // The tile gives a little under the finger.
     property <float> give: touch.pressed ? 0.95 : 1;
     animate give { duration: 120ms; easing: ease-out; }
-    Rectangle {
+    Glass {
         x: (parent.width - self.width) / 2;
         y: 4px;
-        width: 84px;
-        height: 84px;
-        border-radius: 22px;
+        width: 100px;
+        height: 100px;
+        border-radius: 26px;
         clip: true;
-        background: root.ground;
+        background: root.ground.alpha > 0 ? root.ground : Theme.glass;
         transform-origin: { x: self.width / 2, y: self.height / 2 };
         transform-scale: root.give;
         @children
@@ -31,15 +33,15 @@ component HomeTile inherits Rectangle {
     Rectangle {
         x: (parent.width - self.width) / 2;
         y: 0;
-        width: 92px;
-        height: 92px;
-        border-radius: 26px;
+        width: 108px;
+        height: 108px;
+        border-radius: 30px;
         border-width: root.focused ? 3px : 0px;
         border-color: Theme.text;
     }
     said := Text {
         x: 4px;
-        y: 93px;
+        y: 109px;
         width: parent.width - 8px;
         height: min(self.preferred-height, 38px);
         horizontal-alignment: center;
@@ -74,7 +76,7 @@ component InputTile inherits HomeTile {
     name: root.choice.label;
     good: root.choice.dot == Dot.up;
     state: self.good ? @tr("On") : "";
-    ground: root.filled ? Art.ground(root.choice.icon) : #1A1B1EE8;
+    ground: root.filled ? Art.ground(root.choice.icon) : transparent;
     if root.choice.icon == "": Text {
         text: "–";
         font-size: 30px;
@@ -83,9 +85,9 @@ component InputTile inherits HomeTile {
     }
     if root.choice.icon != "": Logo {
         commands: root.choice.icon;
-        size: root.filled ? 60px : self.art ? 52px : 44px;
+        size: root.filled ? 78px : self.art ? 70px : 62px;
         alone: root.filled;
-        across: 66px;
+        across: 84px;
         tint: root.choice.tint.alpha > 0 ? root.choice.tint : Theme.text;
     }
 }
@@ -104,7 +106,7 @@ component AppTile inherits HomeTile {
         source: root.app.picture;
     }
     if !root.pictured && root.app.mark != "": Logo {
-        size: 44px;
+        size: 60px;
         alone: true;
         commands: root.app.mark;
         tint: root.app.tint;
@@ -117,28 +119,44 @@ component AppTile inherits HomeTile {
         wrap: word-wrap;
         overflow: elide;
         text: root.app.name;
-        font-size: 14px;
+        font-size: 16px;
         font-weight: 500;
         color: Theme.text;
     }
     // A black icon has an edge too.
     Rectangle {
-        border-radius: 22px;
+        border-radius: 26px;
         border-width: 1px;
-        border-color: Theme.hair;
+        border-color: Theme.glass-edge;
     }
 }
 
-component RoundKey inherits Rectangle {
+component Sign inherits Path {
+    in property <color> ink;
+    width: 26px;
+    height: 26px;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    fill: root.ink;
+}
+
+// A key on a card.
+component CardKey inherits Rectangle {
+    in property <string> sign;
+    // It is drawn in lines (`Icons`), not filled (`Marks`).
+    in property <bool> line;
+    in property <length> size: 26px;
     callback tapped();
     // A finger is on it, or is not any more.
     callback held(bool);
-    in property <bool> dark;
-    width: 60px;
-    height: 60px;
-    border-radius: 30px;
-    background: root.dark ? (touch.pressed ? Theme.t3 : #2A2B2FF2) : touch.pressed ? Theme.t2 : Theme.text;
-    @children
+    Rectangle {
+        width: 48px;
+        height: 48px;
+        border-radius: 24px;
+        background: touch.pressed ? #FFFFFF2E : transparent;
+    }
+    if !root.line: Sign { width: root.size; height: root.size; commands: root.sign; ink: Theme.text; }
+    if root.line: Glyph { size: root.size; commands: root.sign; tint: Theme.text; }
     touch := TouchArea {
         mouse-cursor: Theme.cursor;
         clicked => { root.tapped(); }
@@ -152,13 +170,44 @@ component RoundKey inherits Rectangle {
     }
 }
 
-component Sign inherits Path {
-    in property <color> ink;
-    width: 26px;
-    height: 26px;
-    viewbox-width: 24;
-    viewbox-height: 24;
-    fill: root.ink;
+// A card of glass over the picture of what plays: the colours of that come through it, without its lines.
+component GlassCard inherits Rectangle {
+    in property <image> behind;
+    border-radius: 24px;
+    clip: true;
+    if root.behind.width > 0: Image {
+        x: -root.x;
+        y: -root.y;
+        width: Layout.screen-w;
+        height: Layout.screen-h;
+        source: root.behind;
+        image-fit: cover;
+    }
+    Rectangle { background: root.behind.width > 0 ? @linear-gradient(180deg, #FFFFFF24 0%, #0000002E 60%, #00000047 100%) : Theme.glass; }
+    @children
+    Rectangle {
+        border-radius: root.border-radius;
+        border-width: 1px;
+        border-color: #FFFFFF38;
+    }
+}
+
+// What a card is about, in small.
+component Thumb inherits Rectangle {
+    in property <image> picture;
+    in property <bool> whole;
+    border-radius: 12px;
+    clip: true;
+    background: #00000052;
+    if root.picture.width > 0: Image {
+        x: root.whole ? 5px : 0px;
+        width: parent.width - 2 * self.x;
+        height: 100%;
+        source: root.picture;
+        image-fit: root.whole ? contain : cover;
+        vertical-alignment: !root.whole && root.picture.height > root.picture.width ? top : center;
+    }
+    if root.picture.width == 0: Sign { width: 24px; height: 24px; commands: Marks.play; ink: Theme.text-dim; }
 }
 
 // The remote's home screen: what plays fills its upper half, or the time over a picture while nothing does. Under it may be a
@@ -184,6 +233,8 @@ export component HomeTiles inherits Rectangle {
     in property <string> title;
     in property <string> sub;
     in property <image> picture;
+    // The same blurred, for what stands over it.
+    in property <image> soft;
     // The picture is a logo: whole, with nothing around it.
     in property <bool> is-logo;
     in property <float> progress;
@@ -202,6 +253,8 @@ export component HomeTiles inherits Rectangle {
     callback pick(int);
     callback open-playing();
     callback play-pause();
+    // To what was before, or comes next.
+    callback skip(bool);
     callback power(bool);
     callback open-other();
     callback play-pause-other();
@@ -209,8 +262,8 @@ export component HomeTiles inherits Rectangle {
     property <bool> plays: root.title != "";
     property <bool> pictured: root.behind.picture.width > 0;
     property <bool> has-picture: root.picture.width > 0 && root.picture.height > 0;
-    property <length> tiles-y: 484px;
-    property <length> pitch: 148px;
+    property <length> tiles-y: 470px;
+    property <length> pitch: 162px;
     property <length> column: (root.width - 24px) / 3;
     property <int> of-lights: root.rows.length + root.apps.length;
     property <int> of-air: root.of-lights + (root.has-lights ? 1 : 0);
@@ -218,8 +271,8 @@ export component HomeTiles inherits Rectangle {
     property <length> room: root.height - root.tiles-y;
     // Two rows are seen whole, and the first of a third: so the list goes on by whole rows.
     property <length> whole: root.room + max(0, root.lines - 2) * root.pitch;
-    // What is said of the hero makes room for the line of the other.
-    property <length> lift: root.other != "" ? 56px : 0px;
+    // The card of what is on makes room for that of the other under it.
+    property <length> lift: root.other != "" ? 78px : 0px;
     animate lift { duration: Theme.page-time; easing: Theme.page-easing; }
     background: Theme.bg;
     clip: true;
@@ -270,16 +323,17 @@ export component HomeTiles inherits Rectangle {
         height: 470px;
         clip: true;
         if root.plays && root.has-picture: Image {
-            // A logo is clear of the lines under it.
-            y: root.is-logo ? 64px - root.lift / 2 : 0px;
-            width: parent.width;
-            height: root.is-logo ? parent.width * root.picture.height / root.picture.width : parent.height;
+            // A logo is clear of the clock and of the cards.
+            y: root.is-logo ? 72px : 0px;
+            x: root.is-logo ? 60px : 0px;
+            width: parent.width - 2 * self.x;
+            height: root.is-logo ? root.tiles-y - 32px - root.lift - (root.pauses ? 156px : 92px) - self.y : parent.height;
             source: root.picture;
             image-fit: root.is-logo || root.picture.width > root.picture.height * 2.2 ? contain : cover;
             vertical-alignment: root.picture.height > root.picture.width ? top : center;
         }
         if root.plays: Rectangle { y: 0; height: 130px; background: @linear-gradient(180deg, #000000B0 0%, #00000000 100%); }
-        if root.plays: Rectangle { y: parent.height * 0.4 - root.lift; height: parent.height - self.y; background: @linear-gradient(180deg, #00000000 0%, #000000B0 52%, #000000 100%); }
+        if root.plays: Rectangle { y: parent.height * 0.5; height: parent.height - self.y; background: @linear-gradient(180deg, #00000000 0%, #00000099 60%, #000000 100%); }
         TouchArea {
             mouse-cursor: Theme.cursor;
             clicked => {
@@ -287,67 +341,114 @@ export component HomeTiles inherits Rectangle {
                 root.open-playing();
             }
         }
-        // The keys at the right edge: the one for power, and before it the one to pause.
-        property <length> keys-x: parent.width - 24px - (root.can-switch ? 60px : 0px) - (root.can-switch && root.pauses ? 12px : 0px) - (root.pauses ? 60px : 0px);
-        property <length> words: self.keys-x - 28px - (root.can-switch || root.pauses ? 16px : 0px);
-        Text {
-            x: 28px;
-            y: 356px - root.lift;
-            width: parent.words;
-            height: 22px;
-            // Of what says no more than its title, where it plays.
-            property <string> about: !root.plays ? (root.on-app == "" ? @tr("On") : root.on-app) : root.sub == "" ? root.on-name : root.sub;
-            text: self.about + (root.pauses && root.left != "" ? (self.about == "" ? "" : " · ") + root.left : "");
-            font-size: 15px;
-            color: Theme.text-dim;
-            overflow: elide;
-        }
-        Text {
-            x: 28px;
-            y: 380px - root.lift;
-            width: parent.words;
-            height: 40px;
-            text: root.plays ? root.title : root.on-name;
-            font-size: 30px;
-            color: Theme.text;
-            overflow: elide;
-            vertical-alignment: center;
-        }
-        if root.pauses: Rectangle {
-            x: 28px;
-            y: 432px - root.lift;
-            width: parent.words;
-            height: 4px;
-            border-radius: 2px;
-            background: #F1F3F342;
-            Rectangle { x: 0; width: parent.width * clamp(root.progress, 0, 1); border-radius: 2px; background: root.accent; }
-        }
-        // What has no length, as a channel nobody knows the programme of, cannot be paused.
-        if root.pauses: RoundKey {
-            x: parent.keys-x;
-            y: 372px - root.lift;
-            tapped => { root.play-pause(); }
-            Sign { commands: root.paused ? Marks.play : Marks.pause; ink: #0B0C0D; }
-        }
-        if root.can-switch: RoundKey {
-            x: parent.width - 24px - self.width;
-            y: 372px - root.lift;
-            dark: true;
-            held(yes) => { root.power(yes); }
-            Glyph { size: 26px; commands: Icons.power; tint: Theme.text; }
-        }
     }
     property <bool> pauses: root.plays && root.has-length;
+    property <image> none;
+    if root.plays || root.on: GlassCard {
+        property <length> end: root.can-switch ? 72px : 20px;
+        x: 20px;
+        y: root.tiles-y - 16px - root.lift - self.height;
+        width: root.width - 40px;
+        height: root.pauses ? 156px : 92px;
+        behind: root.resting ? root.none : root.soft;
+        TouchArea {
+            mouse-cursor: Theme.cursor;
+            clicked => {
+                Fx.haptic(Haptic.select);
+                root.open-playing();
+            }
+        }
+        Thumb {
+            x: 14px;
+            y: 14px;
+            width: 64px;
+            height: 64px;
+            picture: root.plays ? root.picture : root.none;
+            whole: root.is-logo;
+        }
+        Text {
+            x: 94px;
+            y: 18px;
+            width: parent.width - self.x - parent.end;
+            height: 30px;
+            vertical-alignment: center;
+            text: root.plays ? root.title : root.on-name;
+            font-size: 23px;
+            font-weight: 500;
+            color: Theme.text;
+            overflow: elide;
+        }
+        Text {
+            x: 94px;
+            y: 50px;
+            width: parent.width - self.x - parent.end;
+            height: 22px;
+            vertical-alignment: center;
+            // Of what says no more than its title, where it plays.
+            text: !root.plays ? (root.on-app == "" ? @tr("On") : root.on-app) : root.sub == "" ? root.on-name : root.sub;
+            font-size: 16px;
+            color: #F1F3F3CC;
+            overflow: elide;
+        }
+        if root.can-switch: CardKey {
+            x: parent.width - self.width - 6px;
+            y: 16px;
+            width: 60px;
+            height: 60px;
+            sign: Icons.power;
+            line: true;
+            held(yes) => { root.power(yes); }
+        }
+        // What has no length, as a channel nobody knows the programme of, cannot be paused.
+        if root.pauses: Rectangle {
+            y: 91px;
+            height: 3px;
+            background: #FFFFFF2E;
+            Rectangle { x: 0; width: parent.width * clamp(root.progress, 0, 1); background: root.accent; }
+        }
+        if root.pauses: Text {
+            x: 18px;
+            y: 96px;
+            height: 58px;
+            vertical-alignment: center;
+            text: root.left;
+            font-size: 15px;
+            color: #F1F3F3CC;
+        }
+        if root.pauses: CardKey {
+            x: (parent.width - self.width) / 2;
+            y: 96px;
+            width: 70px;
+            height: 58px;
+            size: 32px;
+            sign: root.paused ? Marks.play : Marks.pause;
+            tapped => {
+                Fx.haptic(Haptic.select);
+                root.play-pause();
+            }
+        }
+        for next in root.pauses ? [false, true] : []: CardKey {
+            x: (parent.width - self.width) / 2 + (next ? 76px : -76px);
+            y: 96px;
+            width: 70px;
+            height: 58px;
+            sign: next ? Marks.next : Marks.previous;
+            tapped => {
+                Fx.haptic(Haptic.select);
+                root.skip(next);
+            }
+        }
+    }
 
     // What plays on another device.
-    if root.other != "": Rectangle {
+    if root.other != "": GlassCard {
         x: 20px;
-        y: root.tiles-y - 76px;
+        y: root.tiles-y - 16px - self.height;
         width: root.width - 40px;
-        height: 60px;
-        border-radius: 18px;
-        background: other-touch.pressed ? Theme.raised-on : #1A1B1EF5;
-        other-touch := TouchArea {
+        height: 68px;
+        border-radius: 22px;
+        behind: root.resting ? root.none : root.soft;
+        TouchArea {
             mouse-cursor: Theme.cursor;
             enabled: root.other-leads;
             clicked => {
@@ -355,50 +456,40 @@ export component HomeTiles inherits Rectangle {
                 root.open-other();
             }
         }
-        Rectangle {
-            x: 8px;
-            width: 44px;
-            height: 44px;
-            border-radius: 10px;
-            clip: true;
-            background: Theme.raised-on;
-            if root.other-picture.width > 0: Image {
-                width: 100%;
-                height: 100%;
-                source: root.other-picture;
-                image-fit: cover;
-                vertical-alignment: root.other-picture.height > root.other-picture.width ? top : center;
-            }
-            if root.other-picture.width == 0: Sign { width: 20px; height: 20px; commands: Marks.play; ink: Theme.t2; }
+        Thumb {
+            x: 10px;
+            width: 48px;
+            height: 48px;
+            picture: root.other-picture;
         }
         Text {
-            x: 64px;
-            y: 10px;
-            width: parent.width - 64px - 68px;
+            x: 74px;
+            y: 12px;
+            width: parent.width - self.x - 70px;
             overflow: elide;
             text: root.other;
-            font-size: 16px;
+            font-size: 18px;
             font-weight: 500;
             color: Theme.text;
         }
         Text {
-            x: 64px;
-            y: 32px;
-            width: parent.width - 64px - 68px;
+            x: 74px;
+            y: 36px;
+            width: parent.width - self.x - 70px;
             overflow: elide;
             text: root.other-place;
-            font-size: 14px;
-            color: Theme.text-dim;
+            font-size: 15px;
+            color: #F1F3F3CC;
         }
-        TouchArea {
-            x: parent.width - self.width;
+        CardKey {
+            x: parent.width - self.width - 4px;
             width: 64px;
-            mouse-cursor: Theme.cursor;
-            clicked => {
+            height: 100%;
+            sign: root.other-paused ? Marks.play : Marks.pause;
+            tapped => {
                 Fx.haptic(Haptic.select);
                 root.play-pause-other();
             }
-            Sign { commands: root.other-paused ? Marks.play : Marks.pause; ink: Theme.text; }
         }
     }
 
@@ -439,7 +530,7 @@ export component HomeTiles inherits Rectangle {
             state: root.lights;
             focused: root.focused-row == root.of-lights;
             tapped => { root.pick(root.of-lights); }
-            Glyph { size: 44px; commands: Icons.bulb; tint: root.lit ? #FFD479 : Theme.t2; }
+            Glyph { size: 58px; commands: Icons.bulb; tint: root.lit ? #FFD479 : Theme.t2; }
         }
         if root.has-air: HomeTile {
             x: list.at-x(root.of-air);
@@ -453,7 +544,7 @@ export component HomeTiles inherits Rectangle {
             tapped => { root.pick(root.of-air); }
             Text {
                 text: root.air == "" ? "–" : root.air;
-                font-size: 30px;
+                font-size: 36px;
                 font-weight: 300;
                 color: root.air-on ? #8FE3FF : Theme.t2;
             }

@@ -1,0 +1,22 @@
+import { Nav } from "../globals/nav.slint";
+import { Prefs } from "../globals/prefs.slint";
+import { Typing } from "../globals/typing.slint";
+import { PageId } from "../types.slint";
+import { ChoiceList } from "../widgets/choice-list.slint";
+import { Layer } from "../widgets/layer.slint";
+
+export component TypingPage inherits Layer {
+    page: PageId.typing;
+    ChoiceList {
+        title: @tr("Typing");
+        rows: [
+            { label: @tr("Keyboard opens by itself"), checked: Prefs.types-itself, head: @tr("When the TV asks for text"), section: 1 },
+            { label: @tr("Only with the button"), checked: !Prefs.types-itself, section: 1 },
+            { label: @tr("Offer them again"), detail: @tr("Never passwords"), value: Prefs.keeps-searches ? @tr("On") : @tr("Off"), head: @tr("Earlier searches"), section: 2 },
+            { label: @tr("Forget them all"), danger: true, dimmed: !Typing.has-earlier, section: 2 },
+        ];
+        focused-row: Nav.focus;
+        pick(i) => { Nav.activate(i); }
+        back => { Nav.back(); }
+    }
+}

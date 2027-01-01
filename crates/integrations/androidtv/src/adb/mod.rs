@@ -72,8 +72,8 @@ enum Command {
     Apps(oneshot::Sender<Vec<String>>),
     /// Opens an app, and tells whether the box did.
     Open(String, oneshot::Sender<bool>),
-    /// Types a number, and tells whether that is known to have gone well.
-    Type(u32, oneshot::Sender<bool>),
+    /// Has the box type, by this of `shell::typed`, and tells whether that is known to have gone well.
+    Type(String, oneshot::Sender<bool>),
 }
 
 impl Command {
@@ -141,10 +141,12 @@ impl AdbHandle {
         answered.await.ok()
     }
 
-    /// Types a number; whether that went well, or may have. `None` when the box cannot be told to, and has got none of it.
-    pub async fn type_number(&self, number: u32) -> Option<bool> {
+    /// Types this after so many deletions; whether that went well, or may have. `None` when the box cannot be told to, and has got
+    /// none of it, and for text with more in it than small letters, digits and room between them.
+    pub async fn type_keys(&self, deletions: usize, text: &str) -> Option<bool> {
+        let keys = shell::typed(deletions, text)?;
         let (answer, answered) = oneshot::channel();
-        self.commands.send(Command::Type(number, answer)).ok()?;
+        self.commands.send(Command::Type(keys, answer)).ok()?;
         answered.await.ok()
     }
 }
@@ -459,15 +461,15 @@ impl Follower {
                     Err(e) => return Err((e, Command::Open(package, answer))),
                 }
             }
-            Command::Type(number, answer) => {
-                // A connection that died unnoticed is found out before, as a number is not to be typed twice.
+            Command::Type(keys, answer) => {
+                // A connection that died unnoticed is found out before, as nothing is to be typed twice.
                 if let Err(e) = connection.shell(shell::STILL_THERE).await {
-                    return Err((e, Command::Type(number, answer)));
+                    return Err((e, Command::Type(keys, answer)));
                 }
-                let said = connection.shell(&shell::typed(number)).await;
+                let said = connection.shell(&keys).await;
                 let _ = answer.send(said.as_ref().is_ok_and(|said| said.contains(shell::TYPED)));
                 if let Err(e) = said {
-                    return Err((e, Command::Type(number, oneshot::channel().0)));
+                    return Err((e, Command::Type(keys, oneshot::channel().0)));
                 }
             }
         }

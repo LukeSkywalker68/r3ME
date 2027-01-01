@@ -12,9 +12,11 @@ export global Configurator {
     in property <image> qr;
     // The same, at the user's own pictures.
     in property <image> qr-to-pictures;
+    // And at the backup.
+    in property <image> qr-to-backup;
     // A client is connected right now.
     in property <bool> watched;
-    // The page that led there, which Back returns to: System, Integrations or the choice of a background.
+    // The page that led there, which Back returns to: System, Integrations, Backup or the choice of a background.
     in-out property <PageId> opened-from: PageId.system;
     callback toggle();
     callback new-key();

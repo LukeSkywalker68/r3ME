@@ -3,7 +3,7 @@
 
 use r3cui_sdk::activities::Activities;
 use r3cui_sdk::infrared::Infrared;
-use r3cui_sdk::api::{Activate, Climate, ClimateIntent, Driver, KeyLight, Library, Light, LightsIntent, LinkBox, Media, Picture, Power, PowerIntent, PowerPort, Progress, RemoteKey, SourceIntent, SourcePort, Sources, Spec, Stage, Status, Target, TargetKind, Targets, UiIntent, UiPort, Voice, VoiceIntent, VoicePort, Volume, VolumeIntent, VolumePort, VIEWER};
+use r3cui_sdk::api::{Activate, Climate, ClimateIntent, Driver, KeyLight, Library, Light, LightsIntent, LinkBox, Media, Picture, Power, PowerIntent, PowerPort, Progress, RemoteKey, SourceIntent, SourcePort, Sources, Spec, Stage, Status, Target, TargetKind, Targets, Typing, TypingIntent, TypingPort, UiIntent, UiPort, Voice, VoiceIntent, VoicePort, Volume, VolumeIntent, VolumePort, VIEWER};
 use r3cui_sdk::spot::{is_called_after, Spot};
 use crate::config::{Binding, DriverEntry, Modules, Role};
 use crate::inputs::{self, Input};
@@ -167,6 +167,9 @@ impl Host {
         self.shown.retain(|id, _| self.running.contains_key(id));
         self.looks.retain(|id, _| self.running.contains_key(id));
         self.modules = modules;
+        for (id, r) in self.running.iter().filter(|(_, r)| r.driver.spec().provides.channels) {
+            r.driver.keep(self.modules.pins(id).iter().map(|p| Target { id: p.target.clone(), name: p.name.clone() }).collect());
+        }
         self.bind();
     }
 
@@ -284,6 +287,9 @@ impl Host {
             }
             if let Some(lights) = r.driver.lights() {
                 watch_all.push(forward(lights.view, changed.clone()));
+            }
+            if let Some(typing) = r.driver.typing() {
+                watch_all.push(forward(typing.view, changed.clone()));
             }
             if let Some(learned) = r.driver.learned() {
                 watch_all.push(forward(learned, changed.clone()));
@@ -622,6 +628,21 @@ impl Host {
         })
     }
 
+    fn typing_port(&self, input: Option<&Input>) -> Option<TypingPort> {
+        self.running.get(&self.seat_of(input)?)?.driver.typing()
+    }
+
+    /// What can be typed on the box the user is in front of.
+    pub fn typing(&self, input: Option<&Input>) -> Option<Typing> {
+        self.typing_port(input).map(|port| port.get())
+    }
+
+    pub fn type_there(&self, input: Option<&Input>, intent: TypingIntent) {
+        if let Some(port) = self.typing_port(input) {
+            port.send(intent);
+        }
+    }
+
     /// The input with the screen of the driver `id`: the one that is on, if several have it.
     pub fn input_with(&self, id: &str) -> Option<Input> {
         let all: Vec<Input> = self.inputs().into_iter().filter(|i| !i.hidden && i.ui.as_deref() == Some(id)).collect();
@@ -663,7 +684,7 @@ impl Host {
         if let Some(done) = self.key_in_library(input, key) {
             return done;
         }
-        if self.page == Page::Apps && key == RemoteKey::Back {
+        if matches!(self.page, Page::Apps | Page::Favourites) && key == RemoteKey::Back {
             self.leads = Some(Page::Screen);
             return true;
         }
@@ -794,13 +815,14 @@ impl Host {
         let front = self.opening.as_ref().map(|o| o.driver.clone()).or(told);
         // A library that was only there for an app that did not open is left.
         let in_vain = failed.is_some_and(|(at, library)| Some(at) == on && library.is_some() && library != front && self.beside.as_ref().map(|b| &b.driver) == library.as_ref());
-        if in_vain && self.page == Page::Library {
+        let at_library = matches!(self.page, Page::Library | Page::Favourites);
+        if in_vain && at_library {
             self.leads = Some(Page::Screen);
         }
         let now = self.beside.take();
         let runs_on = |b: &Beside| input.is_some_and(|i| i.id == b.input) && self.running.get(&b.driver).is_some_and(|r| r.start == b.start);
         // Nothing is taken away under the user, as by the TV's screensaver. On another page it goes.
-        let stays = |b: &Beside| front.as_ref().map_or(self.page == Page::Library, |id| *id == b.driver);
+        let stays = |b: &Beside| front.as_ref().map_or(at_library, |id| *id == b.driver);
         self.beside = match now {
             Some(b) if runs_on(&b) && stays(&b) => Some(b),
             before => {
@@ -842,6 +864,17 @@ impl Host {
     pub fn library(&self, input: Option<&Input>) -> Option<(&str, Option<Library>)> {
         let b = self.beside_of(input)?;
         Some((&b.driver, self.stage_of(&b.driver)?.library))
+    }
+
+    /// Whether the user keeps channels of the driver `id`.
+    pub fn keeps_channels(&self, id: &str) -> bool {
+        self.has_channels(id) && !self.modules.pins(id).is_empty()
+    }
+
+    /// The channels the user keeps of that, where it is one of channels.
+    pub fn favourites(&self, input: Option<&Input>) -> Option<(&str, Library)> {
+        let b = self.beside_of(input)?;
+        Some((&b.driver, self.stage_of(&b.driver)?.favourites?))
     }
 
     /// The user has come to this one of the pages of the input on now.

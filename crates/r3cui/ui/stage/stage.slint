@@ -68,6 +68,7 @@ export component Stage inherits Rectangle {
         can-go-back: Lib.can-go-back;
         touch-title(i) => { Lib.touch-title(i); }
         touch-open => { Lib.touch-open(); }
+        hold-title(i) => { Lib.hold-title(i); }
         touch-back => { Lib.touch-back(); }
         aside(by) => {
             if (Lib.beside) { Pages.carry(by); }

@@ -1,4 +1,4 @@
-//! Binary property lists, read: the form in which the TV sends an archived object inside a Companion message. Only
+//! Binary property lists: the form in which the TV sends an archived object inside a Companion message, and takes one. Only
 //! what such an archive holds is understood (no dates as dates, no sets).
 
 use crate::error::{Error, Result};
@@ -178,8 +178,7 @@ impl Reader<'_> {
     }
 }
 
-/// Written the simplest way that is valid, for the fake TV and the tests: every object once, in the order met.
-#[cfg(any(test, feature = "testing"))]
+/// Written the simplest way that is valid: every object once, in the order met.
 pub fn encode(root: &Plist) -> Vec<u8> {
     const REF_SIZE: usize = 2;
     const OFFSET_SIZE: usize = 4;

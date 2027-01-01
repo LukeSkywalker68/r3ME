@@ -3968,6 +3968,7 @@ dependencies = [
  "r3cui-bridge",
  "r3cui-sdk",
  "regex",
+ "ring",
  "rustix 1.1.6",
  "semver",
  "serde",

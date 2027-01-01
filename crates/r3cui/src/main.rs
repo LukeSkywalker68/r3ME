@@ -212,12 +212,19 @@ fn main() -> anyhow::Result<()> {
             let page = match side {
                 Side::Screen => host::Page::Screen,
                 Side::Library => host::Page::Library,
+                Side::Favourites => host::Page::Favourites,
                 Side::Apps => host::Page::Apps,
             };
             let _ = tx.send(UiAction::AtPage(page));
         });
         let tx = act_tx.clone();
         pages.on_open_app(move |i| drop(tx.send(UiAction::OpenApp(place(i)))));
+        let tx = act_tx.clone();
+        pages.on_open_favourite(move |i| drop(tx.send(UiAction::OpenFavourite(place(i)))));
+        let tx = act_tx.clone();
+        pages.on_hold_favourite(move |i| drop(tx.send(UiAction::Integrations(Settings::OpenForChannel(place(i), true)))));
+        let tx = act_tx.clone();
+        app.global::<Lib>().on_hold_title(move |i| drop(tx.send(UiAction::Integrations(Settings::OpenForChannel(place(i), false)))));
         let tx = act_tx.clone();
         pages.on_tap_tile(move |page, at| drop(tx.send(UiAction::TapTile(place(page), place(at)))));
         let tx = act_tx.clone();
@@ -227,6 +234,11 @@ fn main() -> anyhow::Result<()> {
         view::air::listen(&app, &act_tx);
         view::lamps::listen(&app, &act_tx);
         view::tiles::listen(&app, &act_tx);
+        view::typing::listen(&app, app::session::data_dir(), &act_tx);
+        let tx = act_tx.clone();
+        app.global::<Backup>().on_opened(move || drop(tx.send(UiAction::BackupOpened)));
+        let tx = act_tx.clone();
+        app.global::<Backup>().on_undo(move || drop(tx.send(UiAction::BackupUndo)));
         let tx = act_tx.clone();
         pages.on_pick_apps(move || drop(tx.send(UiAction::Integrations(Settings::OpenForApps(None)))));
         let tx = act_tx.clone();
@@ -449,18 +461,11 @@ fn main() -> anyhow::Result<()> {
     {
         use crate::app::prefs::Prefs as Saved;
         let saved = Saved::load(&app::session::data_dir(), Saved::first(app::settings::get()));
-        hardware::feedback::set_user(saved.sound, saved.haptics);
-        app.global::<Prefs>().set_sound_on(saved.sound);
-        app.global::<Prefs>().set_haptics_on(saved.haptics);
-        app.global::<Prefs>().set_look(saved.look.into());
-        app.global::<Prefs>().set_home(saved.home.into());
-        app.global::<Prefs>().set_opens(saved.opens.into());
-        app.global::<Prefs>().set_apps(saved.apps.into());
+        saved.show(&app);
         let weak = app.as_weak();
         app.global::<Prefs>().on_toggled(move || {
             let Some(app) = weak.upgrade() else { return };
-            let prefs = app.global::<Prefs>();
-            let now = Saved { sound: prefs.get_sound_on(), haptics: prefs.get_haptics_on(), look: prefs.get_look().into(), home: prefs.get_home().into(), opens: prefs.get_opens().into(), apps: prefs.get_apps().into() };
+            let now = Saved::shown(&app);
             hardware::feedback::set_user(now.sound, now.haptics);
             if let Err(e) = now.save(&app::session::data_dir()) {
                 tracing::warn!("the switches and the look of Now Playing were not saved: {e}");
@@ -585,14 +590,8 @@ fn main() -> anyhow::Result<()> {
                 software.set_reset_error(i18n::trf("Could not erase everything: {}", &[&e]).into());
                 return;
             }
-            let first = Saved::first(app::settings::get());
-            hardware::feedback::set_user(first.sound, first.haptics);
-            app.global::<Prefs>().set_sound_on(first.sound);
-            app.global::<Prefs>().set_haptics_on(first.haptics);
-            app.global::<Prefs>().set_look(first.look.into());
-            app.global::<Prefs>().set_home(first.home.into());
-            app.global::<Prefs>().set_opens(first.opens.into());
-            app.global::<Prefs>().set_apps(first.apps.into());
+            Saved::first(app::settings::get()).show(&app);
+            view::typing::reload(&app, &app::session::data_dir());
             configurator.reset();
             clock::forget();
             statistics::forget();

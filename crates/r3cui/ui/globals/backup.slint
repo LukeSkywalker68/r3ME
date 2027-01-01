@@ -1,0 +1,10 @@
+import { Choice } from "../types.slint";
+
+// The Backup page: what would be in one. Saving and bringing one back is done in the web configurator.
+export global Backup {
+    in property <[Choice]> counts;
+    // One was brought back, and what was there before is kept.
+    in property <bool> can-undo;
+    callback opened();
+    callback undo();
+}

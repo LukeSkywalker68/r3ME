@@ -135,6 +135,7 @@ pub struct AndroidTv {
     remote: mpsc::UnboundedSender<RemoteKey>,
     ui: UiPort,
     power: PowerPort,
+    typing: TypingPort,
     endpoint: Option<Endpoint>,
     credentials: Option<Credentials>,
     /// Goes up as something is learned of what apps are called.
@@ -152,8 +153,9 @@ impl AndroidTv {
         let (remote, mut keys) = mpsc::unbounded_channel();
         let (stage, ui_intents, ui) = port(Stage::default());
         let (power_view, mut power_intents, power) = port(None);
+        let (typing_view, typed, typing) = port(Typing::default());
         let learned = Arc::new(watch::channel(0).0);
-        let this = |status, reached| Self { spec, reached, status, remote: remote.clone(), ui: ui.clone(), power: power.clone(), endpoint: endpoint.clone(), credentials: credentials.clone(), learned: learned.clone() };
+        let this = |status, reached| Self { spec, reached, status, remote: remote.clone(), ui: ui.clone(), power: power.clone(), typing: typing.clone(), endpoint: endpoint.clone(), credentials: credentials.clone(), learned: learned.clone() };
         let Some(at) = endpoint.clone() else { return this(watch::channel(Status::with(Health::NotSetUp, "Address missing")).1, None) };
         let Some(creds) = credentials.clone() else { return this(watch::channel(Status::new(Health::NotPaired)).1, None) };
         let tv = match connect(at.clone(), &creds) {
@@ -170,6 +172,7 @@ impl AndroidTv {
         let (status_tx, status) = watch::channel(Status::new(Health::Connecting));
         tokio::spawn(tell_status(tv.watch(), adb.as_ref().map(AdbHandle::access), status_tx));
         tokio::spawn(show(tv.clone(), cast::follow(at), adb.clone(), learned.subscribe(), ui_intents, stage));
+        tokio::spawn(type_there(tv.clone(), adb.clone(), typed, typing_view));
         follow(tv.watch(), power_view, |s: &TvState| (s.link == Link::Up).then_some(Power { on: s.on }));
         tokio::spawn({
             let tv = tv.clone();
@@ -268,6 +271,84 @@ async fn show(tv: AndroidTvHandle, casting: cast::CastHandle, adb: Option<AdbHan
             return;
         }
     }
+}
+
+/// Tells which text field has the focus, and types what is to be typed: into that, or as a keyboard would where the box tells of none.
+async fn type_there(tv: AndroidTvHandle, adb: Option<AdbHandle>, mut intents: mpsc::UnboundedReceiver<TypingIntent>, view: watch::Sender<Typing>) {
+    let mut state = tv.watch();
+    let (mut editor, mut id) = (0, 0);
+    // What was typed without a field.
+    let mut blind = String::new();
+    loop {
+        let now = {
+            let state = state.borrow_and_update();
+            let field = state.field.as_ref().filter(|_| state.on).map(|field| {
+                if std::mem::replace(&mut editor, field.editor) != field.editor {
+                    id = TextField::next_id();
+                }
+                let sort = if field.is_password() { FieldSort::Password } else if field.is_search() { FieldSort::Search } else { FieldSort::Plain };
+                TextField { id, text: field.text.clone(), hint: field.hint.clone(), sort }
+            });
+            Typing { field, blind: state.on && state.link == Link::Up }
+        };
+        if now.field.is_some() {
+            blind.clear();
+        }
+        view.send_if_modified(|v| std::mem::replace(v, now.clone()) != now);
+        let intent = tokio::select! {
+            r = state.changed() => if r.is_ok() { continue } else { return },
+            () = view.closed() => return,
+            intent = intents.recv() => intent,
+        };
+        // Of several that came meanwhile only the last text counts.
+        let (mut text, mut ends) = (None, false);
+        let mut next = intent;
+        while let Some(intent) = next {
+            match intent {
+                TypingIntent::Begin => blind.clear(),
+                // What is for a field that is gone goes nowhere.
+                TypingIntent::Text(to, _) | TypingIntent::Enter(to) if to != now.field.as_ref().map_or(0, |f| f.id) => {}
+                TypingIntent::Text(_, all) => text = Some(all),
+                TypingIntent::Enter(_) => ends = true,
+            }
+            next = intents.try_recv().ok().filter(|_| !ends);
+        }
+        let went = match text {
+            Some(text) if now.field.is_some() => tv.set_text(&text),
+            Some(text) => {
+                let same = text.chars().zip(blind.chars()).take_while(|(a, b)| a == b).count();
+                let (deletions, more): (_, String) = (blind.chars().count() - same, text.chars().skip(same).collect());
+                blind = text;
+                type_blind(&tv, adb.as_ref(), deletions, &more).await
+            }
+            None => Ok(()),
+        };
+        let went = went.and_then(|()| match (ends, now.field.is_some()) {
+            (false, _) => Ok(()),
+            (true, true) => tv.enter(),
+            (true, false) => {
+                blind.clear();
+                tv.press(KeyCode::Enter)
+            }
+        });
+        if let Err(e) = went {
+            tracing::warn!("androidtv, typing: {e}");
+        }
+    }
+}
+
+/// Over ADB where that can be, as an app that gives keys another use may have taken some of them for itself.
+async fn type_blind(tv: &AndroidTvHandle, adb: Option<&AdbHandle>, deletions: usize, text: &str) -> crate::Result<()> {
+    if deletions == 0 && text.is_empty() {
+        return Ok(());
+    }
+    if let Some(adb) = adb.filter(|adb| adb.is_allowed()) {
+        // Some of it may have gone out where that took too long: it is not typed again.
+        if !matches!(tokio::time::timeout(ADB_WITHIN, adb.type_keys(deletions, text)).await, Ok(None)) {
+            return Ok(());
+        }
+    }
+    tv.type_blind(deletions, text)
 }
 
 /// What became of an app that was to be opened.
@@ -398,6 +479,10 @@ impl Driver for AndroidTv {
         Some(self.power.clone())
     }
 
+    fn typing(&self) -> Option<TypingPort> {
+        Some(self.typing.clone())
+    }
+
     fn activate(&self, target: &str) -> Option<ActivatePort> {
         let (reached, action, on) = (self.reached.clone()?, action_of(target)?, self.spec.name);
         let (tx, mut activations) = mpsc::unbounded_channel();
@@ -439,7 +524,7 @@ impl Driver for AndroidTv {
         let (Reached { tv, adb }, name) = (self.reached.clone()?, self.spec.name);
         Some(Box::pin(async move {
             if let Some(adb) = adb.filter(|adb| adb.is_allowed()) {
-                match tokio::time::timeout(ADB_WITHIN, adb.type_number(to.number)).await {
+                match tokio::time::timeout(ADB_WITHIN, adb.type_keys(0, &to.number.to_string())).await {
                     Ok(Some(true)) => return Ok(()),
                     // Some of it may have gone out: nothing is to come after that.
                     Ok(Some(false)) | Err(_) => return Err(format!("{name} does not answer")),
@@ -665,7 +750,7 @@ mod tests {
     use super::*;
     use r3cui_sdk::testing::until;
     use crate::adb::testing::{FakeAdb, FakeSession, FakeUser};
-    use crate::testing::{FakeCasting, FakeTv};
+    use crate::testing::{FakeCasting, FakeField, FakeTv};
     use std::sync::OnceLock;
 
     async fn paired() -> (FakeTv, Credentials) {
@@ -922,6 +1007,77 @@ mod tests {
         assert_eq!(d.tune(Tune { number: 3, steps: None, list: AppList::Unknown }).unwrap().await, Ok(()));
         keys_reach(&tv, &[(KeyCode::Num3, Direction::Short)]).await;
         assert!(adb.typed().is_empty());
+    }
+
+    #[tokio::test]
+    async fn what_is_typed_gets_into_the_field_that_has_the_focus_and_else_as_keys() {
+        let (tv, credentials) = paired().await;
+        let d = driver(&tv, &credentials).await;
+        let typing = d.typing().unwrap();
+        let mut view = typing.view.clone();
+        assert_eq!(until(&mut view, |t| t.blind).await.field, None);
+        tv.set_field(Some(FakeField { input_type: 1, action: 3, hint: "Search".into(), text: "up é".into() }));
+        let field = until(&mut view, |t| t.field.is_some()).await.field.unwrap();
+        assert_eq!((field.text.as_str(), field.hint.as_str(), field.sort), ("up é", "Search", FieldSort::Search));
+        let first = field.id;
+        for text in ["u", "the 😀 last", "the last"] {
+            typing.send(TypingIntent::Text(first, text.into()));
+            eventually(text, || tv.text().as_deref() == Some(text)).await;
+        }
+        typing.send(TypingIntent::Enter(first));
+        eventually("its search", || tv.actions() == [3]).await;
+        assert!(tv.keys().is_empty(), "no app gets to see a key");
+        // The box tells its own version of it.
+        tv.type_there("harbour");
+        until(&mut view, |t| t.field.as_ref().is_some_and(|f| f.text == "harbour" && f.id == first)).await;
+        typing.send(TypingIntent::Text(first, "harbours".into()));
+        eventually("one more letter", || tv.text().as_deref() == Some("harbours")).await;
+        // Another field: a password, whose enter key has nothing to do but that.
+        tv.set_field(Some(FakeField { input_type: 0x81, action: 0, ..FakeField::default() }));
+        let field = until(&mut view, |t| t.field.as_ref().is_some_and(|f| f.id != first)).await.field.unwrap();
+        assert_eq!(field.sort, FieldSort::Password);
+        // A letter that was meant for the one before does not end up in this one.
+        typing.send(TypingIntent::Text(first, "harbours!".into()));
+        typing.send(TypingIntent::Text(field.id, "s3cret".into()));
+        typing.send(TypingIntent::Enter(field.id));
+        keys_reach(&tv, &[(KeyCode::Enter, Direction::Short)]).await;
+        assert_eq!(tv.text().as_deref(), Some("s3cret"));
+        assert!(!format!("{:?} {:?}", d.typing().unwrap().get(), TypingIntent::Text(1, "s3cret".into())).contains("s3cret"), "not for a log");
+        // Without a field the letters are keys.
+        tv.set_field(None);
+        until(&mut view, |t| t.field.is_none()).await;
+        typing.send(TypingIntent::Begin);
+        for (text, there) in [("ab c", "ab c"), ("abd", "abd"), ("abd", "abd")] {
+            typing.send(TypingIntent::Text(0, text.into()));
+            eventually(text, || tv.blind() == there).await;
+        }
+        // Another keyboard: what was typed before is not taken back.
+        typing.send(TypingIntent::Begin);
+        typing.send(TypingIntent::Text(0, "e".into()));
+        eventually("one after it", || tv.blind() == "abde").await;
+        // The box goes off with a field still there.
+        tv.set_field(Some(FakeField { input_type: 1, ..FakeField::default() }));
+        until(&mut view, |t| t.field.is_some()).await;
+        tv.set_on(false);
+        until(&mut view, |t| t.field.is_none()).await;
+        tv.set_on(true);
+        assert_eq!(until(&mut view, |t| t.blind).await.field, None, "it says so itself if there is one");
+    }
+
+    #[tokio::test]
+    async fn what_is_typed_without_a_field_goes_past_an_app_that_has_taken_the_keys() {
+        let (tv, adb, d) = debugging(&SHIELD, FakeUser::Allows).await;
+        let_in(&d, &adb).await;
+        let typing = d.typing().unwrap();
+        for text in ["u2 x", "u2"] {
+            typing.send(TypingIntent::Text(0, text.into()));
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        eventually("both", || adb.typed() == ["U 2 SPACE X", "DEL DEL"]).await;
+        assert_eq!(tv.blind(), "");
+        // There is no key for this one.
+        typing.send(TypingIntent::Text(0, "u2é".into()));
+        eventually("the other way", || tv.blind() == "é").await;
     }
 
     #[tokio::test]
