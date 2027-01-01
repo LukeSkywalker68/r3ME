@@ -5,6 +5,7 @@ import "assets/fonts/Inter-500.ttf";
 import "assets/fonts/JetBrainsMono-500.ttf";
 import { Activity } from "globals/activity.slint";
 import { Air } from "globals/air.slint";
+import { Amp } from "globals/amp.slint";
 import { Backgrounds } from "globals/backgrounds.slint";
 import { Cfg } from "globals/cfg.slint";
 import { Control } from "globals/control.slint";
@@ -63,6 +64,7 @@ import { SoundPage } from "pages/sound.slint";
 import { TracksPage } from "pages/tracks.slint";
 import { LanguagePage } from "pages/language.slint";
 import { AirconPage } from "pages/aircon.slint";
+import { AmpPage, AmpSoundPage, AmpInputPage } from "pages/amp.slint";
 import { LookPage } from "pages/look.slint";
 import { AddTilePage } from "pages/add-tile.slint";
 import { AppsLookPage } from "pages/apps-look.slint";
@@ -92,6 +94,7 @@ export { Codecs } from "marks/codecs.slint";
 export { KeyChars } from "globals/keys.slint";
 export { Activity } from "globals/activity.slint";
 export { Air } from "globals/air.slint";
+export { Amp } from "globals/amp.slint";
 export { Backgrounds } from "globals/backgrounds.slint";
 export { Cfg } from "globals/cfg.slint";
 export { Control } from "globals/control.slint";
@@ -319,6 +322,9 @@ export component AppWindow inherits Window {
                     }
                 } else if (Nav.page == PageId.lights && Nav.focus >= Lamps.scenes) {
                     Lamps.step(Nav.focus - Lamps.scenes, text == Key.LeftArrow ? -1 : 1);
+                } else if (Nav.page == PageId.amp && Amp.on && Nav.focus == Amp.speakers-row) {
+                    // It may not have said yet that it took the last one: the same one again does no harm.
+                    if (!repeat) { Nav.pick-preset(clamp(Amp.preset + (text == Key.LeftArrow ? -1 : 1), 0, Amp.presets - 1)); }
                 } else if (Nav.page == PageId.set-time) {
                     Clock.adjust((text == Key.LeftArrow ? -1 : 1) * (Nav.focus == Clock.hour-row ? 60 : 1));
                 } else if (text == Key.LeftArrow && !repeat) {
@@ -527,6 +533,9 @@ export component AppWindow inherits Window {
                 TypingPage { }
                 BackupPage { }
                 AirconPage { }
+                AmpPage { }
+                AmpSoundPage { }
+                AmpInputPage { }
                 LightsPage { }
                 LampPage { }
                 BackgroundsPage { }

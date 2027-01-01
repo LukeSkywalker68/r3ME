@@ -65,6 +65,7 @@ pub(crate) enum UiAction {
     Seek(i32),
     /// A touch on the air conditioner's page.
     Climate(r3cui_sdk::api::ClimateIntent),
+    Amp(host::AmpIntent),
     /// A touch on the lights' pages.
     Lights(r3cui_sdk::api::LightsIntent),
     /// What is typed on the TV.
@@ -72,7 +73,7 @@ pub(crate) enum UiAction {
     /// The user has come to the home screen, or left it.
     AtHome(bool),
     /// A touch on an app there, by its place among them.
-    OpenHomeApp(usize),
+    OpenHomeApp(crate::app::model::HomeApp),
     /// The user has its tiles like this now.
     ArrangeHome(host::Home),
     /// On what plays on another device: to its screen, or only to play and pause it.

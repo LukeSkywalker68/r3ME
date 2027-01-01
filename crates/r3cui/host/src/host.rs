@@ -289,6 +289,12 @@ impl Host {
             if let Some(climate) = r.driver.climate() {
                 watch_all.push(forward(climate.view, changed.clone()));
             }
+            if let Some(sound) = r.driver.sound() {
+                watch_all.push(forward(sound, changed.clone()));
+                watch_all.extend(r.driver.volume("").map(|port| forward(port.view, changed.clone())));
+                watch_all.extend(r.driver.source("").map(|port| forward(port.view, changed.clone())));
+                watch_all.extend(r.driver.power("").map(|port| forward(port.view, changed.clone())));
+            }
             if let Some(lights) = r.driver.lights() {
                 watch_all.push(forward(lights.view, changed.clone()));
             }
@@ -315,6 +321,10 @@ impl Host {
     /// Fires whenever there is something new to show.
     pub fn changes(&self) -> watch::Receiver<u64> {
         self.changed.subscribe()
+    }
+
+    pub(crate) fn drivers(&self) -> impl Iterator<Item = (&String, &Arc<dyn Driver>)> {
+        self.running.iter().map(|(id, r)| (id, &r.driver))
     }
 
     pub fn driver(&self, id: &str) -> Option<Arc<dyn Driver>> {

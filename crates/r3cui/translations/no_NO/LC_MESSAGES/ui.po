@@ -7,6 +7,18 @@ msgstr ""
 "Language: no_NO\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+#: ui/globals/amp.slint
+msgid "{0} does not answer"
+msgstr ""
+
+#: ui/globals/amp.slint
+msgid "{0} is off"
+msgstr ""
+
+#: ui/globals/amp.slint ui/overlays/hold.slint ui/pages/aircon.slint ui/pages/inputs.slint ui/pages/lights.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint ui/pages/typing.slint ui/stage/off.slint ui/stage/own-page.slint src/app/integrations.rs src/app/session.rs src/app/teaching.rs src/remote/power_saving.rs src/view/clock.rs src/view/lamps.rs src/view/mod.rs
+msgid "Off"
+msgstr "Av"
+
 #: ui/globals/backgrounds.slint ui/globals/menu.slint ui/globals/prefs.slint ui/overlays/hold.slint
 msgid "Home screen"
 msgstr "Startskjerm"
@@ -59,9 +71,13 @@ msgstr ""
 msgid "Forward and back"
 msgstr ""
 
-#: ui/globals/hardware.slint ui/pages/onboarding/global-control.slint ui/pages/onboarding/keys.slint src/app/integrations.rs src/app/teaching.rs
+#: ui/globals/hardware.slint ui/pages/amp.slint ui/pages/onboarding/global-control.slint ui/pages/onboarding/keys.slint src/app/integrations.rs src/app/teaching.rs
 msgid "Volume"
 msgstr "Volum"
+
+#: ui/globals/hardware.slint
+msgid "Strip sensitivity"
+msgstr ""
 
 #: ui/globals/menu.slint ui/pages/wifi/wifi.slint
 msgid "Wi-Fi"
@@ -130,6 +146,18 @@ msgstr "Hvilemodus etter"
 #: ui/globals/power-saving.slint
 msgid "Wake on pick-up"
 msgstr "Vekk ved løft"
+
+#: ui/globals/prefs.slint src/remote/power_saving.rs
+msgid "Low"
+msgstr "Lav"
+
+#: ui/globals/prefs.slint src/remote/power_saving.rs
+msgid "High"
+msgstr "Høy"
+
+#: ui/globals/prefs.slint
+msgid "Normal"
+msgstr ""
 
 #: ui/globals/prefs.slint
 msgid "Icons"
@@ -223,10 +251,6 @@ msgstr "Avbryt"
 msgid "{}% Charged"
 msgstr "{}% ladet"
 
-#: ui/overlays/hold.slint ui/pages/aircon.slint ui/pages/inputs.slint ui/pages/lights.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint ui/pages/typing.slint ui/stage/off.slint ui/stage/own-page.slint src/app/integrations.rs src/app/session.rs src/app/teaching.rs src/remote/power_saving.rs src/view/clock.rs src/view/lamps.rs src/view/mod.rs
-msgid "Off"
-msgstr "Av"
-
 #: ui/overlays/hold.slint ui/pages/sound.slint ui/pages/statistics.slint ui/pages/system/system.slint ui/pages/typing.slint ui/widgets/home-tiles.slint src/app/integrations.rs src/app/software.rs src/app/teaching.rs src/view/clock.rs src/view/lamps.rs src/view/mod.rs
 msgid "On"
 msgstr "På"
@@ -259,7 +283,7 @@ msgstr "«{}»"
 msgid "Activity"
 msgstr ""
 
-#: ui/pages/add-tile.slint
+#: ui/pages/add-tile.slint ui/pages/amp.slint
 msgid "Input"
 msgstr ""
 
@@ -293,6 +317,30 @@ msgstr ""
 
 #: ui/pages/aircon.slint
 msgid "Swing"
+msgstr ""
+
+#: ui/pages/amp.slint ui/pages/system/configurator.slint
+msgid "Turn on"
+msgstr "Slå på"
+
+#: ui/pages/amp.slint
+msgid "Sound mode"
+msgstr ""
+
+#: ui/pages/amp.slint
+msgid "Speaker preset"
+msgstr ""
+
+#: ui/pages/amp.slint
+msgid "Preset {0}"
+msgstr ""
+
+#: ui/pages/amp.slint
+msgid "Muted"
+msgstr ""
+
+#: ui/pages/amp.slint
+msgid "On now: {0}"
 msgstr ""
 
 #: ui/pages/backgrounds.slint
@@ -630,10 +678,6 @@ msgstr "Noen er tilkoblet"
 #: ui/pages/system/configurator.slint ui/pages/system/web-config.slint
 msgid "Turn off"
 msgstr "Slå av"
-
-#: ui/pages/system/configurator.slint
-msgid "Turn on"
-msgstr "Slå på"
 
 #: ui/pages/system/configurator.slint
 msgid "New key"
@@ -1860,16 +1904,8 @@ msgid "Never"
 msgstr "Aldri"
 
 #: src/remote/power_saving.rs
-msgid "Low"
-msgstr "Lav"
-
-#: src/remote/power_saving.rs
 msgid "Medium"
 msgstr "Middels"
-
-#: src/remote/power_saving.rs
-msgid "High"
-msgstr "Høy"
 
 #: src/remote/power_saving.rs
 msgid "{} h"
@@ -1985,6 +2021,14 @@ msgstr ""
 
 #: src/view/air.rs
 msgid "{0} now"
+msgstr ""
+
+#: src/view/amp.rs
+msgid "As the film or song has it"
+msgstr ""
+
+#: src/view/amp.rs
+msgid "Display off"
 msgstr ""
 
 #: src/view/clock.rs

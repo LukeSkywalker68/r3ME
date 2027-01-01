@@ -3,8 +3,8 @@ import { Theme } from "../theme.slint";
 import { Choice, Dot, PinnedApp, TileOf } from "../types.slint";
 import { Glass } from "glass.slint";
 
-// What is on a tile of the home screen: an input by its logo, an app by its icon, or else its logo or name, the lights, or the
-// air conditioner by what it is set to.
+// What is on a tile of the home screen: an input by its logo, an app by its icon, or else its logo or name, the lights, the
+// air conditioner by what it is set to, or the receiver.
 export component TileFace inherits Glass {
     in property <TileOf> of;
     in property <Choice> choice;
@@ -12,6 +12,8 @@ export component TileFace inherits Glass {
     in property <bool> lit;
     in property <string> air;
     in property <bool> air-on;
+    in property <string> amp-icon;
+    in property <bool> amp-on;
 
     property <bool> filled: root.of == TileOf.input && Art.has-ground(root.choice.icon);
     property <bool> pictured: root.app.picture.width > 0;
@@ -72,6 +74,7 @@ export component TileFace inherits Glass {
         font-weight: 300;
         color: root.air-on ? #8FE3FF : Theme.t2;
     }
+    if root.of == TileOf.amp: Logo { size: 58px; commands: root.amp-icon; tint: root.amp-on ? Theme.text : Theme.t2; }
     // A black icon has an edge too.
     if root.of == TileOf.app: Rectangle {
         border-radius: 26px;

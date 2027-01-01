@@ -154,6 +154,29 @@ pub enum ClimateIntent {
 
 pub type ClimatePort = Port<Option<Climate>, ClimateIntent>;
 
+/// What an AV receiver makes of the sound. `SoundMode::target` and `presets` are commands of its own, for `Driver::activate`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Sound {
+    /// What it plays in, for people: "Dolby Atmos". Empty until it has said so.
+    pub now: String,
+    /// What it can be told to play in. Which sound comes of most of them is up to the film or song, so that only some of them can
+    /// be told to be on, by their place in `mode`.
+    pub modes: Vec<SoundMode>,
+    pub mode: Option<usize>,
+    /// The settings for its speakers, and the place of the one it has now. There are none until it has said which.
+    pub presets: Vec<Target>,
+    pub preset: Option<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SoundMode {
+    pub target: Target,
+    /// What there is to know of it; mostly empty.
+    pub about: &'static str,
+    /// One of the few that are used most.
+    pub quick: bool,
+}
+
 /// A lamp, or several that are switched as one.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Light {
@@ -1008,6 +1031,10 @@ pub trait Driver: Send + Sync {
     }
     /// The air conditioner its setup names.
     fn climate(&self) -> Option<ClimatePort> {
+        None
+    }
+    /// What it makes of the sound, for an AV receiver: that has a page of its own, with its volume and its inputs.
+    fn sound(&self) -> Option<watch::Receiver<Sound>> {
         None
     }
     /// The lamps it switches.

@@ -8,6 +8,7 @@ export global Hardware {
     out property <int> sound-row: 1;
     out property <int> time-row: 2;
     out property <int> strip-row: 3;
+    out property <int> strip-speed-row: 4;
     property <[Choice]> all: [
         { label: @tr("Display & Lighting"), chevron: true },
         { label: @tr("Sound & Haptics"), chevron: true },
@@ -16,5 +17,6 @@ export global Hardware {
     out property <[Choice]> rows: Sys.has-slider ? [
         self.all[0], self.all[1], self.all[2],
         { label: @tr("Touch strip"), value: Prefs.strip-seeks ? @tr("Forward and back") : @tr("Volume") },
+        { label: @tr("Strip sensitivity"), value: Prefs.strip-speed-name },
     ] : self.all;
 }

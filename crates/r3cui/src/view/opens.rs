@@ -216,12 +216,65 @@ mod tests {
     }
 
     #[test]
+    fn the_receivers_page_goes_by_the_keys() {
+        use crate::view::amp::{put, tests::an_amp};
+        let app = a_window();
+        apply(&app, &on(2, 0));
+        put(&app, Some(an_amp()));
+        let (nav, tiles, amp) = (app.global::<Nav>(), app.global::<Tiles>(), app.global::<crate::Amp>());
+        assert_eq!([tiles.get_of_air(), tiles.get_of_amp(), tiles.get_count()], [2, 2, 3]);
+        let asked: Rc<RefCell<Vec<String>>> = Rc::default();
+        let note = |what: &'static str| { let asked = asked.clone(); move |i: i32| asked.borrow_mut().push(format!("{what} {i}")) };
+        amp.on_set_mode(note("mode"));
+        amp.on_set_preset(note("preset"));
+        amp.on_set_input(note("input"));
+        let on = note("on");
+        amp.on_turn_on(move || on(0));
+        nav.invoke_lights_up(false);
+        nav.invoke_activate(2);
+        let keys = |keys: &[Key]| keys.iter().for_each(|key| press(&app, *key, 30));
+        let did = || std::mem::take(&mut *asked.borrow_mut());
+        assert_eq!(place(&app), (PageId::Amp, 0));
+        keys(&[Key::DownArrow, Key::RightArrow, Key::Return, Key::UpArrow, Key::DownArrow, Key::DownArrow]);
+        assert_eq!((place(&app), did()), ((PageId::Amp, 5), vec!["mode 2".to_string()]), "over the modes, to the speakers");
+        keys(&[Key::RightArrow, Key::Return, Key::DownArrow, Key::DownArrow, Key::Return]);
+        assert_eq!((place(&app), did()), ((PageId::AmpInput, 1), vec!["preset 1".to_string(), "preset 1".into()]), "the input that is on");
+        keys(&[Key::UpArrow, Key::Return]);
+        assert_eq!((place(&app), did()), ((PageId::Amp, 6), vec!["input 0".to_string()]));
+        keys(&[Key::UpArrow, Key::UpArrow, Key::UpArrow, Key::UpArrow, Key::Return, Key::UpArrow, Key::Return]);
+        assert_eq!((place(&app), did()), ((PageId::AmpSound, 3), vec!["mode 3".to_string()]), "it stays, to try another");
+        keys(&[Key::Escape]);
+        assert_eq!(place(&app), (PageId::Amp, 0));
+        // One without presets has nothing there, and one that is off only its switch.
+        put(&app, Some(host::Amp { sound: r3cui_sdk::api::Sound { presets: Vec::new(), preset: None, ..an_amp().sound }, ..an_amp() }));
+        keys(&[Key::DownArrow, Key::DownArrow]);
+        assert_eq!(place(&app).1, 6);
+        keys(&[Key::UpArrow]);
+        assert_eq!(place(&app).1, 1);
+        put(&app, Some(host::Amp { sources: None, ..an_amp() }));
+        keys(&[Key::DownArrow, Key::DownArrow]);
+        assert_eq!(place(&app).1, 5, "no inputs are known yet");
+        keys(&[Key::LeftArrow]);
+        assert_eq!((place(&app), did()), ((PageId::Amp, 5), vec!["preset 0".to_string()]), "the first again, and not back");
+        let right = SharedString::from(Key::RightArrow);
+        app.window().dispatch_event(WindowEvent::KeyPressed { text: right.clone() });
+        (0..5).for_each(|_| app.window().dispatch_event(WindowEvent::KeyPressRepeated { text: right.clone() }));
+        app.window().dispatch_event(WindowEvent::KeyReleased { text: right });
+        assert_eq!(did(), ["preset 1"], "once, however long it is held");
+        put(&app, Some(host::Amp { on: false, ..an_amp() }));
+        keys(&[Key::Return]);
+        put(&app, Some(host::Amp { there: false, ..an_amp() }));
+        keys(&[Key::Return, Key::Escape]);
+        assert_eq!((place(&app), did()), (REST, vec!["on 0".to_string()]));
+    }
+
+    #[test]
     fn the_user_is_not_taken_from_what_they_are_at() {
         let app = a_window();
         apply(&app, &on(2, 0));
         let nav = app.global::<Nav>();
         // Settings stay, however long it was; a lamp and a library only for a while.
-        for (page, short, long) in [(PageId::Integrations, PageId::Integrations, PageId::Integrations), (PageId::Lights, PageId::Lights, PageId::Inputs), (PageId::Inputs, PageId::Inputs, PageId::Inputs)] {
+        for (page, short, long) in [(PageId::Integrations, PageId::Integrations, PageId::Integrations), (PageId::Lights, PageId::Lights, PageId::Inputs), (PageId::AmpSound, PageId::AmpSound, PageId::Inputs), (PageId::Inputs, PageId::Inputs, PageId::Inputs)] {
             nav.invoke_go(page, 0);
             nav.invoke_lights_up(false);
             assert_eq!(place(&app).0, short, "{page:?}");
@@ -455,6 +508,30 @@ mod tests {
         // And the next finger has the one it is on.
         finger(&app, (88.0, 260.0), 300, (240.0, 260.0));
         assert_eq!(tiles.get_order().iter().collect::<Vec<_>>(), [1, 0]);
+        // Nor does it keep the place of one for which another has come, as those of another box do.
+        app.window().dispatch_event(WindowEvent::PointerPressed { position: at(88.0, 260.0), button });
+        wait(300);
+        app.window().dispatch_event(WindowEvent::PointerMoved { position: at(110.0, 280.0) });
+        let mut other = on(1, 1);
+        other.home.apps[0].name = "Another".into();
+        apply(&app, &other);
+        wait(50);
+        app.window().dispatch_event(WindowEvent::PointerMoved { position: at(92.0, 262.0) });
+        app.window().dispatch_event(WindowEvent::PointerReleased { position: at(92.0, 262.0), button });
+        wait(50);
+        assert_eq!(tiles.get_order().iter().collect::<Vec<_>>(), [0, 1]);
+    }
+
+    #[test]
+    fn the_app_that_was_touched_is_the_one_that_opens() {
+        let app = a_window();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        crate::view::tiles::listen(&app, &tx);
+        apply(&app, &on(2, 3));
+        app.global::<Tiles>().invoke_open_app(1);
+        assert!(matches!(rx.try_recv(), Ok(crate::app::UiAction::OpenHomeApp(a)) if a.target == "app.1"));
+        app.global::<Tiles>().invoke_open_app(3);
+        assert!(rx.try_recv().is_err(), "there is no such one");
     }
 
     #[test]

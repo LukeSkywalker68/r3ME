@@ -44,6 +44,10 @@ export enum PageId {
     // All the lamps, and one of them.
     lights,
     lamp,
+    // The AV receiver, all it can play in, and its inputs.
+    amp,
+    amp-sound,
+    amp-input,
     menu,
     hardware,
     display,
@@ -431,7 +435,7 @@ export struct PinnedApp {
 }
 
 // What a tile of the home screen is for.
-export enum TileOf { input, app, lights, aircon }
+export enum TileOf { input, app, lights, aircon, amp }
 
 export enum TileKind { button, lamp, volume, gap }
 

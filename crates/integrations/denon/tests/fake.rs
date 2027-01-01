@@ -224,6 +224,31 @@ async fn a_held_key_sends_what_was_picked_for_it() {
 }
 
 #[tokio::test]
+async fn the_sound_and_the_preset_are_told_and_changed() {
+    let receiver = FakeReceiver::start().await;
+    let d = driver(&receiver).await;
+    let sound = d.sound().unwrap();
+    let told = |ok: fn(&Sound) -> bool| { let mut sound = sound.clone(); async move { until(&mut sound, ok).await } };
+    let first = told(|s| !s.now.is_empty() && s.preset.is_some()).await;
+    assert_eq!((first.now.as_str(), first.mode, first.preset, first.modes.len()), ("Dolby Atmos", None, Some(0), 11));
+    let press = |target: &Target| assert!(d.activate(&target.id).unwrap().send(Activate).is_ok());
+    let mode = |name: &str| first.modes.iter().position(|m| m.target.name == name).unwrap();
+    press(&first.modes[mode("Music")].target);
+    assert_eq!(told(|s| s.now != "Dolby Atmos").await.now, "Dolby Audio-DSur", "what it made of it");
+    press(&first.modes[mode("Pure Direct")].target);
+    assert_eq!(told(|s| s.mode.is_some()).await.mode, Some(mode("Pure Direct")));
+    press(&first.presets[1]);
+    told(|s| s.preset == Some(1)).await;
+    assert_eq!(receiver.said(), ["MSMUSIC", "MSPURE DIRECT", "SPPR 2"]);
+
+    let small = FakeReceiver::start_with(FakeOptions { presets: false, ..FakeOptions::default() }).await;
+    let d = driver(&small).await;
+    eventually(|| small.asked("SPPR ?"), 1).await;
+    let s = until(&mut d.sound().unwrap(), |s| !s.now.is_empty()).await;
+    assert!(s.presets.is_empty() && s.preset.is_none(), "it has none, and says nothing");
+}
+
+#[tokio::test]
 async fn the_track_and_its_cover_are_shown_while_anyone_looks() {
     let receiver = FakeReceiver::start().await;
     receiver.select("NET");

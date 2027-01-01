@@ -22,9 +22,9 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(4);
 /// From one attempt to the next, however much is pressed meanwhile.
 const AT_LEAST: Duration = Duration::from_millis(500);
 /// What to ask a receiver when it is first there: `?` is the protocol's question mark.
-const QUESTIONS: [&str; 7] = ["ZM?", "PW?", "SI?", "MV?", "MU?", "SSVCTZMALIM ?", "MNMEN?"];
+const QUESTIONS: [&str; 9] = ["ZM?", "PW?", "SI?", "MV?", "MU?", "SSVCTZMALIM ?", "MNMEN?", "MS?", "SPPR ?"];
 /// And again once it has come on: in standby it answers for little more than its power.
-const QUESTIONS_ON: [&str; 5] = ["SI?", "MV?", "MU?", "SSVCTZMALIM ?", "MNMEN?"];
+const QUESTIONS_ON: [&str; 7] = ["SI?", "MV?", "MU?", "SSVCTZMALIM ?", "MNMEN?", "MS?", "SPPR ?"];
 const THERE: &str = "PW?";
 /// Asks for the network player's screen.
 const SCREEN: &str = "NSE";
@@ -485,6 +485,8 @@ impl<'a> Session<'a> {
             Message::Limit(limit) => self.set(|s| s.limit = limit),
             Message::Muted(muted) => self.set(|s| s.muted = muted),
             Message::Menu(menu) => self.set(|s| s.menu = menu),
+            Message::Sound(sound) => self.set(|s| s.sound = sound.into()),
+            Message::Preset(preset) => self.set(|s| s.preset = Some(preset)),
             Message::Input(code) => {
                 if self.now().input.as_deref() != Some(code) {
                     self.set(|s| (s.input, s.track, s.paused) = (Some(code.to_string()), None, false));

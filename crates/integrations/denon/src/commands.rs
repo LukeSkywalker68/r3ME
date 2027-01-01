@@ -5,19 +5,21 @@ use crate::state::Brand;
 use r3cui_sdk::api::Target;
 
 /// Id, name, and what it says to the receiver.
-const COMMANDS: [(&str, &str, &str); 23] = [
+pub(crate) const COMMANDS: [(&str, &str, &str); 25] = [
+    ("command.sound.auto", "Sound: Auto", "MSAUTO"),
     ("command.sound.movie", "Sound: Movie", "MSMOVIE"),
     ("command.sound.music", "Sound: Music", "MSMUSIC"),
     ("command.sound.game", "Sound: Game", "MSGAME"),
-    ("command.sound.auto", "Sound: Auto", "MSAUTO"),
-    ("command.sound.direct", "Sound: Direct", "MSDIRECT"),
-    ("command.sound.pure_direct", "Sound: Pure Direct", "MSPURE DIRECT"),
-    ("command.sound.stereo", "Sound: Stereo", "MSSTEREO"),
-    ("command.sound.all_stereo", "Sound: Stereo from every speaker", "MSMCH STEREO"),
     ("command.sound.dolby", "Sound: Dolby", "MSDOLBY DIGITAL"),
     ("command.sound.dts", "Sound: DTS", "MSDTS SURROUND"),
     ("command.sound.auro", "Sound: Auro-3D", "MSAURO3D"),
+    ("command.sound.stereo", "Sound: Stereo", "MSSTEREO"),
+    ("command.sound.all_stereo", "Sound: Multi-channel stereo", "MSMCH STEREO"),
+    ("command.sound.direct", "Sound: Direct", "MSDIRECT"),
+    ("command.sound.pure_direct", "Sound: Pure Direct", "MSPURE DIRECT"),
     ("command.sound.next", "Sound: Next mode", "MSRIGHT"),
+    ("command.preset.1", "Speaker preset 1", "SPPR 1"),
+    ("command.preset.2", "Speaker preset 2", "SPPR 2"),
     ("command.hdmi.1", "HDMI output 1", "VSMONI1"),
     ("command.hdmi.2", "HDMI output 2", "VSMONI2"),
     ("command.hdmi.auto", "HDMI output: Automatic", "VSMONIAUTO"),

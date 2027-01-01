@@ -1,0 +1,263 @@
+import { Amp } from "../globals/amp.slint";
+import { Nav } from "../globals/nav.slint";
+import { Glyph, Icons } from "../marks/icons.slint";
+import { Theme, Layout, Motion, Type } from "../theme.slint";
+import { PageId } from "../types.slint";
+import { ChoiceList } from "../widgets/choice-list.slint";
+import { Glass } from "../widgets/glass.slint";
+import { Layer } from "../widgets/layer.slint";
+import { PageHeader } from "../widgets/page-header.slint";
+import { Pill } from "../widgets/pill.slint";
+
+// A pane that says what something is set to, and is touched to change it.
+component Card inherits Glass {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> leads: true;
+    in property <bool> focused;
+    callback tapped();
+    x: 24px;
+    width: Layout.screen-w - 48px;
+    height: 104px;
+    border-radius: 24px;
+    border-width: root.focused ? 3px : 1px;
+    border-color: root.focused ? Theme.text : Theme.glass-edge;
+    Text {
+        x: 20px;
+        y: 18px;
+        text: root.label;
+        font-size: 16px;
+        color: Theme.t2;
+    }
+    Text {
+        x: 20px;
+        y: 42px;
+        width: parent.width - self.x - (root.leads ? 64px : 168px);
+        overflow: elide;
+        text: root.value;
+        font-size: 29px;
+        color: Theme.text;
+    }
+    if root.leads: Glyph {
+        x: parent.width - self.width - 20px;
+        size: 28px;
+        commands: Icons.right;
+        tint: Theme.t2;
+    }
+    TouchArea {
+        mouse-cursor: Theme.cursor;
+        clicked => { root.tapped(); }
+    }
+    @children
+}
+
+component Quick inherits Glass {
+    in property <string> name;
+    in property <bool> chosen;
+    in property <bool> focused;
+    callback tapped();
+    height: 62px;
+    border-radius: 31px;
+    background: root.chosen ? Theme.text : touch.pressed ? Theme.raised-on : Theme.glass;
+    border-width: root.focused ? 3px : 1px;
+    border-color: !root.focused ? Theme.glass-edge : root.chosen ? Theme.t3 : Theme.text;
+    Text {
+        width: parent.width - 10px;
+        horizontal-alignment: center;
+        overflow: elide;
+        text: root.name;
+        font-size: 18px;
+        font-weight: 500;
+        color: root.chosen ? #0B0C0D : Theme.text;
+    }
+    touch := TouchArea {
+        mouse-cursor: Theme.cursor;
+        clicked => { root.tapped(); }
+    }
+}
+
+component Step inherits Rectangle {
+    in property <string> glyph;
+    callback tapped();
+    width: 60px;
+    height: 60px;
+    border-radius: 30px;
+    background: touch.pressed ? Theme.raised-on : Theme.raised-hi;
+    Glyph { size: 28px; commands: root.glyph; tint: Theme.text; }
+    touch := TouchArea {
+        mouse-cursor: Theme.cursor;
+        clicked => { root.tapped(); }
+    }
+}
+
+// The receiver on one page: its sound, its speakers, its input and its volume.
+export component AmpPage inherits Layer {
+    page: PageId.amp;
+    property <length> top: Layout.header-y + Layout.header-h;
+    PageHeader {
+        title: Amp.name;
+        back => { Nav.back(); }
+    }
+
+    if Amp.trouble != "": Text {
+        x: Layout.margin;
+        y: Layout.screen-h / 2 - self.height - Layout.gap-l;
+        width: Layout.content-w;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+        text: Amp.trouble;
+        font-size: Type.headline;
+        font-weight: 300;
+        color: Theme.text-dim;
+    }
+    if Amp.there && !Amp.on: Pill {
+        y: Layout.screen-h / 2;
+        label: @tr("Turn on");
+        primary: true;
+        focused: true;
+        tapped => { Nav.activate(0); }
+    }
+
+    if Amp.trouble == "": Rectangle {
+        y: root.top;
+        height: Layout.screen-h - root.top;
+        property <length> speakers-y: 196px;
+        property <length> input-y: self.speakers-y + (Amp.presets > 0 ? 116px : 0px);
+        property <length> volume-y: self.input-y + 126px;
+        Card {
+            y: 0;
+            label: @tr("Sound mode");
+            value: Amp.sound == "" ? "–" : Amp.sound;
+            focused: Nav.focus == 0;
+            tapped => { Nav.activate(0); }
+        }
+        for mode[i] in Amp.quick: Quick {
+            property <length> across: (parent.width - 48px + 10px) / max(1, Amp.quick.length);
+            x: 24px + i * self.across;
+            y: 116px;
+            width: self.across - 10px;
+            name: Amp.modes[mode].label;
+            chosen: mode == Amp.mode;
+            focused: Nav.focus == i + 1;
+            tapped => { Nav.activate(i + 1); }
+        }
+        if Amp.presets > 0: Card {
+            y: parent.speakers-y;
+            label: @tr("Speaker preset");
+            value: @tr("Preset {0}", Amp.preset + 1);
+            leads: false;
+            focused: Nav.focus == Amp.speakers-row;
+            tapped => { Nav.activate(Amp.speakers-row); }
+            Rectangle {
+                x: parent.width - self.width - 18px;
+                width: 6px + Amp.presets * 62px;
+                height: 62px;
+                border-radius: 31px;
+                background: Theme.bg;
+                border-width: 1px;
+                border-color: Theme.glass-edge;
+                for i in Amp.presets: Rectangle {
+                    x: 6px + i * 62px;
+                    width: 56px;
+                    height: 50px;
+                    border-radius: 25px;
+                    background: i == Amp.preset ? Theme.text : transparent;
+                    Text {
+                        text: i + 1;
+                        font-size: 23px;
+                        font-weight: 500;
+                        color: i == Amp.preset ? #0B0C0D : Theme.text;
+                    }
+                    TouchArea {
+                        mouse-cursor: Theme.cursor;
+                        clicked => { Nav.pick-preset(i); }
+                    }
+                }
+            }
+        }
+        if Amp.inputs.length > 0: Card {
+            y: parent.input-y;
+            label: @tr("Input");
+            value: Amp.input;
+            focused: Nav.focus == Amp.input-row;
+            tapped => { Nav.activate(Amp.input-row); }
+        }
+        if Amp.has-volume: Rectangle {
+            y: parent.volume-y;
+            height: 96px;
+            Text {
+                x: 44px;
+                y: 0;
+                text: Amp.muted ? @tr("Muted") : @tr("Volume");
+                font-size: 16px;
+                color: Theme.t2;
+            }
+            Step {
+                x: 24px;
+                y: 28px;
+                glyph: Icons.minus;
+                tapped => { Amp.louder(false); }
+            }
+            // It only shows how loud it is. A finger on it would be a jump, and that may be a loud one.
+            Rectangle {
+                x: 102px;
+                y: 51px;
+                width: 212px;
+                height: 14px;
+                border-radius: 7px;
+                background: Theme.raised-on;
+                clip: true;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * clamp(Amp.loud, 0, 1);
+                    animate width { duration: Motion.fade; }
+                    border-radius: min(7px, self.width / 2);
+                    background: Amp.muted ? Theme.t3 : Theme.accent;
+                }
+            }
+            Text {
+                x: 322px;
+                y: 28px;
+                width: 66px;
+                height: 60px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                text: Amp.volume;
+                font-size: 27px;
+                font-weight: 300;
+                color: Amp.muted ? Theme.t2 : Theme.text;
+            }
+            Step {
+                x: parent.width - self.width - 24px;
+                y: 28px;
+                glyph: Icons.plus;
+                tapped => { Amp.louder(true); }
+            }
+        }
+    }
+}
+
+// Everything it can be told to play in. It stays open, so that one can be heard after the other.
+export component AmpSoundPage inherits Layer {
+    page: PageId.amp-sound;
+    ChoiceList {
+        title: @tr("Sound mode");
+        note: Amp.trouble != "" ? Amp.trouble : Amp.sound == "" ? "" : @tr("On now: {0}", Amp.sound);
+        note-tint: Theme.text-dim;
+        rows: Amp.modes;
+        focused-row: Nav.focus;
+        pick(i) => { Nav.activate(i); }
+        back => { Nav.back(); }
+    }
+}
+
+export component AmpInputPage inherits Layer {
+    page: PageId.amp-input;
+    ChoiceList {
+        title: @tr("Input");
+        rows: Amp.inputs;
+        focused-row: Nav.focus;
+        pick(i) => { Nav.activate(i); }
+        back => { Nav.back(); }
+    }
+}

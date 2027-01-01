@@ -21,6 +21,8 @@ pub struct FakeOptions {
     pub marantz: bool,
     /// Its web server knows nothing of the inputs, as on the oldest models: they are asked for on port 23.
     pub web: bool,
+    /// It has two presets for its speakers, as the newer and larger ones do.
+    pub presets: bool,
     /// The main zone is all there is: it speaks only of its power.
     pub one_zone: bool,
     /// How many may be connected to port 23 at a time; any other is hung up on.
@@ -31,7 +33,7 @@ pub struct FakeOptions {
 
 impl Default for FakeOptions {
     fn default() -> Self {
-        Self { control_addr: "127.0.0.1:0".into(), web_addr: "127.0.0.1:0".into(), marantz: false, web: true, one_zone: false, room: 8, deaf: Duration::from_millis(60) }
+        Self { control_addr: "127.0.0.1:0".into(), web_addr: "127.0.0.1:0".into(), marantz: false, web: true, presets: true, one_zone: false, room: 8, deaf: Duration::from_millis(60) }
     }
 }
 
@@ -52,6 +54,8 @@ struct Set {
     limit: Option<i32>,
     muted: bool,
     input: String,
+    sound: String,
+    preset: u8,
     menu: bool,
     inputs: Vec<FakeInput>,
     /// Title, artist and album.
@@ -114,7 +118,7 @@ impl FakeReceiver {
         let nothing = TcpListener::bind("127.0.0.1:0").await.expect("bind").local_addr().expect("bound").port();
         let endpoint = Endpoint::new("127.0.0.1").with_ports(port(&control), vec![nothing, port(&web)]).hurried();
         let inputs = INPUTS.map(|(func, plain, name, used)| FakeInput { func, plain, name: name.into(), used }).to_vec();
-        let set = Set { on: true, came_on: None, volume: 455, limit: None, muted: false, input: "BD".into(), menu: false, inputs, playing: None, said: Vec::new(), posted: Vec::new(), covers: Vec::new() };
+        let set = Set { on: true, came_on: None, volume: 455, limit: None, muted: false, input: "BD".into(), sound: "DOLBY ATMOS".into(), preset: 1, menu: false, inputs, playing: None, said: Vec::new(), posted: Vec::new(), covers: Vec::new() };
         let shared = Arc::new(Shared { options, set: Mutex::new(set), push: broadcast::channel(256).0, connected: AtomicUsize::new(0), accepted: AtomicUsize::new(0) });
         let tasks = [tokio::spawn(accept(control, shared.clone())), tokio::spawn(serve_web(web, shared.clone()))];
         Self { endpoint, shared, tasks }
@@ -291,6 +295,8 @@ impl Shared {
             "MU?" => return vec![if set.muted { "MUON" } else { "MUOFF" }.into()],
             "SSVCTZMALIM ?" => return vec![limit_line(set.limit)],
             "MNMEN?" => return vec![if set.menu { "MNMEN ON" } else { "MNMEN OFF" }.into()],
+            "MS?" => return vec![format!("MS{}", set.sound)],
+            "SPPR ?" if self.options.presets => return vec![format!("SPPR {}", set.preset)],
             "SSFUN ?" => return set.inputs.iter().map(|i| format!("SSFUN{} {}", inputs::code(i.func), i.name)).chain(["SSFUN END".into()]).collect(),
             "SSSOD ?" => return set.inputs.iter().map(|i| format!("SSSOD{} {}", inputs::code(i.func), if i.used { "USE" } else { "DEL" })).chain(["SSSOD END".into()]).collect(),
             "NSE" if set.on => {
@@ -315,6 +321,19 @@ impl Shared {
                     match line {
                         "MUON" | "MUOFF" => set.muted = line == "MUON",
                         "MNMEN ON" | "MNMEN OFF" => set.menu = line == "MNMEN ON",
+                        "SPPR 1" | "SPPR 2" if self.options.presets => set.preset = if line.ends_with('2') { 2 } else { 1 },
+                        "MSMOVIE" | "MSMUSIC" | "MSGAME" | "MSAUTO" | "MSSTEREO" | "MSDIRECT" | "MSPURE DIRECT" => {
+                            // What comes of a group is for it to say.
+                            let sound = match &line[2..] {
+                                "MOVIE" | "GAME" | "AUTO" => "DOLBY ATMOS",
+                                "MUSIC" => "DOLBY AUDIO-DSUR",
+                                itself => itself,
+                            };
+                            set.sound = sound.into();
+                            drop(set);
+                            self.say(format!("MS{sound}"));
+                            return Vec::new();
+                        }
                         _ => match line.strip_prefix("SI") {
                             Some(input) => set.input = input.into(),
                             None => return Vec::new(),

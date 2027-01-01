@@ -223,24 +223,21 @@ fn own_pages(host: &Host, here: &Input) -> Vec<OwnPage> {
     pages.map(|p| OwnPage { id: p.id.clone(), name: p.name.clone(), tiles: p.tiles.iter().map(tile).collect() }).collect()
 }
 
-/// The apps pinned for the TV boxes that have an input, for the home screen. One that several boxes have is there once, and
-/// opens on the box that is on, or else on the first that has it.
+/// The pinned apps for the home screen: those of the TV box that is on, and none while something else is. With nothing on they
+/// are those of every box that has an input, to start it by; one that several have is there once, and opens on the first.
 pub(crate) fn home_apps(host: &Host, current: Option<&Input>, is_on: bool) -> Vec<HomeApp> {
-    let here = host.seat_of(current).filter(|_| is_on);
+    let here = host.seat_of(current);
     let mut boxes: Vec<String> = Vec::new();
     for input in host.inputs().iter().filter(|i| !i.hidden) {
         boxes.extend(host.box_of(Some(input)).filter(|on| host.has_apps(on) && !boxes.contains(on)));
     }
-    boxes.retain(|on| !host.modules().pins(on).is_empty());
+    boxes.retain(|on| !host.modules().pins(on).is_empty() && (!is_on || here.as_ref() == Some(on)));
     let mut all: Vec<HomeApp> = Vec::new();
     for on in &boxes {
         let place = if boxes.len() > 1 { host.name_of(on) } else { String::new() };
         for pin in host.modules().pins(on) {
-            let app = HomeApp { on: on.clone(), target: pin.target.clone(), name: pin.name.clone(), place: place.clone() };
-            match all.iter_mut().find(|a| a.on != *on && a.name.eq_ignore_ascii_case(&pin.name)) {
-                Some(same) if here.as_ref() == Some(on) => *same = app,
-                Some(_) => {}
-                None => all.push(app),
+            if !all.iter().any(|a| a.on != *on && host::Home::app(&a.name) == host::Home::app(&pin.name)) {
+                all.push(HomeApp { on: on.clone(), target: pin.target.clone(), name: pin.name.clone(), place: place.clone() });
             }
         }
     }
@@ -391,7 +388,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_app_that_several_boxes_have_is_there_once_and_opens_on_the_one_that_is_on() {
+    async fn the_home_screen_has_the_apps_of_the_box_that_is_on_and_all_of_them_with_nothing_on() {
         use host::testing::{Fakes, FAKE_PAIRABLE, FAKE_WAKER};
         use host::{Modules, Pin};
         let fakes = Fakes::default();
@@ -407,12 +404,15 @@ mod tests {
         assert_eq!(told(&host, &waker, true), ["Films app.a ", "Music app.b "], "with one box there is no need to say which");
         m.set_pins(FAKE_PAIRABLE.id, vec![pin("app.y", "Series"), pin("app.x", "FILMS")]);
         host.apply(m.clone());
-        assert_eq!(told(&host, &waker, true), ["Films app.a Waker", "Music app.b Waker", "Series app.y Pairable"]);
-        assert_eq!(told(&host, &pairable, true), ["FILMS app.x Pairable", "Music app.b Waker", "Series app.y Pairable"]);
-        assert_eq!(told(&host, &pairable, false)[0], "Films app.a Waker", "with nothing on it is the first");
+        assert_eq!(told(&host, &waker, true), ["Films app.a ", "Music app.b "]);
+        assert_eq!(told(&host, &pairable, true), ["Series app.y ", "FILMS app.x "]);
+        assert_eq!(told(&host, &pairable, false), ["Films app.a Waker", "Music app.b Waker", "Series app.y Pairable"], "what both have is there once");
+        let other = m.add_input("Record player", None, None).unwrap();
+        host.apply(m.clone());
+        assert_eq!(told(&host, &other, true), Vec::<String>::new(), "something else is on");
         m.set_hidden(&pairable, true);
         host.apply(m);
-        assert_eq!(told(&host, &waker, true).len(), 2, "a box without an input has no apps there");
+        assert_eq!(told(&host, &waker, false).len(), 2, "a box without an input has no apps there");
     }
 
     #[tokio::test]

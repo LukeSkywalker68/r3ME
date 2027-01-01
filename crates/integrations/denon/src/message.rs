@@ -12,6 +12,10 @@ pub(crate) enum Message<'a> {
     Limit(Option<i32>),
     Muted(bool),
     Input(&'a str),
+    /// The sound it plays in: said when that is changed, and when another film or song brings one.
+    Sound(&'a str),
+    /// The speaker preset, 1 or 2.
+    Preset(u8),
     Menu(bool),
     /// What the user calls an input.
     Named { code: &'a str, name: &'a str },
@@ -57,6 +61,11 @@ fn parsed(line: &str) -> Option<Message<'_>> {
                 Message::Used { code, used: used.trim() != "DEL" }
             } else if let Some(input) = after("SI").map(str::trim).filter(|i| !i.is_empty()) {
                 Message::Input(input)
+            } else if let Some(preset) = after("SPPR") {
+                Message::Preset(preset.trim().parse().ok().filter(|n| matches!(n, 1 | 2))?)
+            } else if let Some(sound) = after("MS").map(str::trim) {
+                // The shortcuts are told in the same place, and are no sound.
+                Message::Sound(Some(sound).filter(|s| !s.is_empty() && !s.starts_with("QUICK") && !s.starts_with("SMART"))?)
             } else {
                 let screen = after("NSE")?;
                 let line = screen.chars().next()?.to_digit(10)? as u8;
@@ -99,8 +108,9 @@ mod tests {
     #[test]
     fn each_line_says_one_thing() {
         assert_eq!(["PWON", "PWSTANDBY", "ZMOFF", "MUON", "SISAT/CBL", "MNMEN ON"].map(parse), [Message::Power(true), Message::Power(false), Message::MainZone(false), Message::Muted(true), Message::Input("SAT/CBL"), Message::Menu(true)]);
+        assert_eq!(["MSSTEREO", "MSDOLBY AUDIO-DD  ", "SPPR 2"].map(parse), [Message::Sound("STEREO"), Message::Sound("DOLBY AUDIO-DD"), Message::Preset(2)]);
         assert_eq!(["SSVCTZMALIM 070", "SSVCTZMALIM OFF"].map(parse), [Message::Limit(Some(70)), Message::Limit(None)]);
-        for other in ["", "Z2ON", "Z2SITV", "Z2MU", "MSSTEREO", "CVFL 50", "PSDELAY 000", "SVOFF", "MNZST OFF", "NSE", "NSEx", "SSSODTV", "é"] {
+        for other in ["", "Z2ON", "Z2SITV", "Z2MU", "MS", "MSQUICK1", "MSSMART2 MEMORY", "SPPR 3", "CVFL 50", "PSDELAY 000", "SVOFF", "MNZST OFF", "NSE", "NSEx", "SSSODTV", "é"] {
             assert_eq!(parse(other), Message::Other, "{other:?}");
         }
     }

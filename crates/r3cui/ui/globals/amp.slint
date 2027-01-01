@@ -1,0 +1,50 @@
+import { Choice } from "../types.slint";
+
+// The AV receiver. Rust fills it, and hears what is touched.
+export global Amp {
+    // One is set up: it has a tile on the home screen.
+    in property <bool> has;
+    in property <string> name;
+    in property <string> icon;
+    // It answers.
+    in property <bool> there;
+    in property <bool> on;
+    // What it plays in, as it says itself. It may not be what was asked for last: that is up to the film or song.
+    in property <string> sound;
+    // What it can be told to play in, the place of the one that is on, if that is known, and those with a button each.
+    in property <[Choice]> modes;
+    in property <int> mode: -1;
+    in property <[int]> quick;
+    // The settings for its speakers: how many, and which is on.
+    in property <int> presets;
+    in property <int> preset: -1;
+    in property <string> input;
+    in property <[Choice]> inputs;
+    in property <int> input-at: -1;
+    in property <bool> has-volume;
+    in property <int> volume;
+    // The same, of 1.
+    in property <float> loud;
+    in property <bool> muted;
+    // By their places.
+    callback set-mode(int);
+    callback set-preset(int);
+    callback set-input(int);
+    callback louder(bool);
+    callback turn-on();
+
+    // Why there is nothing to change; empty when there is.
+    out property <string> trouble: !self.there ? @tr("{0} does not answer", self.name) : self.on ? "" : @tr("{0} is off", self.name);
+    // Under its tile.
+    out property <string> word: !self.there ? "" : self.on ? self.sound : @tr("Off");
+    // What the ring can be on: the card of its sound, a button for each quick mode side by side, its speakers, and its input.
+    out property <int> speakers-row: 1 + self.quick.length;
+    out property <int> input-row: self.speakers-row + 1;
+    pure public function is-quick(at: int) -> bool { at > 0 && at < Amp.speakers-row }
+    pure public function over(at: int) -> int {
+        at <= Amp.speakers-row ? (at == Amp.speakers-row ? 1 : 0) : Amp.presets > 0 ? Amp.speakers-row : 1
+    }
+    pure public function under(at: int) -> int {
+        at == 0 ? 1 : Amp.is-quick(at) && Amp.presets > 0 ? Amp.speakers-row : Amp.inputs.length > 0 ? Amp.input-row : at
+    }
+}

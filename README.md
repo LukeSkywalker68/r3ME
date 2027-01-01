@@ -183,6 +183,7 @@ The strip under the screen sets the volume. Under **Menu > Hardware > Touch stri
 plays instead: slide right to go on, left to go back. The screen shows the place you get to, and the TV goes there as you lift your
 finger. All of the strip is about eight minutes of a film, or a whole song.
 
+- **Strip sensitivity**, in the same place, has **Low**, **Normal** and **High**. It counts for the volume too.
 - The volume stays on **+** and **−**, and two taps on the strip still mute.
 - Apps that cannot be told where to go, as YouTube and Netflix on a Shield, get presses of the left or right arrow instead. How far one
   of those goes is up to the app.
@@ -235,8 +236,8 @@ administrator of.
 ## Home screen
 
 The remote opens on its home screen: what plays with its picture, or the time while nothing does, and under it a tile for each of
-your activities or inputs, the apps you [pinned](#the-library-and-your-apps-a-swipe-away), the [lights](#lights) and the
-[aircon](#aircon). To have it open on Now Playing, as before, change **Menu > Opens on**.
+your activities or inputs, the apps you [pinned](#the-library-and-your-apps-a-swipe-away), the [lights](#lights), the
+[aircon](#aircon) and the [receiver](#denon-avr). To have it open on Now Playing, as before, change **Menu > Opens on**.
 
 - **The keys stay with the TV.** The arrows, OK, Back and Home do on this screen what they do on Now Playing. A finger picks the
   tiles. To pick one with the arrows, hold **Home**: a ring shows which it is. With nothing on, the arrows do so by themselves.
@@ -244,9 +245,9 @@ your activities or inputs, the apps you [pinned](#the-library-and-your-apps-a-sw
   button, like the power key.
 - **Another device that plays**, such as a player in the next room, has a card of its own. You pause it there, and a tap leads to
   its activity or input, if it has one.
-- **An app** opens on the TV box it is pinned for. If that is not on, its activity starts first. An app you pinned for several
-  boxes has one tile: it opens on the one that is on.
-- **Hold a tile to arrange them.** Then drag each to its place: activities, apps, lights and aircon in any order. **×** takes one off
+- **The apps** are those you pinned for the TV box that is on, and there are none while something else is, such as a console. With
+  nothing on, those of all boxes are there, and a tap on one starts its box first.
+- **Hold a tile to arrange them.** Then drag each to its place: activities, apps, lights, aircon and receiver in any order. **×** takes one off
   the home screen and nowhere else, and **Add** at the end brings it back. **Done**, Back or OK ends it. What you pin or add later comes
   after the others. Your order here is its own: moving an app on the page of your apps does not change it.
 - After it was dark, the remote is on its home screen again. A library, a lamp or your apps stay for a minute, and settings as long
@@ -562,11 +563,21 @@ For Denon and Marantz receivers with a network connection. Enter the receiver's 
 **Global control** for the volume, the inputs and the power. The inputs carry the names you gave them on the receiver, and the
 ones you removed there are left out.
 
+Its tile on the [home screen](#home-screen) shows the sound that plays, such as Dolby Atmos, and opens the receiver's page:
+
+- **Sound mode**: **Movie**, **Music**, **Game** and **Direct** are one tap away, and a touch on the mode shows all of them. What comes
+  of **Movie**, for instance, is up to the receiver and the film, so the page shows what the receiver says it plays. A receiver without
+  **Auro-3D** takes no notice of that mode.
+- **Speaker preset** 1 or 2, on receivers that have them.
+- **Input** and **Volume**. The bar only shows how loud it is, so that a finger on it cannot make it jump.
+
+More about the receiver:
+
 - A press of a volume key is one decibel. For half of one, turn on **Volume in half steps** in its setup.
 - To switch the receiver on from the remote, set its **Network Control** to **Always On** (in its menu under Network).
 - Older receivers take one connection at a time. If Home Assistant or another remote holds it, the remote says
   "Refused, maybe in use".
-- Held keys can pick a sound mode, a Quick Select, the HDMI output, the eco mode or the display's brightness.
+- Held keys can pick a sound mode, a speaker preset, a Quick Select, the HDMI output, the eco mode or the display's brightness.
 
 ## Eversolo
 

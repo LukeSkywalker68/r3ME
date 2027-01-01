@@ -370,16 +370,10 @@ impl Frontend {
     }
 
     fn home_screen(&self, current: Option<&Input>) -> HomeScreen {
-        let is_on = current.is_some_and(|i| self.host.is_on(i).unwrap_or_else(|| self.global.view(&self.host).on));
+        // An activity that failed half-way, or was stopped, is still what is on, as the card over the tiles has it.
+        let is_on = current.is_some_and(|i| self.host.is_on(i) == Some(true) || self.global.view(&self.host).on);
         let other = self.home.other.as_ref().map(|o| Other { title: o.media.title.clone(), place: self.host.name_of(&o.on), paused: o.media.paused, leads: o.input.is_some() });
         HomeScreen { apps: global::home_apps(&self.host, current, is_on), arranged: self.host.modules().home.clone(), other }
-    }
-
-    /// An app touched on the home screen.
-    fn open_home_app(&mut self, at: usize) {
-        let current = self.current();
-        let Some(app) = self.home_screen(current.as_ref()).apps.into_iter().nth(at) else { return };
-        self.open_on(app);
     }
 
     /// Opens an app on its box, once that has its input on. `false` when there is none for it.
@@ -596,6 +590,7 @@ impl Session<'_> {
         crate::view::language::show(weak);
         crate::view::clock::show(weak);
         crate::view::air::show(weak, self.front.host.climate());
+        crate::view::amp::show(weak, self.front.host.amp());
         crate::view::lamps::show(weak, self.front.host.lights());
         crate::view::typing::show(weak, self.front.host.typing(current.as_ref()));
         crate::remote::power_saving::show(weak, self.system.power_saving);
@@ -1298,10 +1293,11 @@ pub(crate) async fn serve(
                         front.host.send_ui(front.current().as_ref(), UiIntent::Seek(by));
                     }
                     UiAction::Climate(intent) => front.host.send_climate(intent),
+                    UiAction::Amp(intent) => front.host.tell_amp(intent),
                     UiAction::Lights(intent) => front.host.send_lights(intent),
                     UiAction::Type(intent) => front.host.type_there(front.current().as_ref(), intent),
                     UiAction::AtHome(yes) => front.home.open = yes,
-                    UiAction::OpenHomeApp(at) => front.open_home_app(at),
+                    UiAction::OpenHomeApp(app) => drop(front.open_on(app)),
                     UiAction::ArrangeHome(home) if home != front.host.modules().home => front.apply(Modules { home, ..front.host.modules().clone() }),
                     UiAction::ArrangeHome(_) => {}
                     UiAction::GoElsewhere => {
@@ -1666,8 +1662,11 @@ mod tests {
             activities.set_power(Power { on: !name.is_empty() });
         };
         is_on("Watch Telly");
-        assert_eq!(front.home_screen(front.current().as_ref()).apps[0].name, "Films");
-        front.open_home_app(0);
+        assert!(front.home_screen(front.current().as_ref()).apps.is_empty(), "those of a box that is not on");
+        is_on("");
+        let films = front.home_screen(front.current().as_ref()).apps.remove(0);
+        assert_eq!(films.name, "Films");
+        front.open_on(films.clone());
         front.arrive();
         assert_eq!((activities.source_intents(), waker.apps_opened()), (vec![SourceIntent::Select("Watch Waker".into())], vec![]), "its activity comes first");
         activities.set_under_way(true);
@@ -1682,19 +1681,21 @@ mod tests {
         assert!(!waker.ui_intents().contains(&UiIntent::Picked), "and nothing else of the input's own");
         // The box answers, or one more tap would only be impatience.
         tokio::time::sleep(Duration::from_millis(20)).await;
-        front.open_home_app(0);
+        front.open_on(films.clone());
         assert_eq!((waker.apps_opened().len(), activities.source_intents()), (2, vec![]), "it is on: at once");
 
         // Whoever goes elsewhere before it is on does not want it any more.
-        is_on("Watch Telly");
-        front.open_home_app(0);
+        is_on("");
+        front.open_on(films.clone());
         front.select("Watch Telly".into());
         front.arrive();
         is_on("Watch Waker");
         front.global.heard(&front.host);
         front.arrive();
         assert_eq!((waker.apps_opened().len(), telly.apps_opened().len()), (2, 0));
-        front.open_home_app(7);
+        // One that failed is none of those that are on, and is what is on all the same: it does not bring the apps of every box.
+        activities.set_inputs_on(&[]);
+        assert!(front.current().is_some_and(|i| i.id == "Watch Telly") && front.home_screen(front.current().as_ref()).apps.is_empty());
 
         // A hand-made input is only gone to, unless what is on its screen is watched with an activity: then it is that.
         activities.source_intents();

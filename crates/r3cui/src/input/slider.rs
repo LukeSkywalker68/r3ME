@@ -1,7 +1,7 @@
 //! The touch strip below the screen: sliding steps the volume, or goes forward and back in what plays, as the user has it; a
 //! double tap toggles mute. Pure gesture logic; positions are 0..1 along the strip.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
 static SEEKS: AtomicBool = AtomicBool::new(false);
@@ -18,6 +18,17 @@ pub(crate) fn seeks() -> bool {
 /// How far a finger travels for one step: the whole strip is 100 steps, which the caller maps
 /// onto the device's usable range.
 const STEP: f32 = 1.0 / 100.0;
+/// How sensitive the user has it: low, normal and high. `Prefs::strip_speed` is the place in it.
+const SPEEDS: [f32; 3] = [0.5, 1.0, 2.0];
+static SPEED: AtomicU8 = AtomicU8::new(1);
+
+pub(crate) fn set_speed(speed: u8) {
+    SPEED.store(speed, Ordering::Relaxed);
+}
+
+fn step(speed: u8) -> f32 {
+    STEP / SPEEDS.get(usize::from(speed)).unwrap_or(&1.0)
+}
 /// Further than this and a touch is a slide, not a tap.
 const TAP_TRAVEL: f32 = 0.05;
 const TAP_TIME: Duration = Duration::from_millis(300);
@@ -40,6 +51,8 @@ pub struct Slider {
 
 struct Touch {
     since: Instant,
+    /// For one step.
+    step: f32,
     start: f32,
     /// Where the last whole step was taken.
     anchor: f32,
@@ -53,7 +66,7 @@ impl Slider {
     pub fn feed(&mut self, touching: bool, pos: f32, now: Instant) -> Option<Gesture> {
         match (&mut self.touch, touching) {
             (None, true) => {
-                self.touch = Some(Touch { since: now, start: pos, anchor: pos, travelled: 0.0, from: None, all: None });
+                self.touch = Some(Touch { since: now, step: step(SPEED.load(Ordering::Relaxed)), start: pos, anchor: pos, travelled: 0.0, from: None, all: None });
                 None
             }
             (Some(t), true) => {
@@ -61,12 +74,12 @@ impl Slider {
                 if t.from.is_none() && t.travelled >= TAP_TRAVEL {
                     t.from = Some(t.start + TAP_TRAVEL.copysign(pos - t.start));
                 }
-                let steps = ((pos - t.anchor) / STEP).trunc() as i32;
+                let steps = ((pos - t.anchor) / t.step).trunc() as i32;
                 if steps == 0 {
                     return None;
                 }
-                t.anchor += steps as f32 * STEP;
-                t.all = t.from.map(|from| ((pos - from) / STEP).trunc() as i32);
+                t.anchor += steps as f32 * t.step;
+                t.all = t.from.map(|from| ((pos - from) / t.step).trunc() as i32);
                 Some(Gesture::Steps { by: steps, all: t.all })
             }
             (Some(t), false) => {
@@ -216,6 +229,11 @@ mod tests {
         // Back to 72 while 70 is still on its way: 72 must still go, or the device ends at 70.
         assert_eq!(p.offer(72, ms(t0, 30)), Send::Later(Duration::from_millis(590)));
         assert_eq!(p.reported(70, ms(t0, 300)), Send::Now(72));
+    }
+
+    #[test]
+    fn a_step_is_as_long_as_the_user_has_it() {
+        assert_eq!([0, 1, 2, 9].map(|speed| (1.0 / step(speed)).round()), [50.0, 100.0, 200.0, 100.0]);
     }
 
     #[test]

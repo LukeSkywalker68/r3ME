@@ -18,8 +18,9 @@ export component ChoiceList inherits Rectangle {
     in property <bool> show-title: true;
     // Rows' signal bars end at the value edge (`Row.bars-flush`).
     in property <bool> bars-flush;
-    // A line or two over the rows, in the warning colour.
+    // A line or two over the rows, which warns unless it has another colour.
     in property <string> note;
+    in property <color> note-tint: Theme.warn;
     // The header's round button (`PageHeader.action`).
     in property <string> action;
     in property <bool> action-focused;
@@ -65,7 +66,7 @@ export component ChoiceList inherits Rectangle {
         wrap: word-wrap;
         text: root.note;
         font-size: Type.body;
-        color: Theme.warn;
+        color: root.note-tint;
     }
     if root.rows.length == 0: Text {
         y: root.top + 52px;

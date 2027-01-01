@@ -15,6 +15,10 @@ component HomeTile inherits Rectangle {
     in property <string> lights;
     in property <string> air;
     in property <bool> air-on;
+    in property <string> amp;
+    in property <bool> amp-on;
+    in property <string> amp-name;
+    in property <string> amp-icon;
     in property <bool> focused;
     in property <bool> arranging;
     // A finger has it, and it is drawn there: this is only the room that is kept for it.
@@ -25,9 +29,9 @@ component HomeTile inherits Rectangle {
     callback dragged(length, length);
     callback let-go();
     callback taken-off();
-    property <bool> good: root.of == TileOf.input ? root.choice.dot == Dot.up : root.of == TileOf.aircon && root.air-on;
-    // Under the name, as "On", "3 on", or the box an app opens on.
-    property <string> state: root.arranging ? "" : root.of == TileOf.app ? root.app.place : root.of == TileOf.lights ? root.lights : self.good ? @tr("On") : "";
+    property <bool> good: root.of == TileOf.input ? root.choice.dot == Dot.up : root.of == TileOf.amp ? root.amp-on : root.of == TileOf.aircon && root.air-on;
+    // Under the name, as "On", "3 on", the sound of the receiver, or the box an app opens on.
+    property <string> state: root.arranging ? "" : root.of == TileOf.app ? root.app.place : root.of == TileOf.lights ? root.lights : root.of == TileOf.amp ? root.amp : self.good ? @tr("On") : "";
     // The tile gives a little under the finger.
     property <float> give: touch.pressed && !root.arranging ? 0.95 : 1;
     animate give { duration: 120ms; easing: ease-out; }
@@ -42,6 +46,8 @@ component HomeTile inherits Rectangle {
         lit: root.lit;
         air: root.air;
         air-on: root.air-on;
+        amp-icon: root.amp-icon;
+        amp-on: root.amp-on;
     }
     if root.lifted: Rectangle {
         x: (parent.width - self.width) / 2;
@@ -71,7 +77,7 @@ component HomeTile inherits Rectangle {
         wrap: word-wrap;
         overflow: elide;
         opacity: root.lifted ? 0 : 1;
-        text: root.of == TileOf.input ? root.choice.label : root.of == TileOf.app ? root.app.name : root.of == TileOf.lights ? @tr("Lights") : @tr("Aircon");
+        text: root.of == TileOf.input ? root.choice.label : root.of == TileOf.app ? root.app.name : root.of == TileOf.lights ? @tr("Lights") : root.of == TileOf.aircon ? @tr("Aircon") : root.amp-name;
         font-size: 15px;
         font-weight: 500;
         color: Theme.text;
@@ -201,7 +207,7 @@ component Thumb inherits Rectangle {
 }
 
 // The remote's home screen: what plays fills its upper half, or the time over a picture while nothing does. Under it may be a
-// line for what plays on another device, and then a tile for each input, app, the lights and the air conditioner. A finger that
+// line for what plays on another device, and then a tile for each input, app, the lights, the air conditioner and the receiver. A finger that
 // rests on a tile has the user arrange them.
 export component HomeTiles inherits Rectangle {
     in property <[Choice]> rows;
@@ -212,9 +218,15 @@ export component HomeTiles inherits Rectangle {
     in property <bool> has-air;
     in property <bool> air-on;
     in property <string> air;
+    in property <bool> has-amp;
+    in property <bool> amp-on;
+    in property <string> amp;
+    in property <string> amp-name;
+    in property <string> amp-icon;
     // The place of each of these, counted in this order, below 0 for one that is not there; and so many are.
     in property <[int]> places;
     in property <int> count;
+    in property <int> counted;
     // There are some to bring back.
     in property <bool> has-gone;
     in-out property <bool> arranging;
@@ -269,7 +281,11 @@ export component HomeTiles inherits Rectangle {
     property <length> column: (root.width - 24px) / 3;
     property <int> of-lights: root.rows.length + root.apps.length;
     property <int> of-air: root.of-lights + (root.has-lights ? 1 : 0);
-    property <int> total: root.of-air + (root.has-air ? 1 : 0);
+    property <int> of-amp: root.of-air + (root.has-air ? 1 : 0);
+    property <int> total: root.of-amp + (root.has-amp ? 1 : 0);
+    pure function of(tile: int) -> TileOf {
+        tile < root.rows.length ? TileOf.input : tile < root.of-lights ? TileOf.app : tile < root.of-air ? TileOf.lights : tile < root.of-amp ? TileOf.aircon : TileOf.amp
+    }
     // The last tile is the one to bring others back, while they are arranged. It is there as well when it is all that is left.
     property <bool> has-add: root.has-gone && (root.arranging || root.count == 0);
     property <int> lines: ceil((root.count + (root.has-add ? 1 : 0)) / 3);
@@ -334,8 +350,8 @@ export component HomeTiles inherits Rectangle {
         list.content-y = clamp(list.content-y, min(0px, root.room - root.whole), 0px);
         if (!root.arranging) { root.drop(); }
     }
-    // They are counted anew as some come or go: the finger has another one then.
-    changed total => { root.drop(); }
+    // They are counted anew as others come or some go: the finger has another one then.
+    changed counted => { root.drop(); }
     // At the upper or lower edge the list goes on under the finger.
     property <int> onward: root.lifted < 0 || !root.carried ? 0 : root.finger-y < 236px && list.content-y < 0px ? 1 : root.finger-y > root.height - 64px && list.content-y > root.room - root.whole ? -1 : 0;
     Timer {
@@ -618,13 +634,17 @@ export component HomeTiles inherits Rectangle {
             animate x, y { duration: root.lifted >= 0 && !self.lifted ? 180ms : 0ms; easing: ease-out; }
             width: root.column;
             height: root.pitch - 2px;
-            of: i < root.rows.length ? TileOf.input : i < root.of-lights ? TileOf.app : i < root.of-air ? TileOf.lights : TileOf.aircon;
+            of: root.of(i);
             choice: root.rows[i];
             app: root.apps[i - root.rows.length];
             lit: root.lit;
             lights: root.lights;
             air: root.air;
             air-on: root.air-on;
+            amp: root.amp;
+            amp-on: root.amp-on;
+            amp-name: root.amp-name;
+            amp-icon: root.amp-icon;
             focused: self.at == root.focused-row && !root.arranging;
             arranging: root.arranging;
             lifted: i == root.lifted;
@@ -687,12 +707,14 @@ export component HomeTiles inherits Rectangle {
         drop-shadow-color: #000000C0;
         TileFace {
             transform-scale: 1.16;
-            of: root.lifted < root.rows.length ? TileOf.input : root.lifted < root.of-lights ? TileOf.app : root.lifted < root.of-air ? TileOf.lights : TileOf.aircon;
+            of: root.of(root.lifted);
             choice: root.rows[root.lifted];
             app: root.apps[root.lifted - root.rows.length];
             lit: root.lit;
             air: root.air;
             air-on: root.air-on;
+            amp-icon: root.amp-icon;
+            amp-on: root.amp-on;
         }
         Rectangle {
             border-radius: 30px;

@@ -125,6 +125,7 @@ struct Inner {
     learned: watch::Sender<u64>,
     on: watch::Sender<Vec<String>>,
     lights: Lamps,
+    sound: Mutex<Option<watch::Sender<Sound>>>,
 }
 
 type Lamps = (watch::Sender<Option<Vec<Light>>>, Mutex<mpsc::UnboundedReceiver<LightsIntent>>, LightsPort);
@@ -171,6 +172,7 @@ impl FakeDriver {
             learned: watch::channel(0).0,
             on: watch::channel(Vec::new()).0,
             lights: (l, Mutex::new(lr), lp),
+            sound: Mutex::default(),
         }))
     }
 
@@ -196,6 +198,11 @@ impl FakeDriver {
 
     pub fn set_lights(&self, all: Vec<Light>) {
         self.0.lights.0.send_replace(Some(all));
+    }
+
+    /// It is an AV receiver from here on.
+    pub fn set_sound(&self, sound: Sound) {
+        *self.0.sound.lock().unwrap() = Some(watch::channel(sound).0);
     }
 
     pub fn lights_intents(&self) -> Vec<LightsIntent> {
@@ -347,6 +354,10 @@ impl Driver for FakeDriver {
     fn power(&self, target: &str) -> Option<PowerPort> {
         self.0.bound.lock().unwrap().push(target.to_string());
         Some(self.0.power.2.clone())
+    }
+
+    fn sound(&self) -> Option<watch::Receiver<Sound>> {
+        self.0.sound.lock().unwrap().as_ref().map(watch::Sender::subscribe)
     }
 
     fn lights(&self) -> Option<LightsPort> {

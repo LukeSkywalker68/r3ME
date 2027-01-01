@@ -15,6 +15,7 @@ mod endpoint;
 mod inputs;
 mod link;
 mod message;
+mod sound;
 mod state;
 #[cfg(feature = "testing")]
 pub mod testing;

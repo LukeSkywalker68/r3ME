@@ -2,7 +2,7 @@
 //! player plays on the screen.
 
 use crate::link::TOP;
-use crate::{commands, connect, Endpoint, Link, Order, Receiver, State};
+use crate::{commands, connect, sound, Endpoint, Link, Order, Receiver, State};
 use r3cui_sdk::api::*;
 use r3cui_sdk::run::follow;
 use r3cui_sdk::DriverEntry;
@@ -44,6 +44,7 @@ pub struct Denon {
     source: SourcePort,
     power: PowerPort,
     ui: UiPort,
+    sound: watch::Receiver<Sound>,
     receiver: Option<Receiver>,
 }
 
@@ -59,9 +60,10 @@ impl Denon {
         let (source_view, source_intents, source) = port(None);
         let (power_view, power_intents, power) = port(None);
         let (stage, mut ui_intents, ui) = port(Stage::default());
+        let (sound_view, sound) = watch::channel(Sound::default());
         let Some(at) = endpoint else {
             let status = watch::channel(Status::with(Health::NotSetUp, "Address missing")).1;
-            return Self { status, remote, volume, source, power, ui, receiver: None };
+            return Self { status, remote, volume, source, power, ui, sound, receiver: None };
         };
         let receiver = connect(at);
         let (status_tx, status) = watch::channel(Status::new(Health::Connecting));
@@ -70,6 +72,7 @@ impl Denon {
         follow(receiver.watch(), source_view, sources_of);
         follow(receiver.watch(), power_view, |s: &State| s.on.map(|on| Power { on }));
         follow(receiver.watch(), stage, stage_of);
+        follow(receiver.watch(), sound_view, sound::of);
         pass_on(&receiver, volume_intents, move |i| match i {
             VolumeIntent::Up if !fine => Order::Louder,
             VolumeIntent::Down if !fine => Order::Quieter,
@@ -101,7 +104,7 @@ impl Denon {
                 }
             }
         });
-        Self { status, remote, volume, source, power, ui, receiver: Some(receiver) }
+        Self { status, remote, volume, source, power, ui, sound, receiver: Some(receiver) }
     }
 }
 
@@ -142,6 +145,10 @@ impl Driver for Denon {
 
     fn ui(&self) -> Option<UiPort> {
         Some(self.ui.clone())
+    }
+
+    fn sound(&self) -> Option<watch::Receiver<Sound>> {
+        self.receiver.as_ref().map(|_| self.sound.clone())
     }
 
     fn activate(&self, target: &str) -> Option<ActivatePort> {

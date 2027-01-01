@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Tiles go by their ids: `input`, `app`, `LIGHTS` and `AIRCON`.
+/// Tiles go by their ids: `input`, `app`, `LIGHTS`, `AIRCON` and `AMP`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Home {
@@ -13,6 +13,7 @@ pub struct Home {
 
 pub const LIGHTS: &str = "lights";
 pub const AIRCON: &str = "aircon";
+pub const AMP: &str = "amp";
 
 impl Home {
     pub fn input(id: &str) -> String {

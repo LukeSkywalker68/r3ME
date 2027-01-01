@@ -232,6 +232,7 @@ fn main() -> anyhow::Result<()> {
         let tx = act_tx.clone();
         pages.on_volume(move |up| drop(tx.send(UiAction::Button(if up { Button::VolumeUp } else { Button::VolumeDown }))));
         view::air::listen(&app, &act_tx);
+        view::amp::listen(&app, &act_tx);
         view::lamps::listen(&app, &act_tx);
         view::tiles::listen(&app, &act_tx);
         view::typing::listen(&app, app::session::data_dir(), &act_tx);
@@ -468,6 +469,7 @@ fn main() -> anyhow::Result<()> {
             let now = Saved::shown(&app);
             hardware::feedback::set_user(now.sound, now.haptics);
             input::slider::set_seeks(now.strip_seeks);
+            input::slider::set_speed(now.strip_speed);
             if let Err(e) = now.save(&app::session::data_dir()) {
                 tracing::warn!("the switches and the look of Now Playing were not saved: {e}");
             }

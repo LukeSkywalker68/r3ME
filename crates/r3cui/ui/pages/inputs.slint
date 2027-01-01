@@ -1,4 +1,5 @@
 import { Air } from "../globals/air.slint";
+import { Amp } from "../globals/amp.slint";
 import { Backgrounds } from "../globals/backgrounds.slint";
 import { Clock } from "../globals/clock.slint";
 import { Control } from "../globals/control.slint";
@@ -33,8 +34,14 @@ export component InputsPage inherits Layer {
         has-air: Air.has;
         air-on: Air.on;
         air: Air.on ? Air.target : Air.there ? @tr("Off") : "";
+        has-amp: Amp.has;
+        amp-on: Amp.there && Amp.on;
+        amp: Amp.word;
+        amp-name: Amp.name;
+        amp-icon: Amp.icon;
         places: Tiles.places;
         count: Tiles.count;
+        counted: Tiles.counted;
         has-gone: Tiles.gone.length > 0;
         arranging <=> Tiles.arranging;
         put(tile, place) => { Tiles.put(tile, place); }

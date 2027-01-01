@@ -1,11 +1,11 @@
 //! What the home screen has beside the inputs: the apps pinned for the TV boxes, and what plays on another device.
 
-use crate::app::model::Model;
+use crate::app::model::{HomeApp, Model};
 use crate::app::UiAction;
 use crate::view::pages::app_tile;
-use crate::{Air, AppWindow, Lamps, PinnedApp, Tiles};
+use crate::{Air, Amp, AppWindow, Lamps, PinnedApp, Tiles};
 use buttons::Button;
-use host::home::{Home, AIRCON, LIGHTS};
+use host::home::{Home, AIRCON, AMP, LIGHTS};
 use slint::{ComponentHandle, Model as _, ModelRc, VecModel};
 use std::cell::RefCell;
 use tokio::sync::mpsc;
@@ -13,8 +13,9 @@ use tokio::sync::mpsc;
 /// The tiles there are and how the user has them. While they are arranged, this is ahead of what is saved.
 #[derive(Default)]
 struct State {
-    /// The inputs and then the apps, by their ids.
+    /// The inputs and then the apps, by their ids; and those apps.
     shown: Vec<String>,
+    apps: Vec<HomeApp>,
     all: Vec<String>,
     home: Home,
 }
@@ -30,6 +31,7 @@ pub(super) fn show(app: &AppWindow, m: &Model) {
         g.set_apps(ModelRc::new(VecModel::from(apps)));
     }
     STATE.with_borrow_mut(|s| {
+        s.apps.clone_from(&m.home.apps);
         s.shown = m.inputs.iter().map(|i| Home::input(&i.id)).collect();
         for a in &m.home.apps {
             let id = Home::app(&a.name);
@@ -49,17 +51,20 @@ pub(super) fn show(app: &AppWindow, m: &Model) {
     g.set_other(other.title.into());
 }
 
-/// Gives each tile its place. The lights and the air conditioner come and go by themselves.
+/// Gives each tile its place. The lights, the air conditioner and the receiver come and go by themselves.
 pub(super) fn fit(app: &AppWindow) {
     let g = app.global::<Tiles>();
-    let (lights, air) = (app.global::<Lamps>().get_all().row_count() > 0, app.global::<Air>().get_has());
-    let (order, places, gone) = STATE.with_borrow_mut(|s| {
-        s.all.clone_from(&s.shown);
-        s.all.extend([(lights, LIGHTS), (air, AIRCON)].into_iter().filter(|(there, _)| *there).map(|(_, id)| id.to_string()));
+    let (lights, air, amp) = (app.global::<Lamps>().get_all().row_count() > 0, app.global::<Air>().get_has(), app.global::<Amp>().get_has());
+    let (order, places, gone, others) = STATE.with_borrow_mut(|s| {
+        let before = std::mem::replace(&mut s.all, s.shown.clone());
+        s.all.extend([(lights, LIGHTS), (air, AIRCON), (amp, AMP)].into_iter().filter(|(there, _)| *there).map(|(_, id)| id.to_string()));
         let order = s.home.arranged(&s.all);
         let places: Vec<i32> = (0..s.all.len()).map(|tile| order.iter().position(|o| *o == tile).map_or(-1, |at| at as i32)).collect();
-        (order, places, s.home.gone(&s.all))
+        (order, places, s.home.gone(&s.all), s.all != before)
     });
+    if others {
+        g.set_counted(g.get_counted().wrapping_add(1));
+    }
     let set = |now: ModelRc<i32>, all: Vec<i32>, set: &dyn Fn(ModelRc<i32>)| {
         if now.iter().ne(all.iter().copied()) {
             set(ModelRc::new(VecModel::from(all)));
@@ -88,7 +93,12 @@ pub(crate) fn listen(app: &AppWindow, actions: &mpsc::UnboundedSender<UiAction>)
     let to = actions.clone();
     g.on_skip(move |on| drop(to.send(UiAction::Button(if on { Button::Next } else { Button::Prev }))));
     let to = actions.clone();
-    g.on_open_app(move |at| drop(to.send(UiAction::OpenHomeApp(at.max(0) as usize))));
+    g.on_open_app(move |at| {
+        // The one that is seen there, whatever has come on since.
+        if let Some(app) = STATE.with_borrow(|s| s.apps.get(at.max(0) as usize).cloned()) {
+            let _ = to.send(UiAction::OpenHomeApp(app));
+        }
+    });
     let weak = app.as_weak();
     g.on_put(move |tile, place| {
         let Some(app) = weak.upgrade() else { return };

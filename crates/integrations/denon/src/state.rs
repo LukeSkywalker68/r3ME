@@ -44,6 +44,10 @@ pub struct State {
     /// The input on now, by its code.
     pub input: Option<String>,
     pub inputs: Vec<Input>,
+    /// The sound it plays in, in its own words; empty until it has said so.
+    pub sound: String,
+    /// The speaker preset, 1 or 2; never said by a receiver that has none.
+    pub preset: Option<u8>,
     /// The receiver's own menu is on the TV.
     pub menu: bool,
     pub track: Option<Track>,

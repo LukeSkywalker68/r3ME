@@ -2,6 +2,7 @@
 
 pub(crate) mod activity;
 pub(crate) mod air;
+pub(crate) mod amp;
 pub(crate) mod aurora;
 pub(crate) mod backgrounds;
 pub(crate) mod clock;

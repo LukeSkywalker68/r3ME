@@ -3,6 +3,21 @@
 R3ME, the Remote 3 Media Edition, began on 27 December 2026 as a fork of [r3cui](https://github.com/jackhric/r3cui) by jackhric, from its version 0.7.0. This is what changed since then.
 What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
+## 0.27.0 (1 January 2027)
+
+A page for your Denon or Marantz receiver, a touch strip as sensitive as you like it, and only the apps of the TV box that is on.
+
+### New
+
+- **Denon and Marantz:** The receiver has a tile on the home screen, which shows the sound that plays, such as Dolby Atmos. It opens a page with the sound mode, the speaker preset, the input and the volume. **Movie**, **Music**, **Game** and **Direct** are one tap away, and **Sound mode** has them all.
+- **Denon and Marantz:** **Speaker preset 1** and **2** can be put on a held key and on your own pages. The page shows the presets only for a receiver that has them.
+- **Touch strip:** **Menu > Hardware > Strip sensitivity** has **Low**, **Normal** and **High**, for the volume and for forward and back.
+
+### Changed
+
+- **Home screen:** It shows only the apps of the TV box that is on, and none while something else is, such as a console. With nothing on, the apps of all boxes are there, and a tap on one starts its box.
+- **Denon and Marantz:** The sound mode **Stereo from every speaker** is now called **Multi-channel stereo**, as on the receiver.
+
 ## 0.26.0 (1 January 2027)
 
 A PlayStation 5 to control, a home screen to arrange with a finger, and a touch strip that goes forward and back in what plays.

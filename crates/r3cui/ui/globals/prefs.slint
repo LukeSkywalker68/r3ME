@@ -31,6 +31,9 @@ export global Prefs {
 
     // The touch strip goes forward and back in what plays, and not the volume.
     in-out property <bool> strip-seeks;
+    // How far it goes for how far the finger does: 0 is low, 1 normal and 2 high.
+    in-out property <int> strip-speed: 1;
+    out property <string> strip-speed-name: self.strip-speed == 0 ? @tr("Low") : self.strip-speed == 2 ? @tr("High") : @tr("Normal");
 
     // How Now Playing looks, and the names of the looks in the order they are offered.
     in-out property <NowLook> look;
