@@ -8,7 +8,7 @@ use tokio::task::JoinHandle;
 /// So many songs are remembered, the latest first.
 const KEPT: usize = 60;
 
-/// What is said of songs, or of videos. It is asked about each once.
+/// What is said of songs, or of videos. It is asked about each once, unless what had no answer is forgotten.
 #[derive(Default)]
 pub struct Songs {
     /// With nothing for one it gave no answer about.
@@ -24,10 +24,15 @@ impl Songs {
             return false;
         }
         // Another without an answer is asked about again the next time it is on.
-        self.known.retain(|(_, said)| said.is_some());
+        self.forget_unanswered();
         let (song, artist) = (track.to_string(), by.to_string());
         self.asking = Some((track.to_string(), tokio::task::spawn_blocking(move || look(&song, &artist))));
         true
+    }
+
+    /// What there was no answer about can be asked again.
+    pub fn forget_unanswered(&mut self) {
+        self.known.retain(|(_, said)| said.is_some());
     }
 
     pub fn is_asking(&self) -> bool {

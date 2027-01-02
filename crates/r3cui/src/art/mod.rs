@@ -11,8 +11,8 @@ const MAX_IMAGE_BYTES: u64 = 24 << 20;
 /// What plays can be as wide as the screen, a poster as well as the cover of an album.
 const POSTER_SIZE: (u32, u32) = (480, 720);
 const COVER_SIDE: u32 = POSTER_SIZE.0;
-/// A wide one is kept wider than that, for a screen of more pixels.
-const STILL_SIZE: (u32, u32) = (816, 576);
+/// A wide one is kept as high as that: it goes off the screen to both sides.
+const STILL_SIZE: (u32, u32) = (1280, 720);
 const WALL_POSTER_SIZE: (u32, u32) = (136, 204);
 const WALL_STILL_SIZE: (u32, u32) = (136, 77);
 const CARD_SIZE: (u32, u32) = (210, 118);
@@ -125,8 +125,12 @@ pub(crate) fn poster_pixels(img: &image::DynamicImage) -> Pixels {
     let cut = match img.width() as f32 / img.height().max(1) as f32 {
         ..0.85 => img.resize_to_fill(w, h, filter),
         ..1.2 => img.resize_to_fill(COVER_SIDE, COVER_SIDE, filter),
-        ..2.0 => img.resize(STILL_SIZE.0, STILL_SIZE.1, filter),
-        _ => img.resize_to_fill(STILL_SIZE.0, STILL_SIZE.0 / 2, filter),
+        // No larger than it is: the screen goes by that.
+        ..2.0 => img.resize(STILL_SIZE.0.min(img.width()), STILL_SIZE.1.min(img.height()), filter),
+        _ => {
+            let high = img.height().min(STILL_SIZE.0 / 2);
+            img.resize_to_fill(2 * high, high, filter)
+        }
     };
     pixels(cut.to_rgba8())
 }
@@ -449,7 +453,7 @@ mod tests {
         };
         assert_eq!((size(400, 600), size(300, 400)), (POSTER_SIZE, POSTER_SIZE));
         assert_eq!((size(500, 500), size(640, 600)), ((480, 480), (480, 480)), "the cover of an album is not cut to a poster");
-        assert_eq!((size(1280, 720), size(480, 360), size(1920, 600)), ((816, 459), (768, 576), (816, 408)));
+        assert_eq!((size(1920, 1080), size(480, 360), size(1920, 600)), ((1280, 720), (480, 360), (1200, 600)), "a small one is no larger than it is");
         let is_still = |w, h| is_still(&image::DynamicImage::new_rgb8(w, h));
         assert_eq!((is_still(1280, 720), is_still(600, 600), is_still(700, 500)), (true, false, false));
     }

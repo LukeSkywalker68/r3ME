@@ -178,13 +178,12 @@ it once:
 2. On the remote, hold **Menu**, then **Integrations**, **Manage integrations**, **Apple TV**, **YouTube TV code**, and type it in. Or do
    so on the web page, under the Apple TV.
 
-A few seconds after a new video starts, the remote then asks YouTube which one it is, and the picture follows. It asks while its screen is
-on, or on its charger with **Show what comes on**. The TV may say that R3ME is connected. That is the link a phone uses for casting, and
-Google does not document it, so it may stop working one day.
+A few seconds after a new video starts, the remote then asks YouTube which one it is, and the picture follows. Without an answer it asks
+twice more within a minute. It asks while its screen is on, or on its charger with **Show what comes on**. The TV may say that R3ME is
+connected. That is the link a phone uses for casting, and Google does not document it, so it may stop working one day.
 
-YouTube plays no Shorts while anything is linked. So the remote never asks about a video of up to three minutes, which stays without its
-picture, and Shorts may have to wait a little after a longer one has started. For a title without a picture in another app, YouTube is
-only asked whether it is open on your TV. Empty the code on the remote to end all this.
+Each link lasts a few seconds, and what plays goes on, Shorts too. For a title without a picture in another app, YouTube is only asked
+whether it is open on your TV. Empty the code on the remote to end all this.
 
 #### Songs elsewhere
 
@@ -574,7 +573,8 @@ inputs or activities, and the menus. All of them can have the same one, or each 
 - The remote makes a picture as dark as the page needs to be read: a bright one more than a dark one, and a menu more than the
   home screen. **Brightness** in the browser changes that for each picture.
 - On Now Playing your picture shows around an album's cover, and around a film's poster in the look
-  [Whole picture](#three-looks-to-choose-from). In the other two, a poster fills the screen.
+  [Whole picture](#three-looks-to-choose-from). In the other two, a poster or a wide
+  picture fills the screen.
 - Once they are there you can pick another picture on the remote itself, or **None** for the black again.
 - Only the part you cut out goes to the remote, and it stays there. There is room for 24 pictures.
 

@@ -1,12 +1,13 @@
 //! Which video YouTube's app on a TV plays, for a TV that gives a title and no picture. It is asked over the link a phone casts
 //! with, which the TV allows once by the code it shows under **Link with TV code**. Google does not document it; this follows
 //! pyytlounge (github.com/FabioGNR/pyytlounge, GPL-3.0) and what ha-youtube-on-tv (github.com/jorgediez/ha-youtube-on-tv, GPL-3.0)
-//! found out of it. As long as somebody is linked the TV plays no Shorts, so each link lasts only until the video is known.
+//! found out of it. Each link lasts only until the video is known: the TV is said to play no Shorts while somebody stays linked. Those
+//! that were on in January 2027 as an Apple TV was linked to like this played on.
 
 use crate::{place, read, Found, NoAnswer, Said, MAX_BODY, TIMEOUT};
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Read};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const API: &str = "https://www.youtube.com/api/lounge";
 /// What YouTube has other pages show of its videos: https://oembed.com
@@ -20,6 +21,8 @@ const DEVICE: &str = "8f1d6a52-3c0e-4b7a-9d55-72336d650001";
 const LISTENS: Duration = Duration::from_secs(8);
 /// The TV and its app round a video's length each their own way.
 const AS_LONG: f64 = 2.0;
+/// Shorts are up to three minutes long, and often as long as one another: there the length alone says nothing.
+const SHORT: Duration = Duration::from_secs(181);
 
 /// The lasting number of the TV whose YouTube shows this code. `None` when there is no such code, or none any more.
 pub fn screen(code: &str) -> Found {
@@ -34,17 +37,25 @@ fn screen_at(api: &str, code: &str) -> Found {
 /// The picture and the channel of the video that this TV plays, if that is the one with this title and length. Else there is no
 /// answer: another app may be on there, or an advertisement.
 pub fn video(screen: &str, title: &str, length: Duration) -> Result<Said, NoAnswer> {
-    let (api, oembed, pictures) = (place("R3CUI_YOUTUBE", API), place("R3CUI_YOUTUBE_OEMBED", OEMBED), place("R3CUI_YOUTUBE_PICTURES", PICTURES));
-    let heard = playing_at(&api, screen, length)?;
-    let (number, is_as_long) = (heard.video.clone().ok_or(NoAnswer)?, heard.is_as_long(length));
-    let page = format!("https://www.youtube.com/watch?v={number}");
-    let about = read(&oembed, &[("url", &page), ("format", "json")]).ok().flatten().and_then(|a| json(&a)).unwrap_or_default();
-    if !is_as_long && !is_titled(title, about["title"].as_str().unwrap_or_default()) {
-        return Err(NoAnswer);
-    }
+    video_at([&place("R3CUI_YOUTUBE", API), &place("R3CUI_YOUTUBE_OEMBED", OEMBED), &place("R3CUI_YOUTUBE_PICTURES", PICTURES)], screen, title, length)
+}
+
+fn video_at([api, oembed, pictures]: [&str; 3], screen: &str, title: &str, length: Duration) -> Result<Said, NoAnswer> {
+    let (mut number, mut about) = (String::new(), Value::Null);
+    playing_at(api, screen, |heard| {
+        let Some(on) = &heard.video else { return false };
+        if number != *on {
+            number.clone_from(on);
+            let page = format!("https://www.youtube.com/watch?v={on}");
+            about = read(oembed, &[("url", &page), ("format", "json")]).ok().flatten().and_then(|a| json(&a)).unwrap_or_default();
+        }
+        // While an advertisement plays the length is not that of the video yet.
+        heard.is_as_long(length) || is_titled(title, about["title"].as_str().unwrap_or_default())
+    })?;
     // Without the black bars that the others have, which every video has in small only.
     let large = format!("{pictures}/{number}/maxresdefault.jpg");
-    let has_large = ureq::head(&large).timeout(TIMEOUT).call().is_ok();
+    // No answer at all says nothing about it.
+    let has_large = !matches!(ureq::head(&large).timeout(TIMEOUT).call(), Err(ureq::Error::Status(..)));
     let cover = if has_large { large } else { format!("{pictures}/{number}/mqdefault.jpg") };
     Ok(Said { cover: Some(cover), artist: about["author_name"].as_str().map(str::to_string) })
 }
@@ -55,14 +66,14 @@ fn is_titled(title: &str, said: &str) -> bool {
     !plain(title).is_empty() && plain(title) == plain(said)
 }
 
-/// Links to the TV if YouTube is open there, asks what plays, and listens until that is a video of this length, or for a while.
-fn playing_at(api: &str, screen: &str, length: Duration) -> Result<Heard, NoAnswer> {
-    let known = post(&format!("{api}/pairing/get_lounge_token_batch"), &[], &[("screen_ids", screen)])?.and_then(|a| json(&a)).ok_or(NoAnswer)?;
-    let token = known["screens"][0]["loungeToken"].as_str().ok_or(NoAnswer)?;
+/// Links to the TV if YouTube is open there, asks what plays, and listens for a while until it `is_it`.
+fn playing_at(api: &str, screen: &str, is_it: impl FnMut(&Heard) -> bool) -> Result<(), NoAnswer> {
+    let known = post(&format!("{api}/pairing/get_lounge_token_batch"), &[], &[("screen_ids", screen)])?.and_then(|a| json(&a)).unwrap_or_default();
+    let token = known["screens"][0]["loungeToken"].as_str().ok_or_else(|| none("the TV is not linked any more"))?;
     // Asked first, as this alone is not seen on the TV.
     let there = post(&format!("{api}/pairing/get_screen_availability"), &[], &[("lounge_token", token)])?.and_then(|a| json(&a)).ok_or(NoAnswer)?;
     if there["screens"][0]["status"] != "online" {
-        return Err(NoAnswer);
+        return Err(none("it is not open on the TV"));
     }
     let (link, mut heard) = (format!("{api}/bc/bind"), Heard::default());
     let me = [("app", "web"), ("mdx-version", "3"), ("name", NAME), ("id", DEVICE), ("device", "REMOTE_CONTROL"), ("capabilities", "que,dsdtr,atp,vsp"), ("ui", "false"), ("theme", "cl"), ("loungeIdToken", token)];
@@ -72,12 +83,14 @@ fn playing_at(api: &str, screen: &str, length: Duration) -> Result<Heard, NoAnsw
     let ours = [("name", NAME), ("loungeIdToken", token), ("SID", &session), ("gsessionid", &server), ("device", "REMOTE_CONTROL"), ("app", "youtube-desktop"), ("VER", "8"), ("v", "2"), ("AID", &last)];
     let with = |more: &[(&'static str, &'static str)]| ours.iter().copied().chain(more.iter().copied()).collect::<Vec<_>>();
     post(&link, &with(&[("RID", "2")]), &[("count", "1"), ("ofs", "1"), ("req0__sc", "getNowPlaying")])?;
-    let until = Instant::now() + LISTENS;
     let events = with(&[("RID", "rpc"), ("CI", "0"), ("TYPE", "xmlhttp")]).into_iter().fold(ureq::get(&link).timeout(LISTENS), |r, (k, v)| r.query(k, v)).call();
     let events = events.map_err(|e| failed(&link, &e))?;
-    heard.listen(events.into_reader(), |heard| heard.is_as_long(length) || Instant::now() > until);
     // Nobody tells the TV that the link ends: to YouTube that is the end of casting, and the video stops. It notices by itself.
-    Ok(heard)
+    if heard.listen(events.into_reader(), is_it) {
+        Ok(())
+    } else {
+        Err(none(if heard.video.is_some() { "another video plays there" } else { "no video plays there" }))
+    }
 }
 
 /// What came over a link so far.
@@ -94,11 +107,11 @@ struct Heard {
 
 impl Heard {
     fn is_as_long(&self, length: Duration) -> bool {
-        self.video.is_some() && self.length > 0.0 && (self.length - length.as_secs_f64()).abs() < AS_LONG
+        self.video.is_some() && length > SHORT && (self.length - length.as_secs_f64()).abs() < AS_LONG
     }
 
-    /// Takes in events until that is `enough`. They come in parts, each with its size on the line before.
-    fn listen(&mut self, from: impl Read, enough: impl Fn(&Self) -> bool) {
+    /// Takes in events until that is `enough`, and says whether it was. They come in parts, each with its size on the line before.
+    fn listen(&mut self, from: impl Read, mut enough: impl FnMut(&Self) -> bool) -> bool {
         let mut part = String::new();
         // It ends with an error when nothing more comes in time.
         for line in BufReader::new(from.take(MAX_BODY)).lines().map_while(Result::ok) {
@@ -110,9 +123,10 @@ impl Heard {
             part.clear();
             events.as_array().into_iter().flatten().for_each(|event| self.take_in(event));
             if enough(self) {
-                return;
+                return true;
             }
         }
+        false
     }
 
     fn take_in(&mut self, event: &Value) {
@@ -149,6 +163,12 @@ fn post(url: &str, query: &[(&str, &str)], form: &[(&str, &str)]) -> Found {
         Err(ureq::Error::Status(404, _)) => Ok(None),
         Err(e) => Err(failed(url, &e)),
     }
+}
+
+/// Says in the log why a video has no picture.
+fn none(why: &str) -> NoAnswer {
+    tracing::info!("YouTube: {why}");
+    NoAnswer
 }
 
 /// What was asked with stays out of the log: whoever has it can link to the TV too.
@@ -194,6 +214,7 @@ mod tests {
                     a if a.contains("availability") => (200, format!(r#"{{"screens":[{{"status":"{status}"}}]}}"#)),
                     a if a.contains("RID=1&") => (200, parts(&[r#"[[0,["c","session","",8]],[1,["S","server"]],[2,["loungeStatus",{}]]]"#])),
                     a if a.contains("RID=rpc") => (200, events.clone()),
+                    a if a.contains("oembed") => (200, r#"{"title":"The Sea","author_name":"Somebody"}"#.into()),
                     _ => (200, String::new()),
                 };
                 heard.lock().unwrap().push(asked);
@@ -217,14 +238,19 @@ mod tests {
         let starts = r#"[[5,["nowPlaying",{"videoId":"Vid_e-o1","currentTime":"0","duration":"0","state":"3"}]]]"#;
         let plays = "[[6,[\"onStateChange\",{\"currentTime\":\"26\",\"duration\":\"1234.101\",\"state\":\"1\"}]]\n]";
         let (at, asked) = youtube("online", parts(&[preview, starts, plays]));
-        let heard = playing_at(&at, "tv-1", Duration::from_secs(1234)).unwrap();
-        assert_eq!((heard.video.as_deref(), heard.is_as_long(Duration::from_secs(1234)), heard.is_as_long(Duration::from_secs(30))), (Some("Vid_e-o1"), true, false));
+        let look = |at: &str, title: &str, seconds: u64| video_at([at, &format!("{at}/oembed"), &format!("{at}/vi")], "tv-1", title, Duration::from_secs(seconds));
+        let known = Ok(Said { cover: Some(format!("{at}/vi/Vid_e-o1/maxresdefault.jpg")), artist: Some("Somebody".into()) });
+        assert_eq!(look(&at, "Its name in another language", 1234), known, "it is as long");
         let asked = asked.lock().unwrap().clone();
         assert!(asked[3].contains("SID=session&gsessionid=server") && asked[3].contains("AID=2") && asked[3].ends_with("req0__sc=getNowPlaying"), "{asked:?}");
-        assert!(asked.len() == 5 && !asked.iter().any(|a| a.contains("terminate")), "that would stop the video: {asked:?}");
+        assert!(asked.len() == 7 && !asked.iter().any(|a| a.contains("terminate")), "that would stop the video: {asked:?}");
+        assert_eq!(look(&at, "the sea", 30), known, "by its name, before its length is known");
+        assert_eq!(look(&at, "The hills", 30), Err(NoAnswer));
+        let another = r#"[[5,["nowPlaying",{"videoId":"Vid_e-o1","duration":"30.1"}]]]"#;
+        assert_eq!(look(&youtube("online", parts(&[another])).0, "The hills", 30), Err(NoAnswer), "another Short that is as long");
         // Only a preview in a menu, and one that is no number.
         for none in [preview, r#"[[5,["nowPlaying",{"videoId":"../x","duration":"10"}]]]"#] {
-            assert_eq!(playing_at(&youtube("online", parts(&[none])).0, "tv-1", Duration::from_secs(10)).unwrap().video, None);
+            assert_eq!(look(&youtube("online", parts(&[none])).0, "The sea", 10), Err(NoAnswer));
         }
     }
 
@@ -240,7 +266,7 @@ mod tests {
     #[test]
     fn a_tv_with_another_app_open_is_not_linked_to() {
         let (at, asked) = youtube("offline", String::new());
-        assert!(playing_at(&at, "tv-1", Duration::from_secs(10)).is_err());
+        assert!(playing_at(&at, "tv-1", |_| true).is_err());
         assert!(!asked.lock().unwrap().iter().any(|a| a.contains("bc/bind")), "the TV would say so on its screen");
     }
 }

@@ -59,6 +59,12 @@ export global Layout {
     out property <length> centring: (Layout.screen-h - 800px) / 2;
     out property <length> margin: 40px;
     out property <length> content-w: 400px;
+    // Whether the picture of what plays can have the screen from its top on: an upright one, and a wide one that is large
+    // enough to go off it to both sides: one of 360 may be YouTube's with its black bars. Of a logo nothing may be missing.
+    // What stands in for a picture can, too.
+    pure public function can-fill(picture: image, is-logo: bool) -> bool {
+        picture.width == 0 || picture.width < picture.height * 0.85 || (!is-logo && picture.width > picture.height * 1.2 && picture.height > 360)
+    }
     out property <length> navbar-h: 64px;
     // What shows of every navbar item but the input's mark is this tall: the clock's digits, the battery, the glyphs.
     out property <length> navbar-ink: 18px;

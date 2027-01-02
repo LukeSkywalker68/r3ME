@@ -3,6 +3,17 @@
 R3ME, the Remote 3 Media Edition, began on 27 December 2026 as a fork of [r3cui](https://github.com/jackhric/r3cui) by jackhric, from its version 0.7.0. This is what changed since then.
 What changed in r3cui before that is [further down](#r3cui-before-the-fork).
 
+## 0.29.1 (2 January 2027)
+
+Wide pictures fill the screen, and more YouTube videos have theirs.
+
+### Fixed
+
+- **Now Playing:** With **Edge to edge** and **Only the picture**, a wide picture was only a band across the middle, as of a YouTube video, an episode or a Spotify video. It fills the screen now, as a film's poster does, and its sides are cut off. Only very small ones still are a band. **Whole picture** still shows all of it, over your own background if you have one. To change the look, rest a finger on the picture.
+- **Now Playing:** The marks beside the clock could hardly be seen on a bright picture.
+- **YouTube on an Apple TV:** Most videos of up to three minutes have their picture too, and so do most Shorts. They were left out, as the link was said to stop a Short. Those tried on an Apple TV played on.
+- **YouTube on an Apple TV:** A video that YouTube gave no answer about stayed without its picture. The remote asks up to three times now. Some pictures also come sooner, as a video is known by its title at once.
+
 ## 0.29.0 (2 January 2027)
 
 The pictures of YouTube on an Apple TV.

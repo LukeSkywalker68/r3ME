@@ -121,10 +121,10 @@ export component PlayingScreen inherits Rectangle {
 
     property <bool> tile: root.poster.width == 0 && root.app != "";
     property <float> shape: root.tile ? 1 : root.poster.width > 0 && root.poster.height > 0 ? root.poster.width / root.poster.height : 2 / 3;
-    property <bool> tall: !root.tile && root.shape < 0.85;
+    property <bool> large: !root.tile && Layout.can-fill(root.poster, root.is-logo);
     property <bool> square: !root.tile && root.shape >= 0.85 && root.shape <= 1.2;
-    // An upright picture has the screen from its top on, with the lines over it.
-    property <bool> fills: root.tall && !root.whole;
+    // Then the lines are over it.
+    property <bool> fills: root.large && !root.whole;
 
     // Where the lines begin.
     property <length> title-y: Layout.screen-h - (root.whole ? 258px : root.bare ? 212px : root.square ? 304px : 350px);
@@ -260,7 +260,8 @@ export component PlayingScreen inherits Rectangle {
     if root.over: Rectangle {
         y: 0;
         height: 120px;
-        background: @linear-gradient(180deg, #000000A6 0%, #00000000 100%);
+        // Dark enough for the marks beside the clock on a white picture.
+        background: @linear-gradient(180deg, #000000CC 0%, #000000A6 45%, #00000000 100%);
     }
     if root.fills && root.edge: Rectangle {
         y: Layout.screen-h - self.height;
@@ -295,8 +296,8 @@ export component PlayingScreen inherits Rectangle {
         font-weight: root.whole ? 500 : 600;
     }
 
-    // Over an upright picture that is to be seen whole, the lines are one strip at its foot.
-    property <bool> strip: root.bare && root.tall;
+    // With only a picture that fills the screen, the lines are one strip at its foot.
+    property <bool> strip: root.bare && root.large;
     if !root.strip: Text {
         x: Layout.gap-l;
         y: root.title-y;

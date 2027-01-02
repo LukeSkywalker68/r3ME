@@ -77,9 +77,9 @@ const NUMBER: &str = "screen:";
 /// So long a title has to be on before YouTube is asked about it: somebody may be skipping through them, its length may come
 /// later, or a picture of its own.
 const STANDS: Duration = Duration::from_secs(2);
-/// Shorts are up to three minutes long. YouTube is not asked about anything that is, as it stops them for whoever is linked.
-/// Advertisements are too.
-const SHORT: Duration = Duration::from_secs(181);
+/// It is asked again so long after, as there may be no answer: on an Apple TV in January 2027 the first was nothing, and the next
+/// one right.
+const AGAIN: [Duration; 2] = [Duration::from_secs(12), Duration::from_secs(30)];
 /// After so long without a connection, as while the remote slept, the app that was open last may have been left long ago.
 const FORGOTTEN: Duration = Duration::from_secs(600);
 
@@ -527,22 +527,24 @@ impl Front {
 /// A title that may be a video on YouTube, for as long as it stays on.
 struct Video {
     title: String,
-    since: Instant,
     /// What it is remembered by. The TV has another identifier for it every time.
     key: String,
+    /// How often YouTube was asked about it, and when it may be the next time.
+    asked: usize,
+    next: Option<Instant>,
 }
 
 impl Video {
     /// The one that is `on`, if that has the same title. Its length may still come, and that of a live one grows.
     fn now(on: Option<Self>, playing: &Playing, now: Instant) -> Self {
-        let on = on.filter(|on| on.title == playing.title);
-        let since = on.as_ref().map_or(now, |on| on.since);
-        let key = on.filter(|on| on.stands(now)).map_or_else(|| format!("youtube:{} {}", playing.total.as_secs(), playing.title), |on| on.key);
-        Self { title: playing.title.clone(), since, key }
+        match on.filter(|on| on.title == playing.title) {
+            Some(on) if on.asked > 0 || on.is_due(now) => on,
+            on => Self { title: playing.title.clone(), key: format!("youtube:{} {}", playing.total.as_secs(), playing.title), asked: 0, next: on.map_or(Some(now + STANDS), |on| on.next) },
+        }
     }
 
-    fn stands(&self, now: Instant) -> bool {
-        now >= self.since + STANDS
+    fn is_due(&self, now: Instant) -> bool {
+        self.next.is_some_and(|at| at <= now)
     }
 }
 
@@ -554,16 +556,20 @@ async fn show(mut state: watch::Receiver<TvState>, mut opened: mpsc::UnboundedRe
     let (mut front, mut songs, mut video) = (Front::default(), Songs::default(), None::<Video>);
     let mut patience = Instant::now();
     loop {
+        let moment = Instant::now();
         let now = {
             let mut s = state.borrow_and_update().clone();
-            let moment = Instant::now();
-            video = s.playing.as_ref().filter(|p| may_be_youtubes(p)).map(|p| Video::now(video.take(), p, moment));
-            if let (Some(playing), Some(on)) = (s.playing.as_mut(), &video) {
+            // While the connection is gone it is not told: then the one before may be on still.
+            if s.told {
+                video = s.playing.as_ref().filter(|p| may_be_youtubes(p)).map(|p| Video::now(video.take(), p, moment));
+            }
+            if let (Some(playing), Some(on)) = (s.playing.as_mut(), &mut video) {
                 let screen = screen.borrow_and_update().clone().filter(|_| *looked_at.borrow_and_update());
-                let is_short = (Duration::from_nanos(1)..SHORT).contains(&playing.total);
                 // One after the other: what was asked goes on, whatever is on since.
-                if let (Some(screen), true) = (screen, on.stands(moment) && !is_short && !songs.is_asking()) {
+                if let (Some(screen), true) = (screen, on.is_due(moment) && !songs.is_asking()) {
                     let (title, length) = (on.title.clone(), playing.total);
+                    (on.next, on.asked) = (AGAIN.get(on.asked).map(|after| moment + *after), on.asked + 1);
+                    songs.forget_unanswered();
                     songs.ask(&on.key, "", move |_, _| ask(&screen, &title, length));
                 }
                 if songs.said(&on.key).is_some() {
@@ -577,14 +583,14 @@ async fn show(mut state: watch::Receiver<TvState>, mut opened: mpsc::UnboundedRe
             stage_of(&s, front.app.as_deref(), &songs, Instant::now() < patience)
         };
         stage.send_if_modified(|s| std::mem::replace(s, now.clone()) != now);
-        let stands = video.as_ref().map_or_else(Instant::now, |on| on.since + STANDS);
+        let next = video.as_ref().and_then(|on| on.next).unwrap_or(moment);
         tokio::select! {
             r = state.changed() => if r.is_err() { return },
             Some(what) = opened.recv() => front.opened(what),
             () = songs.answered(), if songs.is_asking() => {}
             Ok(()) = looked_at.changed() => {}
             Ok(()) = screen.changed() => {}
-            () = tokio::time::sleep_until(stands), if Instant::now() < stands => {}
+            () = tokio::time::sleep_until(next), if moment < next => {}
             () = tokio::time::sleep_until(patience), if songs.is_asking() && Instant::now() < patience => {}
             () = stage.closed() => return,
         }
@@ -955,7 +961,11 @@ mod tests {
         static ASKED: std::sync::Mutex<Vec<(String, u64)>> = std::sync::Mutex::new(Vec::new());
         fn ask(screen: &str, title: &str, length: Duration) -> Result<lookup::Said, lookup::NoAnswer> {
             ASKED.lock().unwrap().push((title.into(), length.as_secs()));
-            if screen != "tv-1" || title.starts_with("Channel") { Err(lookup::NoAnswer) } else { Ok(lookup::Said { cover: Some(format!("https://i.example/{title}.jpg")), artist: Some("Somebody".into()) }) }
+            let is_known = screen == "tv-1" && !title.starts_with("Channel") && (title != "Later" || asked_about(title) == 3);
+            if !is_known { Err(lookup::NoAnswer) } else { Ok(lookup::Said { cover: Some(format!("https://i.example/{title}.jpg")), artist: Some("Somebody".into()) }) }
+        }
+        fn asked_about(title: &str) -> usize {
+            ASKED.lock().unwrap().iter().filter(|(of, _)| of == title).count()
         }
         let asked = || std::mem::take(&mut *ASKED.lock().unwrap());
         // As the TV told of one in January 2027: no app, no picture, and another identifier each time.
@@ -989,15 +999,29 @@ mod tests {
         }
         wait(5).await;
         assert_eq!(asked(), [("Three".to_string(), 400)], "the others were skipped, and it told its length later");
-        for (title, seconds) in [("A short", 45), ("A short of three minutes", 180), ("The sea", 1234)] {
+        for (title, seconds) in [("A short", 45), ("The sea", 1234)] {
             tv.send_replace(on(title, seconds));
             wait(5).await;
         }
-        assert!(asked().is_empty() && shown.borrow_and_update().app.is_some(), "a short would stop, and that of before is known");
-        tv.send_replace(on("Channel 5", 0));
-        wait(60).await;
-        let now = shown.borrow_and_update().clone();
-        assert_eq!((now.app, now.media.unwrap().poster.as_str(), asked().len()), (None, "", 1), "another app has nothing from YouTube");
+        assert!(asked() == [("A short".to_string(), 45)] && shown.borrow_and_update().app.is_some(), "that of before is known");
+        for again in 0..2 {
+            tv.send_replace(on("Channel 5", 0));
+            wait(300).await;
+            let now = shown.borrow_and_update().clone();
+            assert_eq!((now.app, now.media.unwrap().poster.as_str(), asked().len()), (None, "", 3), "another app has nothing from YouTube: {again}");
+            tv.send_replace(TvState::default());
+            wait(5).await;
+            tv.send_replace(on("Channel 5", 0));
+            wait(300).await;
+            assert!(asked().is_empty(), "only the connection was gone");
+            tv.send_replace(on("The sea", 1234));
+            wait(5).await;
+        }
+        tv.send_replace(on("Later", 700));
+        wait(40).await;
+        assert!(shown.borrow_and_update().app.is_none() && asked_about("Later") == 2);
+        wait(10).await;
+        assert!(shown.borrow_and_update().app.is_some(), "the answer may come later");
     }
 
     #[tokio::test(start_paused = true)]

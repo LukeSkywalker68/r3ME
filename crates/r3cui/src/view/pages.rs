@@ -422,6 +422,27 @@ mod tests {
     }
 
     #[test]
+    fn a_wide_picture_has_the_screen_from_its_top_on_if_it_is_large_enough() {
+        let app = a_window();
+        for (look, size, is_logo, fills) in [
+            (NowLook::Edge, (1280, 720), false, true),
+            (NowLook::Edge, (640, 360), false, false),
+            (NowLook::Edge, (816, 460), true, false),
+            (NowLook::Whole, (1280, 720), false, false),
+        ] {
+            a_film(&app, look);
+            let (g, done, play) = (app.global::<Pages>(), noted(&app), app.global::<crate::Playback>());
+            play.set_poster(slint::Image::from_rgba8(slint::SharedPixelBuffer::new(size.0, size.1)));
+            play.set_poster_is_logo(is_logo);
+            // Under the clock, where the picture is only if it fills the screen.
+            finger(&app, (240.0, 84.0), 60, (240.0, 84.0));
+            assert_eq!((did(&done).len(), g.get_page()), if fills { (1, 1) } else { (0, 0) }, "{look:?} {size:?}");
+            turn(&app, Page::Screen);
+            pass(600);
+        }
+    }
+
+    #[test]
     fn the_buttons_over_a_picture_stay_while_they_are_used() {
         let app = a_window();
         a_film(&app, NowLook::Picture);
